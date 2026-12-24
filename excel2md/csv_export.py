@@ -9,6 +9,7 @@ from typing import Dict, Tuple, Optional
 
 from .cell_utils import cell_display_value, normalize_numeric_text, hyperlink_info
 from .output import warn, info
+from .table_detection import collect_hidden
 from .workbook_loader import a1_from_rc
 from . import __version__ as VERSION
 
@@ -112,7 +113,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir)
                 f.write("### CSV生成方法\n\n")
                 sheet_text = "シート" if is_single_sheet else "各シート"
                 f.write(f"- **出力対象範囲**: {sheet_text}の印刷領域のみを出力（印刷領域外のセルは含まない）\n")
-                f.write(f"- **印刷領域の統合**: 複数の印刷領域がある場合は外接矩形として統合\n")
+                f.write(f"- **印刷領域の統合**: 複数の印刷領域がある場合は外接矩形として統合し、どの領域にも属さないセルは空にする\n")
                 f.write(f"- **テーブル分割なし**: Markdown出力と異なり、空行・空列でテーブル分割せず印刷領域全体を1つのCSVとして出力\n")
                 f.write(f"- **結合セルの処理**: `{opts.get('merge_policy', 'top_left_only')}` 設定に従って処理\n")
                 f.write(f"- **数式の扱い**: `{opts.get('value_mode', 'display')}` 設定に従って表示値・数式・両方のいずれかを出力\n")
@@ -207,7 +208,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir)
         warn(f"Failed to write CSV markdown file: {e}")
         return None
 
-def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None):
+def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None, included_areas=None):
     """Extract all cell values from print area for CSV output.
 
     This function processes cells within the specified print area and extracts their
@@ -221,6 +222,11 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
         merged_lookup: Merged cell lookup (only includes cells within print area)
         cell_to_image: Optional dict mapping (row, col) to image paths.
                        If provided, cells with images will output Markdown image links.
+        included_areas: Optional list of print areas inside ``area``. With several
+                       print areas ``area`` is their bounding rectangle, and cells
+                       that belong to none of them are output as empty.
+
+    Rows and columns hidden in Excel are left out when hidden_policy is "exclude".
 
     Returns:
         List of lists (rows of cell values), where each inner list represents
@@ -229,11 +235,31 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
     min_row, min_col, max_row, max_col = area
     if cell_to_image is None:
         cell_to_image = {}
+    hidden_rows, hidden_cols = (
+        collect_hidden(ws) if opts.get("hidden_policy") == "exclude" else (set(), set())
+    )
     rows = []
+    # 値を出力済みの結合セル (左上座標)。左上が非表示の行・列にある場合は、
+    # Excel の表示と同じく最初に見えているセルへ値を出す。
+    shown_merges = set()
 
     for R in range(min_row, max_row + 1):
+        if R in hidden_rows:
+            continue
         row_vals = []
         for C in range(min_col, max_col + 1):
+            if C in hidden_cols:
+                continue
+            if included_areas is not None and not any(
+                r0 <= R <= r1 and c0 <= C <= c1 for r0, c0, r1, c1 in included_areas
+            ):
+                row_vals.append("")
+                continue
+            tl = merged_lookup.get((R, C))
+            first_of_merge = tl is not None and tl not in shown_merges
+            if first_of_merge:
+                shown_merges.add(tl)
+
             # Check if this cell contains an image
             # If so, generate Markdown image link instead of cell value
             if (R, C) in cell_to_image:
@@ -257,9 +283,8 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
             cell = ws.cell(row=R, column=C)
 
             # Handle merged cells
-            tl = merged_lookup.get((R, C))
             if tl:
-                if (R, C) == tl:
+                if first_of_merge:
                     # Top-left cell: use its value
                     cell = ws.cell(row=tl[0], column=tl[1])
                     text = cell_display_value(cell, opts)

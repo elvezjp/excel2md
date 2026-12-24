@@ -35,28 +35,52 @@ def parse_dimension(ws):
         return (1, 1, ws.max_row, ws.max_column)
 
 
-def get_print_areas(ws, mode: str):
-    """Get print areas from worksheet, with validation."""
+def _split_print_area(value: str):
+    """カンマ区切りの印刷領域を分割する。引用符内 (シート名) のカンマでは分割しない。"""
+    parts, current, quoted = [], "", False
+    for ch in value:
+        if ch == "'":
+            quoted = not quoted
+        if ch == "," and not quoted:
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+    parts.append(current)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def get_print_areas(ws, mode: str, image_cells=()):
+    """Get print areas from worksheet, with validation.
+
+    Args:
+        ws: Worksheet object
+        mode: no_print_area_mode (used_range / entire_sheet_range / skip_sheet)
+        image_cells: Optional (row, col) positions of images. The used range only
+            covers cells with content, so these positions are counted as used
+            too; otherwise images placed beside or below the text would be lost.
+            A print area set by the user is never expanded beyond itself.
+    """
+    from openpyxl.utils import range_boundaries
+
     areas = []
-    sheet_max_row = ws.max_row
-    sheet_max_col = ws.max_column
+    image_cells = list(image_cells)
+    sheet_max_row = max([ws.max_row] + [r for r, _ in image_cells])
+    sheet_max_col = max([ws.max_column] + [c for _, c in image_cells])
 
     try:
         pa = ws.print_area
         if pa:
             if isinstance(pa, str):
-                rngs = [pa]
+                rngs = _split_print_area(pa)
             else:
                 try:
-                    rngs = list(pa)
-                except (TypeError, AttributeError):
-                    rngs = [pa]
+                    rngs = [part for r in pa for part in _split_print_area(str(r))]
+                except TypeError:
+                    rngs = _split_print_area(str(pa))
             for r in rngs:
                 try:
-                    from openpyxl.utils import range_boundaries
-                    range_str = str(r)
-                    if '!' in range_str:
-                        range_str = range_str.split('!', 1)[1]
+                    range_str = r.rsplit("!", 1)[-1]
                     (min_col, min_row, max_col, max_row) = range_boundaries(range_str)
                     if min_row > max_row or min_col > max_col:
                         warn(f"Invalid print area range (min > max): {r} in sheet '{ws.title}'")
@@ -95,6 +119,16 @@ def get_print_areas(ws, mode: str):
         info(f"No print area set for sheet '{ws.title}', using entire sheet range: {fallback_area}")
         return [fallback_area]
     mr, mc, MR, MC = parse_dimension(ws)
+    mr, mc = min([mr] + [r for r, _ in image_cells]), min([mc] + [c for _, c in image_cells])
+    MR, MC = max([MR] + [r for r, _ in image_cells]), max([MC] + [c for _, c in image_cells])
     fallback_area = (mr, mc, MR, MC)
     info(f"No print area set for sheet '{ws.title}', using used range: {fallback_area}")
     return [fallback_area]
+
+
+def bounding_area(areas):
+    """複数の矩形の外接矩形を返す。"""
+    return (
+        min(a[0] for a in areas), min(a[1] for a in areas),
+        max(a[2] for a in areas), max(a[3] for a in areas),
+    )

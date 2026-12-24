@@ -29,6 +29,12 @@ except ImportError:
     # YAML is optional - if not available, just skip config file support
     yaml = None
 
+from excel2md.csv_export import coords_to_excel_range
+from excel2md.drawing_index import WorkbookDrawingIndex
+from excel2md.image_extraction import find_image_cells
+from excel2md.table_detection import collect_hidden
+from excel2md.workbook_loader import bounding_area, get_print_areas
+
 
 def parse_excel_metadata(excel_path: str, config: Optional[Dict] = None) -> Dict:
     """Parse Excel file and extract metadata for validation.
@@ -57,63 +63,25 @@ def parse_excel_metadata(excel_path: str, config: Optional[Dict] = None) -> Dict
         wb = openpyxl.load_workbook(excel_path, read_only=False, data_only=True)
         sheets_meta = []
 
-        for sheet_name in wb.sheetnames:
-            ws = wb[sheet_name]
-
-            # Get print area
-            print_area = None
-            if hasattr(ws, 'print_area') and ws.print_area:
-                # Parse print area (format: "A1:D10" or "Sheet1!A1:D10")
-                pa_str = ws.print_area
-                if "!" in pa_str:
-                    pa_str = pa_str.split("!")[-1]
-
-                # Parse range
-                match = re.match(r'([A-Z]+)(\d+):([A-Z]+)(\d+)', pa_str)
-                if match:
-                    def col_letter_to_num(col_str):
-                        num = 0
-                        for c in col_str:
-                            num = num * 26 + (ord(c) - ord('A') + 1)
-                        return num
-
-                    min_col = col_letter_to_num(match.group(1))
-                    min_row = int(match.group(2))
-                    max_col = col_letter_to_num(match.group(3))
-                    max_row = int(match.group(4))
-                    print_area = (min_row, min_col, max_row, max_col)
-
-            # If no print area, use fallback mode
-            if not print_area:
-                if no_print_area_mode == "skip_sheet":
+        with WorkbookDrawingIndex(excel_path) as drawing_index:
+            for sheet_name in wb.sheetnames:
+                ws = wb[sheet_name]
+                exclude_hidden = config.get("hidden_policy") == "exclude"
+                if not hasattr(ws, "iter_rows") or (exclude_hidden and ws.sheet_state != "visible"):
                     continue
-                elif no_print_area_mode == "used_range":
-                    # Use used range (min/max row/col with data)
-                    min_row = ws.min_row
-                    max_row = ws.max_row
-                    min_col = ws.min_column
-                    max_col = ws.max_column
-                    print_area = (min_row, min_col, max_row, max_col)
-                elif no_print_area_mode == "entire_sheet_range":
-                    # Use entire sheet range
-                    print_area = (1, 1, ws.max_row, ws.max_column)
 
-            if print_area:
-                min_row, min_col, max_row, max_col = print_area
-                rows = max_row - min_row + 1
-                cols = max_col - min_col + 1
+                image_cells = find_image_cells(ws, drawing_index) if config.get("image_extraction", True) else []
+                areas = get_print_areas(ws, no_print_area_mode, image_cells=image_cells)
+                if not areas:
+                    continue
 
-                # Convert coordinates to Excel range string (e.g., "A1:D10")
-                from openpyxl.utils import get_column_letter
-                start_cell = f"{get_column_letter(min_col)}{min_row}"
-                end_cell = f"{get_column_letter(max_col)}{max_row}"
-                excel_range = f"{start_cell}:{end_cell}"
-
+                min_row, min_col, max_row, max_col = bounding_area(areas)
+                hidden_rows, hidden_cols = collect_hidden(ws) if exclude_hidden else (set(), set())
                 sheets_meta.append({
                     "name": sheet_name,
-                    "rows": rows,
-                    "cols": cols,
-                    "range": excel_range
+                    "rows": sum(r not in hidden_rows for r in range(min_row, max_row + 1)),
+                    "cols": sum(c not in hidden_cols for c in range(min_col, max_col + 1)),
+                    "range": coords_to_excel_range(min_row, min_col, max_row, max_col),
                 })
 
         wb.close()
@@ -151,7 +119,7 @@ def parse_csv_markdown(csv_md_path: str) -> Dict:
         # Extract sheet sections (## SheetName)
         # Pattern: ## SheetName followed by ```csv ... ```
         sheet_pattern = re.compile(
-            r'##\s+(.+?)\n\s*```csv\n(.*?)\n```',
+            r'##\s+([^\n]+)\n\s*```csv\n(.*?)\n```',
             re.DOTALL
         )
 

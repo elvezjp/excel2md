@@ -10,13 +10,20 @@ from .cell_utils import cell_is_empty, cell_display_value, no_fill
 from .output import warn
 
 def collect_hidden(ws):
-    hidden_rows = set(i for i, d in ws.row_dimensions.items() if getattr(d, "hidden", False))
+    """非表示の行番号と列番号 (1-based) の集合を返す。"""
+    # read_only のワークシートは行・列の情報を持たない
+    row_dimensions = getattr(ws, "row_dimensions", None) or {}
+    column_dimensions = getattr(ws, "column_dimensions", None) or {}
+    hidden_rows = set(i for i, d in row_dimensions.items() if getattr(d, "hidden", False))
     hidden_cols_idx = set()
-    for key, d in ws.column_dimensions.items():
+    for key, d in column_dimensions.items():
         if getattr(d, "hidden", False):
             from openpyxl.utils import column_index_from_string
             try:
-                hidden_cols_idx.add(column_index_from_string(key))
+                # 連続する非表示列は先頭列の1件にまとめて保存され、範囲は min/max が持つ
+                first = getattr(d, "min", None) or column_index_from_string(key)
+                last = getattr(d, "max", None) or first
+                hidden_cols_idx.update(range(first, last + 1))
             except Exception:
                 pass
     return hidden_rows, hidden_cols_idx

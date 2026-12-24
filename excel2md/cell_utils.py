@@ -4,8 +4,18 @@
 仕様書参照: §5 セル・テーブル処理規則
 """
 
+import datetime as _dt
 import re
 import unicodedata
+
+from .number_format import (
+    format_clock,
+    format_elapsed,
+    format_general,
+    format_number,
+    format_text,
+    has_time,
+)
 
 MD_RESERVED_SAFE = r"\\|\||\*|_|~|#|>|\[|\]|\(|\)|\{|\}|\+|\-|\.|!|`"
 MD_ESCAPE_RE = re.compile(MD_RESERVED_SAFE)
@@ -62,13 +72,22 @@ def is_whitespace_only(s: str) -> bool:
 def md_escape(s: str, level: str = "safe") -> str:
     if not s:
         return s
-    s = s.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>")
-    s = s.replace("|", r"\|")
+    s = s.replace("\r\n", "\n").replace("\r", "\n")
     if level == "safe":
         s = MD_ESCAPE_RE.sub(lambda m: "\\" + m.group(0), s)
     elif level == "aggressive":
         s = re.sub(r".", lambda m: "\\" + m.group(0), s)
-    return s
+    else:
+        s = s.replace("|", r"\|")
+    # <br> 自体をエスケープしないよう、改行は最後に変換する
+    return s.replace("\n", "<br>")
+
+
+def md_link_target(target: str) -> str:
+    """Markdown リンクの (...) とテーブルを壊す文字だけを URL エンコードする。"""
+    for ch, encoded in ((" ", "%20"), ("(", "%28"), (")", "%29"), ("<", "%3C"), (">", "%3E"), ("|", "%7C")):
+        target = target.replace(ch, encoded)
+    return target
 
 
 def no_fill(cell, readonly_fill_policy: str = "assume_no_fill") -> bool:
@@ -182,7 +201,6 @@ def format_value(cell, opts) -> str:
         return ""
     # Dates
     if opts.get("detect_dates", True) and excel_is_date(cell):
-        import datetime as _dt
         if isinstance(v, (_dt.datetime, _dt.date)):
             fmt = opts.get("date_format_override") or opts.get("date_default_format", "YYYY-MM-DD")
             # Simple tokens: map to strftime
@@ -193,13 +211,36 @@ def format_value(cell, opts) -> str:
             pyfmt = fmt
             for k, f in fmt_map.items():
                 pyfmt = pyfmt.replace(k, f)
-            return v.strftime(pyfmt)
-    # Strings
+            text = v.strftime(pyfmt)
+            # セルが時刻を表示しているのに日付だけの書式で出すと時刻が失われるため補う
+            if (
+                isinstance(v, _dt.datetime)
+                and not opts.get("date_format_override")
+                and not any(token in fmt for token in ("HH", "mm", "ss"))
+                and has_time(_number_format(cell))
+            ):
+                text += " " + format_clock(v, _number_format(cell))
+            return text
+    if not opts.get("prefer_excel_display", True):
+        return str(v)
+    number_format = _number_format(cell)
     if isinstance(v, str):
-        return v
-    # Numbers & others
-    s = str(v)
-    return s
+        return format_text(v, number_format)
+    if isinstance(v, bool):
+        return "TRUE" if v else "FALSE"
+    if isinstance(v, (int, float)):
+        text = format_number(v, number_format)
+        return format_general(v) if text is None else text
+    if isinstance(v, _dt.time):
+        return format_clock(v, number_format)
+    if isinstance(v, _dt.timedelta):
+        return format_elapsed(v, number_format)
+    return str(v)
+
+
+def _number_format(cell) -> str:
+    fmt = getattr(cell, "number_format", None)
+    return fmt if isinstance(fmt, str) and fmt else "General"
 
 
 def cell_display_value(cell, opts) -> str:

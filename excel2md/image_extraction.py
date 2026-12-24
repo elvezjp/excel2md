@@ -5,7 +5,7 @@
 """
 
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 import xml.etree.ElementTree as _ET
 
 from .drawing_index import WorkbookDrawingIndex
@@ -16,6 +16,32 @@ _DRAWINGML_NS = {
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
     "xdr": "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing",
 }
+
+def find_image_cells(ws, drawing_index: Optional[WorkbookDrawingIndex]) -> List[Tuple[int, int]]:
+    """画像の左上があるセル (1-based の行・列) を、画像を書き出さずに列挙する。"""
+    cells = []
+    drawing_path = drawing_index.drawing_path(ws.title) if drawing_index is not None else None
+    if drawing_path:
+        try:
+            root = _ET.fromstring(drawing_index.read(drawing_path))
+        except Exception as e:
+            warn(f"Failed to read image positions in sheet '{ws.title}': {e}")
+            root = None
+        for tag in ("twoCellAnchor", "oneCellAnchor") if root is not None else ():
+            for anchor in root.findall(f".//xdr:{tag}", _DRAWINGML_NS):
+                row = anchor.findtext("xdr:from/xdr:row", namespaces=_DRAWINGML_NS)
+                col = anchor.findtext("xdr:from/xdr:col", namespaces=_DRAWINGML_NS)
+                if anchor.find(".//xdr:pic", _DRAWINGML_NS) is None or row is None or col is None:
+                    continue
+                cells.append((int(row) + 1, int(col) + 1))
+    if cells:
+        return cells
+    for img in getattr(ws, "_images", None) or []:
+        origin = getattr(getattr(img, "anchor", None), "_from", None)
+        if origin is not None:
+            cells.append((origin.row + 1, origin.col + 1))
+    return cells
+
 
 def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet_name: str, md_basename: str, opts, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Dict[Tuple[int, int], str]:
     """Extract images directly from xlsx ZIP archive using DrawingML.
@@ -260,6 +286,8 @@ def extract_images_from_sheet(ws, output_dir: Path, sheet_name: str, md_basename
             continue
 
     return cell_to_image
+
+
 def sanitize_sheet_name(sheet_name: str) -> str:
     """Sanitize sheet name for use in filenames."""
     # Replace filesystem-unsafe characters with underscore

@@ -59,7 +59,8 @@ def build_argparser():
     p.add_argument("--locale", default="ja-JP")
     p.add_argument("--markdown-escape-level", choices=["safe","minimal","aggressive"], default="safe")
     p.add_argument("--read-only", action="store_true", help="Use openpyxl read_only=True (styles may be limited)")
-    p.add_argument("--prefer-excel-display", action="store_true", default=True, help="Prefer Excel displayed value over formatted output when possible")
+    p.add_argument("--prefer-excel-display", action="store_true", default=True, help="Format numbers and times as Excel displays them (default: True)")
+    p.add_argument("--no-prefer-excel-display", dest="prefer_excel_display", action="store_false", help="Output raw stored values instead of Excel's displayed values")
 
     # CSV Markdown output options
     p.add_argument("--csv-output-dir", default=None, help="CSV markdown output directory (default: same as input file)")

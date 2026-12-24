@@ -10,14 +10,40 @@ from typing import List, Tuple, Optional
 from . import __version__ as VERSION
 from .config import ConversionConfig
 from .output import warn, info
-from .workbook_loader import load_workbook_safe, get_print_areas
+from .workbook_loader import bounding_area, load_workbook_safe, get_print_areas
 from .drawing_index import WorkbookDrawingIndex
 from .mermaid_generator import _v14_extract_shapes_to_mermaid
 from .table_detection import build_merged_lookup, grid_to_tables, union_rects
 from .table_extraction import extract_table, dispatch_table_output
 from .table_formatting import make_markdown_table
-from .image_extraction import extract_images_from_sheet
+from .image_extraction import extract_images_from_sheet, find_image_cells, sanitize_sheet_name
 from .csv_export import coords_to_excel_range, write_csv_markdown, extract_print_area_for_csv
+
+
+def _split_file_label(sheet_name: str) -> str:
+    """シート名をシート分割出力のファイル名用にサニタイズする。"""
+    return "".join(c if c.isalnum() or c in (' ', '-', '_') else '_' for c in sheet_name)
+
+
+def _unique_labels(sheet_names, sanitize):
+    """シート名 → ファイル名用の名前。置換で同名になったシートには連番を付ける。
+
+    大文字・小文字を区別しないファイルシステムでも上書きが起きないように比較する。
+    """
+    labels = {name: sanitize(name) for name in sheet_names}
+    # 置換が不要だったシートの名前を優先し、既存の出力名を変えない
+    ordered = sorted(sheet_names, key=lambda name: labels[name] != name)
+    used = set()
+    for name in ordered:
+        base = label = labels[name]
+        n = 2
+        while label.casefold() in used:
+            label = f"{base}_{n}"
+            n += 1
+        used.add(label.casefold())
+        labels[name] = label
+    return labels
+
 
 def run(input_path: str, output_path: Optional[str], args):
     """Excel→Markdown変換のメイン処理を実行する。
@@ -32,6 +58,10 @@ def run(input_path: str, output_path: Optional[str], args):
     # ワークブック読み込み
     wb = load_workbook_safe(input_path, read_only=config.read_only)
     sheets = wb.sheetnames
+    if config.hidden_policy == "exclude":
+        sheets = [name for name in sheets if wb[name].sheet_state == "visible"]
+    file_labels = _unique_labels(sheets, _split_file_label)
+    image_labels = _unique_labels(sheets, sanitize_sheet_name)
 
     split_by_sheet = config.split_by_sheet
 
@@ -115,6 +145,13 @@ def run(input_path: str, output_path: Optional[str], args):
             if emit_normal_md and not split_by_sheet:
                 current_md_lines.append(f"## {sname}\n")
 
+            # グラフシートはセルを持たないため変換できない
+            if not hasattr(ws, "iter_rows"):
+                warn(f"Sheet '{sname}' is a chart sheet and cannot be converted; skipping.")
+                if emit_normal_md:
+                    current_md_lines.append("（グラフシートのため変換対象外）\n\n---\n")
+                continue
+
             # shapes検出モード時のMermaid生成
             # 通常Markdown用とCSV Markdown用で同一の結果になるため、シートごとに
             # 1回だけ抽出して両方で使い回す (Issue #26)
@@ -128,7 +165,11 @@ def run(input_path: str, output_path: Optional[str], args):
                     current_md_lines.append("\n---\n")
 
             # 印刷領域取得
-            areas = get_print_areas(ws, opts["no_print_area_mode"])
+            # 使用範囲は値のあるセルだけから決まるため、画像の位置も範囲に含める
+            image_cells = []
+            if not emit_normal_md and opts.get("image_extraction", True):
+                image_cells = find_image_cells(ws, drawing_index)
+            areas = get_print_areas(ws, opts["no_print_area_mode"], image_cells=image_cells)
             if not areas:
                 if emit_normal_md:
                     current_md_lines.append("（テーブルなし）\n\n---\n")
@@ -208,26 +249,32 @@ def run(input_path: str, output_path: Optional[str], args):
                 # 画像抽出
                 cell_to_image = {}
                 if opts.get("image_extraction", True):
-                    cell_to_image = extract_images_from_sheet(ws, Path(csv_output_dir), sname, csv_basename, opts, xlsx_path=input_path, drawing_index=drawing_index)
+                    cell_to_image = extract_images_from_sheet(ws, Path(csv_output_dir), image_labels[sname], csv_basename, opts, xlsx_path=input_path, drawing_index=drawing_index)
 
                 # CSVデータ収集
                 # 仕様 §「印刷領域内のみが変換対象となる」を満たすため、画像位置で
                 # union_area を拡張しない。印刷領域外の画像は extract_print_area_for_csv
                 # 側の範囲反復で自然にフィルタされる。
+                # 印刷領域が複数ある場合は外接矩形で1つのCSVにまとめ、どの領域にも
+                # 属さないセルは空にする。
+                csv_area = bounding_area(unioned)
+                merged_lookup = {}
                 for union_area in unioned:
-                    merged_lookup = build_merged_lookup(ws, union_area)
-                    try:
-                        csv_rows = extract_print_area_for_csv(ws, union_area, opts, merged_lookup, cell_to_image)
-                        if csv_rows:
-                            excel_range = coords_to_excel_range(*union_area)
-                            csv_markdown_data[sname] = {
-                                "rows": csv_rows,
-                                "range": excel_range,
-                                "area": union_area,
-                                "mermaid": None,
-                            }
-                    except Exception as e:
-                        warn(f"CSV data extraction failed for sheet '{sname}': {e}")
+                    merged_lookup.update(build_merged_lookup(ws, union_area))
+                try:
+                    csv_rows = extract_print_area_for_csv(
+                        ws, csv_area, opts, merged_lookup, cell_to_image,
+                        included_areas=unioned if len(unioned) > 1 else None,
+                    )
+                    if csv_rows:
+                        csv_markdown_data[sname] = {
+                            "rows": csv_rows,
+                            "range": coords_to_excel_range(*csv_area),
+                            "area": csv_area,
+                            "mermaid": None,
+                        }
+                except Exception as e:
+                    warn(f"CSV data extraction failed for sheet '{sname}': {e}")
 
                 # CSV Markdown用Mermaid抽出（通常Markdown用に抽出済みならその結果を再利用）
                 if opts.get("mermaid_enabled", False) and sname in csv_markdown_data:
@@ -278,8 +325,7 @@ def run(input_path: str, output_path: Optional[str], args):
                     for sname in sheets:
                         if sname not in csv_markdown_data:
                             continue
-                        # シート名をファイル名用にサニタイズ
-                        safe_sheet_name = "".join(c if c.isalnum() or c in (' ', '-', '_') else '_' for c in sname)
+                        safe_sheet_name = file_labels[sname]
                         single_sheet_data = {sname: csv_markdown_data[sname]}
                         csv_file = write_csv_markdown(
                             wb, single_sheet_data,
@@ -311,8 +357,7 @@ def run(input_path: str, output_path: Optional[str], args):
         for sname in sheets:
             if sname not in sheet_md_dict:
                 continue
-            # シート名をファイル名用にサニタイズ
-            safe_sheet_name = "".join(c if c.isalnum() or c in (' ', '-', '_') else '_' for c in sname)
+            safe_sheet_name = file_labels[sname]
             sheet_output_path = output_dir / f"{output_basename}_{safe_sheet_name}.md"
             Path(sheet_output_path).write_text("\n".join(sheet_md_dict[sname]), encoding="utf-8")
             output_files.append(str(sheet_output_path))

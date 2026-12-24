@@ -7,6 +7,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
+- Multiple print areas could not be parsed, so the whole sheet was output. CSV now uses their bounding rectangle and leaves cells outside every area empty
+- The time part of date-time cells was dropped
+- In standard Markdown, footnote/link syntax and `<br>` were escaped and did not work, and `|` was escaped twice. Columns of decimals or negative numbers are now right-aligned too
+- Workbooks containing a chart sheet crashed; chart sheets are now skipped with a warning
+- `--split-by-sheet` overwrote sheets whose names became identical after replacing symbols; a number is now appended
+- `--hidden-policy exclude` had no effect on CSV Markdown or hidden sheets, and only the first of several adjacent hidden columns was recognized
+- `excel2md-verify` always reported FAILED for the default multi-sheet output
+
+### Changed
+- Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`
+
 ## [2.3.0] - 2026-07-02
 
 ### Performance

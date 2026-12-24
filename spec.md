@@ -39,6 +39,7 @@ excel2md/
 ├── table_detection.py    # テーブル検出・矩形分解
 ├── table_extraction.py   # テーブル抽出・セル値取得
 ├── table_formatting.py   # テーブル形式判定・Markdown生成
+├── number_format.py      # Excel表示形式の反映
 ├── mermaid_generator.py  # Mermaidフローチャート生成
 ├── image_extraction.py   # 画像抽出・ファイル出力
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
@@ -121,7 +122,8 @@ cli.py
 | merge_policy | top_left_only | 結合セル処理（top_left_only / repeat / expand / warn） |
 | strip_whitespace | true | 前後空白の除去 |
 | date_format_override | なし | 日付フォーマット強制指定 |
-| date_default_format | YYYY-MM-DD | 日付の既定フォーマット |
+| date_default_format | YYYY-MM-DD | 日付の既定フォーマット（時刻を表示するセルには時刻を補う。§5.1.1） |
+| prefer_excel_display | true | 数値・時刻をExcelの表示形式に沿って出力（falseで保存値のまま出力） |
 
 **数値処理**
 
@@ -144,7 +146,7 @@ cli.py
 | header_detection | true | 先頭行をヘッダーとして検出 |
 | align_detection | true | 数値列の右寄せ検出 |
 | numbers_right_threshold | 0.8 | 右寄せ判定の数値比率閾値 |
-| hidden_policy | ignore | 隠れ行・列の処理（ignore / include / exclude） |
+| hidden_policy | ignore | 隠れ行・列・シートの処理（ignore / include / exclude）。excludeのみ出力から除外する |
 
 **Mermaid関連**
 
@@ -202,6 +204,11 @@ csv_markdown_enabled=true（既定）時の出力形式。
 - セル内改行: スペースに変換（1行=1レコード）
 - エンコーディング: UTF-8
 - 空セル: 空文字列
+
+**出力範囲**
+- 印刷領域が複数ある場合は外接矩形を1つのCSVとし、どの領域にも属さないセルは空にする
+- 印刷領域が未設定の場合、使用範囲に画像の位置を含める。設定済みの場合は画像で範囲を広げない
+- グラフシートは変換対象外とし、警告を出力する
 
 #### 3.2.2 通常Markdown
 
@@ -348,6 +355,15 @@ CSV Markdown出力が有効な場合（デフォルト）、通常Markdownは最
 5. **空白処理**: strip_whitespace=true時、前後空白を除去
 6. **数値正規化**: 通貨記号、千単位区切り、パーセントの処理
 
+#### 5.1.1 表示形式の反映
+
+prefer_excel_display=true（既定）時、セルの表示形式を次のとおり反映する。
+
+- **数値**: 桁区切り、小数桁、パーセント、通貨、ゼロ埋め、指数、正負・条件別のセクション、固定文字列を反映する
+- **日付**: 表示形式によらず date_default_format で出力する。表示形式が時刻を含む場合は ` HH:MM`（秒を含む場合は ` HH:MM:SS`）を続ける
+- **時刻・経過時間**: `HH:MM`（秒を含む場合は `HH:MM:SS`）、`[h]:mm` 等は合計時間で出力する
+- **非対応の書式**: 分数など対応していない書式と、値を表示しない書式（`;;;`）では保存値を出力する
+
 ### 5.2 制御文字除去対象
 
 | 範囲 | 説明 |
@@ -414,6 +430,8 @@ Markdownの予約文字: `\` `|` `*` `_` `~` `#` `>` `[` `]` `(` `)` `{` `}` `+`
 **改行処理**
 
 セル内の改行（`\r\n`, `\r`, `\n`）は `<br>` タグに変換される。
+
+エスケープは表示テキストに適用し、リンク記法・`<br>`・数値には適用しない。リンク先は、記法を壊す文字（空白、括弧、`|` 等）だけをURLエンコードする。
 
 ### 6.3 ハイパーリンク出力形式
 
