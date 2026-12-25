@@ -5,7 +5,7 @@
 """
 
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 from .drawing_index import WorkbookDrawingIndex
 from .output import warn, info
@@ -41,206 +41,108 @@ def _add_image(cell_to_image: Dict[Tuple[int, int], ImagePaths], cell: Tuple[int
         cell_to_image[cell] = [current, path]
 
 
-def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet_name: str, md_basename: str, opts, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Dict[Tuple[int, int], ImagePaths]:
-    """Extract images directly from xlsx ZIP archive using DrawingML.
-
-    This function reads the xlsx file as a ZIP archive and extracts embedded images
-    by parsing DrawingML files. This approach works even when openpyxl's ws._images
-    is empty, which can happen with certain Excel file types or loading modes.
-
-    Args:
-        xlsx_path: Path to the Excel (.xlsx) file
-        ws: openpyxl worksheet object (used to get sheet title)
-        output_dir: Base directory where images will be saved
-        sheet_name: Name of the current sheet
-        md_basename: Base name of the markdown file (used as subdirectory name)
-        opts: Options dictionary
-        drawing_index: Optional pre-built WorkbookDrawingIndex. Pass it in to reuse
-                       the workbook-level DrawingML parse across sheets and across
-                       image/Mermaid extraction (Issue #26); built (and closed)
-                       internally when omitted.
-
-    Returns:
-        Dict mapping (row, col) tuples to a relative image path, or to a list of
-        paths when several images start in the same cell.
-        Keys are 1-based Excel coordinates.
-
-    Note:
-        - Images are saved in a subdirectory named {md_basename}_images
-        - Filename format: {sanitized_sheet_name}_img_{index}.{extension}
-    """
-    cell_to_image = {}
-
-    index = drawing_index if drawing_index is not None else WorkbookDrawingIndex(xlsx_path)
-    try:
-        image_rels = index.image_rels(ws.title)  # rId -> image path in zip
-        pictures = [p for p in index.drawing(ws.title).of("picture") if p.cell and p.rel_id in image_rels]
-        if not pictures:
-            return cell_to_image
-
-        # Create output directory
-        images_dir = output_dir / f"{md_basename}_images"
-        images_dir.mkdir(parents=True, exist_ok=True)
-        sanitized_sheet = sanitize_sheet_name(sheet_name)
-
-        for img_idx, picture in enumerate(pictures, start=1):
-            cell_row, cell_col = picture.cell
-            image_zip_path = image_rels[picture.rel_id]
-            if not index.exists(image_zip_path):
-                warn(f"Image file not found in xlsx: {image_zip_path}")
-                continue
-
-            try:
-                img_data = index.read(image_zip_path)
-
-                # Determine extension from path or magic bytes
-                file_extension = image_zip_path.split('.')[-1].lower()
-                if file_extension not in _IMAGE_EXTENSIONS:
-                    if img_data.startswith(b'\x89PNG'):
-                        file_extension = "png"
-                    elif img_data.startswith(b'\xff\xd8\xff'):
-                        file_extension = "jpg"
-                    elif img_data.startswith(b'GIF'):
-                        file_extension = "gif"
-                    else:
-                        file_extension = "png"  # default
-
-                img_filename = f"{sanitized_sheet}_img_{img_idx}.{file_extension}"
-                img_path = images_dir / img_filename
-
-                with open(img_path, 'wb') as f:
-                    f.write(img_data)
-
-                relative_path = f"{md_basename}_images/{img_filename}"
-                _add_image(cell_to_image, (cell_row, cell_col), relative_path)
-
-                info(f"Extracted image to {relative_path} at cell ({cell_row}, {cell_col})")
-
-            except Exception as e:
-                warn(f"Failed to extract image from {image_zip_path}: {e}")
-                continue
-
-    finally:
-        if drawing_index is None:
-            index.close()
-
-    return cell_to_image
+def _image_extension(data: bytes, declared: str = "") -> str:
+    if declared.lower() in _IMAGE_EXTENSIONS:
+        return declared.lower()
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data.startswith(b"GIF"):
+        return "gif"
+    return "png"
 
 
-def extract_images_from_sheet(ws, output_dir: Path, sheet_name: str, md_basename: str, opts, xlsx_path: str = None, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Dict[Tuple[int, int], ImagePaths]:
-    """Extract images from worksheet and save to external files.
-
-    This function first tries to use the new DrawingML-based extraction (which works
-    with all Excel files), then falls back to openpyxl's ws._images if needed.
-
-    This function processes all images in the worksheet, saves them to a subdirectory,
-    and returns a mapping of cell coordinates to image paths for Markdown link generation.
-
-    Args:
-        ws: openpyxl worksheet object containing images
-        output_dir: Base directory where images will be saved
-        sheet_name: Name of the current sheet (used in filename generation)
-        md_basename: Base name of the markdown file (used as subdirectory name)
-        opts: Options dictionary (for future extensibility)
-        xlsx_path: Path to the Excel file (required for DrawingML extraction)
-        drawing_index: Optional pre-built WorkbookDrawingIndex (see
-                       extract_images_from_xlsx_drawing)
-
-    Returns:
-        Dict mapping (row, col) tuples to a relative image path, or to a list of
-        paths when several images start in the same cell.
-        Keys are 1-based Excel coordinates, values are paths relative to output_dir.
-
-    Note:
-        - Images are saved in a subdirectory named {md_basename}_images
-        - Filename format: {sanitized_sheet_name}_img_{index}.{extension}
-        - Supports PNG, JPG, GIF, and other common image formats
-    """
-    cell_to_image = {}
-
-    # Try DrawingML-based extraction first (works with all Excel files)
-    if xlsx_path:
-        cell_to_image = extract_images_from_xlsx_drawing(
-            xlsx_path, ws, output_dir, sheet_name, md_basename, opts,
-            drawing_index=drawing_index,
-        )
-        if cell_to_image:
-            return cell_to_image
-
-    # Fallback to openpyxl's ws._images (may be empty depending on load mode)
-    if not hasattr(ws, '_images') or not ws._images:
-        return cell_to_image
-
-    # Create subdirectory for images (named after markdown file with _images suffix)
-    images_dir = output_dir / f"{md_basename}_images"
-    images_dir.mkdir(parents=True, exist_ok=True)
-
-    sanitized_sheet = sanitize_sheet_name(sheet_name)
-
-    for img_idx, img in enumerate(ws._images, start=1):
-        try:
-            # Extract raw image data from openpyxl image object
-            img_data = img._data()
-
-            # Determine file extension from image format
-            # Priority: 1) format attribute, 2) magic bytes detection
-            file_extension = "png"  # default fallback
-            if hasattr(img, 'format'):
-                file_extension = img.format.lower()
-            elif hasattr(img, '_data'):
-                # Detect format from magic bytes (file signatures)
-                # PNG: 89 50 4E 47 (\x89PNG)
-                # JPEG: FF D8 FF
-                # GIF: 47 49 46 (GIF)
-                if img_data.startswith(b'\x89PNG'):
-                    file_extension = "png"
-                elif img_data.startswith(b'\xff\xd8\xff'):
-                    file_extension = "jpg"
-                elif img_data.startswith(b'GIF'):
-                    file_extension = "gif"
-
-            # Generate unique filename for this image
-            img_filename = f"{sanitized_sheet}_img_{img_idx}.{file_extension}"
-            img_path = images_dir / img_filename
-
-            # Write image data to file
-            with open(img_path, 'wb') as f:
-                f.write(img_data)
-
-            # Extract cell position from image anchor
-            # Different anchor types store position information differently
-            if hasattr(img, 'anchor'):
-                anchor = img.anchor
-                cell_row = None
-                cell_col = None
-
-                # TwoCellAnchor: has _from attribute with row/col
-                if hasattr(anchor, '_from'):
-                    cell_ref = anchor._from
-                    # Convert from 0-based (openpyxl) to 1-based (Excel)
-                    cell_row = cell_ref.row + 1
-                    cell_col = cell_ref.col + 1
-                # OneCellAnchor or other types: may have direct row/col
-                elif hasattr(anchor, 'row') and hasattr(anchor, 'col'):
-                    # Convert from 0-based to 1-based
-                    cell_row = anchor.row + 1
-                    cell_col = anchor.col + 1
-                else:
-                    # Unknown anchor type - skip this image
-                    warn(f"Unknown anchor type for image {img_idx}, skipping position detection")
-                    continue
-
-                # Store mapping with relative path (for portability)
-                relative_path = f"{md_basename}_images/{img_filename}"
-                _add_image(cell_to_image, (cell_row, cell_col), relative_path)
-
-                info(f"Extracted image to {relative_path} at cell ({cell_row}, {cell_col})")
-
-        except Exception as e:
-            warn(f"Failed to extract image {img_idx}: {e}")
+def _iter_embedded(ws, index: Optional[WorkbookDrawingIndex]) -> Iterator[Tuple[int, Tuple[int, int], bytes, str]]:
+    """DrawingML が参照する画像を (番号, セル, 内容, 拡張子) で返す。"""
+    if index is None:
+        return
+    rels = index.image_rels(ws.title)
+    pictures = [p for p in index.drawing(ws.title).of("picture") if p.cell and p.rel_id in rels]
+    for number, picture in enumerate(pictures, start=1):
+        member = rels[picture.rel_id]
+        if not index.exists(member):
+            warn(f"Image file not found in xlsx: {member}")
             continue
+        try:
+            data = index.read(member)
+        except Exception as e:
+            warn(f"Failed to extract image from {member}: {e}")
+            continue
+        yield number, picture.cell, data, _image_extension(data, member.rsplit(".", 1)[-1])
 
+
+def _iter_openpyxl(ws) -> Iterator[Tuple[int, Tuple[int, int], bytes, str]]:
+    """openpyxl が読み込んだ画像を返す。DrawingML から得られないときの代替。"""
+    for number, img in enumerate(getattr(ws, "_images", None) or [], start=1):
+        try:
+            anchor = img.anchor
+            position = anchor._from if hasattr(anchor, "_from") else anchor
+            if not (hasattr(position, "row") and hasattr(position, "col")):
+                warn(f"Unknown anchor type for image {number}, skipping position detection")
+                continue
+            data = img._data()
+            yield number, (position.row + 1, position.col + 1), data, _image_extension(data, getattr(img, "format", ""))
+        except Exception as e:
+            warn(f"Failed to extract image {number}: {e}")
+
+
+def load_images(
+    ws, sheet_label: str, basename: str, index: Optional[WorkbookDrawingIndex]
+) -> Tuple[Dict[Tuple[int, int], ImagePaths], Dict[str, bytes]]:
+    """シートの画像をファイルに書き出さずに読み込む。
+
+    Args:
+        ws: openpyxl のワークシート
+        sheet_label: 画像のファイル名に使うシート名
+        basename: 画像フォルダー名 ({basename}_images) に使う名前
+        index: ブックの描画オブジェクトの索引
+
+    Returns:
+        (セル (1-based の行・列) → 画像の相対パス, 相対パス → 画像の内容)。
+        同じセルに複数の画像がある場合、前者の値はパスのリストになる。
+    """
+    cell_to_image: Dict[Tuple[int, int], ImagePaths] = {}
+    files: Dict[str, bytes] = {}
+    label = sanitize_sheet_name(sheet_label)
+    images = list(_iter_embedded(ws, index)) or _iter_openpyxl(ws)
+    for number, cell, data, extension in images:
+        path = f"{basename}_images/{label}_img_{number}.{extension}"
+        files[path] = data
+        _add_image(cell_to_image, cell, path)
+        info(f"Extracted image to {path} at cell {cell}")
+    return cell_to_image, files
+
+
+def extract_images_from_sheet(
+    ws, output_dir: Path, sheet_name: str, md_basename: str, opts,
+    xlsx_path: Optional[str] = None, drawing_index: Optional[WorkbookDrawingIndex] = None,
+) -> Dict[Tuple[int, int], ImagePaths]:
+    """シートの画像を output_dir/{md_basename}_images/ へ書き出し、セルとの対応を返す。
+
+    戻り値は load_images の1つ目の値と同じ。opts は互換性のために残している。
+    """
+    index = drawing_index
+    if index is None and xlsx_path:
+        index = WorkbookDrawingIndex(xlsx_path)
+    try:
+        cell_to_image, files = load_images(ws, sheet_name, md_basename, index)
+    finally:
+        if index is not None and drawing_index is None:
+            index.close()
+    for path, data in files.items():
+        target = Path(output_dir) / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
     return cell_to_image
+
+
+def extract_images_from_xlsx_drawing(
+    xlsx_path: str, ws, output_dir: Path, sheet_name: str, md_basename: str, opts,
+    drawing_index: Optional[WorkbookDrawingIndex] = None,
+) -> Dict[Tuple[int, int], ImagePaths]:
+    """extract_images_from_sheet の旧名。互換性のために残している。"""
+    return extract_images_from_sheet(
+        ws, output_dir, sheet_name, md_basename, opts, xlsx_path=xlsx_path, drawing_index=drawing_index
+    )
 
 
 def sanitize_sheet_name(sheet_name: str) -> str:

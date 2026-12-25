@@ -59,7 +59,8 @@ excel2md input.xlsx
 
 **注意**
 - 出力ファイル名とディレクトリ名は入力ファイル名をベースに決定されます（例: `input.xlsx` → `input_csv.md`, `input_images/`）
-- 入力ファイルと同じディレクトリに出力されます（`--csv-output-dir` で変更可能）
+- 入力ファイルと同じディレクトリに出力されます（`-o` でファイルを、`--csv-output-dir` でディレクトリを変更可能）
+- 出力できなかった場合や、変換できる内容がなかった場合は、終了コード 2 で終了します
 
 ### よく使う例
 
@@ -73,7 +74,19 @@ excel2md input.xlsx --mermaid-enabled
 excel2md input.xlsx --split-by-sheet
 ```
 
-**CSVマークダウンの出力先を指定:**
+**出力ファイルを指定:**
+```bash
+excel2md input.xlsx -o output/spec.md
+# 画像: output/spec_images/
+```
+
+**標準入出力を使う:**
+```bash
+cat input.xlsx | excel2md - -o - --input-name input.xlsx > output.md
+```
+標準出力にはMarkdownだけを書き出し、警告は標準エラー出力に表示します。画像は `--csv-output-dir` を指定した場合だけ書き出します。
+
+**CSVマークダウンの出力先ディレクトリを指定:**
 ```bash
 excel2md input.xlsx --csv-output-dir ./output
 # CSVマークダウン: ./output/input_csv.md
@@ -102,12 +115,19 @@ excel2md input.xlsx --no-csv-include-description
 ```python
 from excel2md import convert_to_markdown
 
-# パス、または xlsx の bytes を直接渡せる（Pyodide / Web アップロード向け）
-result = convert_to_markdown("input.xlsx", csv_markdown_enabled=False)
+# パス、bytes、ファイルオブジェクトを渡せる。ファイルは作られない
+result = convert_to_markdown("input.xlsx")
 
-print(result["markdown"])      # 生成された Markdown 文字列
-print(result["output_path"])   # .md ファイルが書き出されたパス
+result["markdown"]    # 生成された Markdown 文字列
+result["documents"]   # ファイル名 → Markdown（split_by_sheet=True ならシートごと）
+result["files"]       # Markdown からの相対パス → 抽出した画像の bytes
+result["warnings"]    # 変換できなかった要素などの警告
+
+# output_path を指定すると、画像も含めてファイルに書き出す
+convert_to_markdown("input.xlsx", output_path="output/spec.md")
 ```
+
+変換できない場合は `ExcelConversionError`（またはその派生クラス）が発生します。警告と経過は `excel2md` という名前のロガーにも出力します。
 
 CLI オプションはキーワード引数として 1:1 で受け取れます（例: `mermaid_enabled=True`, `split_by_sheet=True`）。同じ設定を使い回す場合は `ConversionConfig` + `ExcelConverter` を直接利用するのが効率的です。
 
@@ -131,11 +151,11 @@ uv sync
 |--------|---------|-------------|
 | `--split-by-sheet` | false | シートごとに個別ファイルを生成 |
 | `--csv-markdown-enabled` | true | CSVマークダウン出力を有効化 |
-| `--csv-output-dir` | 入力ファイルと同じ | CSVマークダウンの出力先ディレクトリ |
+| `--csv-output-dir` | 入力ファイルと同じ | CSVマークダウンと画像の出力先ディレクトリ（`-o` を優先） |
 | `--csv-include-description` | true | CSV出力に概要セクションを含める |
 | `--csv-include-metadata` | true | CSV出力に検証メタデータを含める |
 | `--image-extraction` | true | 画像抽出を有効化 |
-| `-o`, `--output` | - | 標準Markdownの出力ファイルパス |
+| `-o`, `--output` | - | 出力ファイルのパス（`-` で標準出力） |
 
 ### ハイパーリンク形式
 

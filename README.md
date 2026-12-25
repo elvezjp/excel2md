@@ -61,7 +61,8 @@ This generates:
 
 **Note**
 - Output filenames and directories are based on input filename (e.g., `input.xlsx` → `input_csv.md`, `input_images/`)
-- Output is saved in the same directory as input file (use `--csv-output-dir` to change)
+- Output is saved in the same directory as input file (use `-o` to choose the file, or `--csv-output-dir` to choose the directory)
+- The exit code is 2 when the output cannot be written or there is nothing to convert
 
 ### Common Examples
 
@@ -74,6 +75,18 @@ excel2md input.xlsx --mermaid-enabled
 ```bash
 excel2md input.xlsx --split-by-sheet
 ```
+
+**Choose the output file:**
+```bash
+excel2md input.xlsx -o output/spec.md
+# Images: output/spec_images/
+```
+
+**Use standard input and output:**
+```bash
+cat input.xlsx | excel2md - -o - --input-name input.xlsx > output.md
+```
+Only the Markdown goes to standard output; warnings go to standard error. Images are written only when `--csv-output-dir` is given.
 
 **Specify CSV markdown output directory:**
 ```bash
@@ -104,12 +117,19 @@ excel2md input.xlsx --no-csv-include-description
 ```python
 from excel2md import convert_to_markdown
 
-# Pass a path, or raw xlsx bytes (handy for Pyodide / web uploads)
-result = convert_to_markdown("input.xlsx", csv_markdown_enabled=False)
+# Pass a path, bytes, or a file object. No files are created
+result = convert_to_markdown("input.xlsx")
 
-print(result["markdown"])      # Generated Markdown string
-print(result["output_path"])   # Where the .md file was written
+result["markdown"]    # Generated Markdown string
+result["documents"]   # File name -> Markdown (one per sheet with split_by_sheet=True)
+result["files"]       # Path relative to the Markdown -> bytes of the extracted image
+result["warnings"]    # Warnings, such as elements that could not be converted
+
+# Give output_path to write files, including images
+convert_to_markdown("input.xlsx", output_path="output/spec.md")
 ```
+
+`ExcelConversionError` (or a subclass) is raised when conversion is not possible. Warnings and progress are also sent to the `excel2md` logger.
 
 CLI options map 1:1 to keyword arguments (e.g. `mermaid_enabled=True`, `split_by_sheet=True`). For multiple conversions sharing the same configuration, use `ConversionConfig` + `ExcelConverter` directly.
 
@@ -133,11 +153,11 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 |--------|---------|-------------|
 | `--split-by-sheet` | false | Generate individual files per sheet |
 | `--csv-markdown-enabled` | true | Enable CSV markdown output |
-| `--csv-output-dir` | Same as input | Output directory for CSV markdown and images |
+| `--csv-output-dir` | Same as input | Output directory for CSV markdown and images (`-o` takes precedence) |
 | `--csv-include-description` | true | Include summary section in CSV output |
 | `--csv-include-metadata` | true | Include validation metadata in CSV output |
 | `--image-extraction` | true | Enable image extraction |
-| `-o`, `--output` | - | Output file path for standard Markdown |
+| `-o`, `--output` | - | Output file path (`-` for standard output) |
 
 ### Hyperlink Formats
 

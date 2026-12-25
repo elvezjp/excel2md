@@ -22,6 +22,10 @@ class WorkbookLimitError(ExcelConversionError):
     """
 
 
+class OutputError(ExcelConversionError):
+    """Raised when the converted result cannot be written."""
+
+
 class WorkbookOpenError(ExcelConversionError):
     """Raised when a workbook cannot be opened (bad path / corrupt bytes / etc.).
 

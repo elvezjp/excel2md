@@ -29,12 +29,11 @@ except ImportError:
     # YAML is optional - if not available, just skip config file support
     yaml = None
 
-from excel2md.csv_export import coords_to_excel_range
-from excel2md.drawing_index import WorkbookDrawingIndex
-from excel2md.image_extraction import find_image_cells
-from excel2md.package_check import check_package
-from excel2md.table_detection import collect_hidden
-from excel2md.workbook_loader import bounding_area, fit_areas, get_print_areas
+from .drawing_index import WorkbookDrawingIndex
+from .image_extraction import find_image_cells
+from .package_check import check_package
+from .table_detection import collect_hidden
+from .workbook_loader import bounding_area, coords_to_excel_range, fit_areas, get_print_areas
 
 
 def parse_excel_metadata(excel_path: str, config: Optional[Dict] = None) -> Dict:
@@ -223,6 +222,84 @@ def validate_metadata(excel_meta: Dict, csv_meta: Dict, excel_filename: str = No
     }
 
 
+def render_metadata_section(validation_result: Dict, csv_filename: str) -> str:
+    """Build the validation metadata section as Markdown text."""
+    from datetime import datetime
+
+    # Build new markdown-formatted metadata section
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    excel_filename = validation_result["excel"].get("filename", "N/A")
+    
+    metadata_lines = []
+    metadata_lines.append("\n\n---\n")
+    metadata_lines.append("\n## 検証用メタデータ\n\n")
+
+    # Basic information
+    metadata_lines.append(f"- **生成日時**: {timestamp}\n")
+    metadata_lines.append(f"- **元Excelファイル**: {excel_filename}\n")
+    metadata_lines.append(f"- **CSVマークダウンファイル**: {csv_filename}\n")
+    metadata_lines.append(f"- **CSVモード**: csv_markdown\n")
+    metadata_lines.append(f"- **検証フェーズ**: 1 (Basic - Row/Column Count)\n\n")
+
+    # Per-sheet validation results
+    total_cells = 0
+    excel_sheets = validation_result["excel"]["sheets"]
+    csv_sheets = validation_result["csv_output"]["sheets"]
+
+    for excel_sheet in excel_sheets:
+        sheet_name = excel_sheet["name"]
+        excel_range = excel_sheet.get("range", "N/A")
+        excel_rows = excel_sheet["rows"]
+        excel_cols = excel_sheet["cols"]
+        cell_count = excel_rows * excel_cols
+        total_cells += cell_count
+
+        # Find matching CSV sheet
+        csv_sheet = next((s for s in csv_sheets if s["name"] == sheet_name), None)
+        csv_rows = csv_sheet["rows"] if csv_sheet else 0
+        csv_cols = csv_sheet["cols"] if csv_sheet else 0
+
+        # Determine sheet status
+        sheet_status = "OK"
+        sheet_errors = []
+        if csv_rows != excel_rows:
+            sheet_status = "FAILED"
+            sheet_errors.append(f"Excel has {excel_rows} rows but CSV has {csv_rows} rows")
+        if csv_cols != excel_cols:
+            sheet_status = "FAILED"
+            sheet_errors.append(f"Excel has {excel_cols} cols but CSV has {csv_cols} cols")
+
+        metadata_lines.append(f"### シート: {sheet_name}\n\n")
+        metadata_lines.append(f"- **Excel範囲**: {excel_range}\n")
+        metadata_lines.append(f"- **Excel行数**: {excel_rows}\n")
+        metadata_lines.append(f"- **Excel列数**: {excel_cols}\n")
+        metadata_lines.append(f"- **CSV行数**: {csv_rows}\n")
+        metadata_lines.append(f"- **CSV列数**: {csv_cols}\n")
+        metadata_lines.append(f"- **セル総数**: {cell_count}\n")
+        metadata_lines.append(f"- **ステータス**: {sheet_status}\n")
+
+        # Add errors if any
+        for error in sheet_errors:
+            metadata_lines.append(f"- **エラー**: {error}\n")
+
+        metadata_lines.append("\n")
+
+    # Overall validation results
+    overall_status = validation_result["validation"]["status"]
+
+    metadata_lines.append("### 全体の検証結果\n\n")
+    metadata_lines.append(f"- **総セル数**: {total_cells}\n")
+    metadata_lines.append(f"- **検証ステータス**: {overall_status}\n")
+
+    # Add error list if failed
+    if overall_status == "FAILED" and validation_result["validation"].get("errors"):
+        metadata_lines.append("- **エラー一覧**:\n")
+        for error in validation_result["validation"]["errors"]:
+            metadata_lines.append(f"  - {error}\n")
+
+    return "".join(metadata_lines)
+
+
 def update_metadata_section(csv_md_path: str, validation_result: Dict) -> None:
     """Update validation metadata section in CSV markdown file.
 
@@ -230,8 +307,6 @@ def update_metadata_section(csv_md_path: str, validation_result: Dict) -> None:
         csv_md_path: Path to CSV markdown file
         validation_result: Validation result dictionary
     """
-    from datetime import datetime
-
     try:
         with open(csv_md_path, 'r', encoding='utf-8') as f:
             content = f.read()
@@ -239,87 +314,12 @@ def update_metadata_section(csv_md_path: str, validation_result: Dict) -> None:
         # Remove existing metadata section if present
         # Pattern: --- followed by ## 検証用メタデータ ... until next --- or end of file
         metadata_pattern = re.compile(
-            r'---\s*\n\s*##\s+検証用メタデータ.*?(?=\n---|$)',
+            r'---\s*\n\s*##\s+検証用メタデータ.*?(?=\n---|\Z)',
             re.DOTALL
         )
         content = metadata_pattern.sub('', content).rstrip()
+        content += render_metadata_section(validation_result, Path(csv_md_path).name)
 
-        # Build new markdown-formatted metadata section
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        excel_filename = validation_result["excel"].get("filename", "N/A")
-        csv_filename = Path(csv_md_path).name
-
-        metadata_lines = []
-        metadata_lines.append("\n\n---\n")
-        metadata_lines.append("\n## 検証用メタデータ\n\n")
-
-        # Basic information
-        metadata_lines.append(f"- **生成日時**: {timestamp}\n")
-        metadata_lines.append(f"- **元Excelファイル**: {excel_filename}\n")
-        metadata_lines.append(f"- **CSVマークダウンファイル**: {csv_filename}\n")
-        metadata_lines.append(f"- **CSVモード**: csv_markdown\n")
-        metadata_lines.append(f"- **検証フェーズ**: 1 (Basic - Row/Column Count)\n\n")
-
-        # Per-sheet validation results
-        total_cells = 0
-        excel_sheets = validation_result["excel"]["sheets"]
-        csv_sheets = validation_result["csv_output"]["sheets"]
-
-        for excel_sheet in excel_sheets:
-            sheet_name = excel_sheet["name"]
-            excel_range = excel_sheet.get("range", "N/A")
-            excel_rows = excel_sheet["rows"]
-            excel_cols = excel_sheet["cols"]
-            cell_count = excel_rows * excel_cols
-            total_cells += cell_count
-
-            # Find matching CSV sheet
-            csv_sheet = next((s for s in csv_sheets if s["name"] == sheet_name), None)
-            csv_rows = csv_sheet["rows"] if csv_sheet else 0
-            csv_cols = csv_sheet["cols"] if csv_sheet else 0
-
-            # Determine sheet status
-            sheet_status = "OK"
-            sheet_errors = []
-            if csv_rows != excel_rows:
-                sheet_status = "FAILED"
-                sheet_errors.append(f"Excel has {excel_rows} rows but CSV has {csv_rows} rows")
-            if csv_cols != excel_cols:
-                sheet_status = "FAILED"
-                sheet_errors.append(f"Excel has {excel_cols} cols but CSV has {csv_cols} cols")
-
-            metadata_lines.append(f"### シート: {sheet_name}\n\n")
-            metadata_lines.append(f"- **Excel範囲**: {excel_range}\n")
-            metadata_lines.append(f"- **Excel行数**: {excel_rows}\n")
-            metadata_lines.append(f"- **Excel列数**: {excel_cols}\n")
-            metadata_lines.append(f"- **CSV行数**: {csv_rows}\n")
-            metadata_lines.append(f"- **CSV列数**: {csv_cols}\n")
-            metadata_lines.append(f"- **セル総数**: {cell_count}\n")
-            metadata_lines.append(f"- **ステータス**: {sheet_status}\n")
-
-            # Add errors if any
-            for error in sheet_errors:
-                metadata_lines.append(f"- **エラー**: {error}\n")
-
-            metadata_lines.append("\n")
-
-        # Overall validation results
-        overall_status = validation_result["validation"]["status"]
-
-        metadata_lines.append("### 全体の検証結果\n\n")
-        metadata_lines.append(f"- **総セル数**: {total_cells}\n")
-        metadata_lines.append(f"- **検証ステータス**: {overall_status}\n")
-
-        # Add error list if failed
-        if overall_status == "FAILED" and validation_result["validation"].get("errors"):
-            metadata_lines.append("- **エラー一覧**:\n")
-            for error in validation_result["validation"]["errors"]:
-                metadata_lines.append(f"  - {error}\n")
-
-        # Append metadata to content
-        content += "".join(metadata_lines)
-
-        # Write updated content
         with open(csv_md_path, 'w', encoding='utf-8') as f:
             f.write(content)
 
@@ -328,66 +328,27 @@ def update_metadata_section(csv_md_path: str, validation_result: Dict) -> None:
         raise
 
 
-def append_verification_metadata_from_data(
-    csv_md_path: str,
-    excel_filename: str,
-    csv_data_dict: Dict,
-    opts: Dict = None
-) -> None:
-    """Append verification metadata section to CSV markdown file from CSV data.
-
-    This function is called by excel_to_md during CSV markdown generation.
+def metadata_from_data(excel_filename: str, csv_filename: str, csv_data_dict: Dict) -> str:
+    """Build the metadata section from the data that was just converted.
 
     Args:
-        csv_md_path: Path to CSV markdown file
         excel_filename: Original Excel filename
-        csv_data_dict: Dictionary of {sheet_name: {"rows": [...], "range": "A1:D10", "area": (...)}}
-        opts: Options dictionary (optional)
+        csv_filename: Name of the CSV markdown file
+        csv_data_dict: Dictionary of {sheet_name: {"rows": [...], "range": "A1:D10"}}
     """
-    from datetime import datetime
-
-    if opts is None:
-        opts = {}
-
-    try:
-        # Build metadata from csv_data_dict
-        excel_meta_sheets = []
-        csv_meta_sheets = []
-
-        for sheet_name, sheet_data in csv_data_dict.items():
-            rows = sheet_data["rows"] if isinstance(sheet_data, dict) else sheet_data
-            excel_range = sheet_data.get("range", "N/A") if isinstance(sheet_data, dict) else "N/A"
-
-            if rows:
-                row_count = len(rows)
-                col_count = max(len(row) for row in rows) if rows else 0
-                sheet_meta = {
-                    "name": sheet_name,
-                    "rows": row_count,
-                    "cols": col_count,
-                    "range": excel_range
-                }
-                excel_meta_sheets.append(sheet_meta)
-                csv_meta_sheets.append(sheet_meta)
-
-        excel_meta = {
-            "sheet_count": len(excel_meta_sheets),
-            "sheets": excel_meta_sheets,
-            "filename": excel_filename
-        }
-        csv_meta = {
-            "sheet_count": len(csv_meta_sheets),
-            "sheets": csv_meta_sheets
-        }
-
-        # Generate validation result
-        validation_result = validate_metadata(excel_meta, csv_meta, excel_filename)
-
-        # Append metadata section to file
-        update_metadata_section(csv_md_path, validation_result)
-
-    except Exception as e:
-        print(f"Warning: Failed to append verification metadata: {e}", file=sys.stderr)
+    sheets = []
+    for sheet_name, sheet_data in csv_data_dict.items():
+        is_dict = isinstance(sheet_data, dict)
+        rows = sheet_data["rows"] if is_dict else sheet_data
+        if rows:
+            sheets.append({
+                "name": sheet_name,
+                "rows": len(rows),
+                "cols": max(len(row) for row in rows),
+                "range": sheet_data.get("range", "N/A") if is_dict else "N/A",
+            })
+    meta = {"sheet_count": len(sheets), "sheets": sheets}
+    return render_metadata_section(validate_metadata(meta, meta, excel_filename), csv_filename)
 
 
 def verify_csv_markdown(

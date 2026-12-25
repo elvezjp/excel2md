@@ -5,16 +5,25 @@
 """
 
 import argparse
+import logging
+import os
 import sys
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
 
+from .config import ConversionConfig
 from .exceptions import ExcelConversionError
-from .runner import run
+from .output import logger
+from .runner import convert_and_write, convert_workbook, summarize_paths, write_conversion
 from . import __version__ as VERSION
+
 
 def build_argparser():
     p = argparse.ArgumentParser(description=f"Excel -> Markdown converter (Spec v{VERSION})")
-    p.add_argument("input", help="Path to .xlsx/.xlsm file")
-    p.add_argument("-o", "--output", help="Path to output .md file")
+    p.add_argument("input", help="Path to .xlsx/.xlsm file, or - to read it from standard input")
+    p.add_argument("-o", "--output", help="Path to output .md file, or - for standard output (default: next to the input file)")
+    p.add_argument("--input-name", default="stdin.xlsx", metavar="NAME", help="File name to record when reading from standard input (default: stdin.xlsx)")
     # Spec defaults
     p.add_argument("--no-print-area-mode", choices=["used_range","entire_sheet_range","skip_sheet"], default="used_range")
     p.add_argument("--value-mode", choices=["display","formula","both"], default="display")
@@ -86,17 +95,79 @@ def build_argparser():
 
     return p
 
+@contextmanager
+def _messages_on_stderr():
+    """変換中の警告と経過を標準エラー出力へ表示する。"""
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(_LevelTagFormatter())
+    level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+
+
+class _LevelTagFormatter(logging.Formatter):
+    """[WARN] のような短い見出しを付ける。"""
+
+    def format(self, record):
+        level = "WARN" if record.levelno == logging.WARNING else record.levelname
+        return f"[{level}] {record.getMessage()}"
+
+
+def _write_stdout(text: str) -> None:
+    """端末の文字コードや改行変換に左右されないよう、UTF-8 のバイト列で書き出す。"""
+    sys.stdout.flush()
+    try:
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
+    except BrokenPipeError:
+        # `| head` などで受け手が先に終了した。終了処理での再度の書き出しも防ぐ
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
+def _convert(args) -> None:
+    config = ConversionConfig.from_args(args)
+    if args.input == "-":
+        source = sys.stdin.buffer.read()
+        source_name, default_dir = Path(args.input_name).name, Path(".")
+    else:
+        source = Path(args.input)
+        source_name, default_dir = source.name, source.parent
+
+    if args.output == "-":
+        if not config.csv_output_dir:
+            # 画像の置き場所がないため抽出しない。出力には未変換の要素として残る
+            config = replace(config, image_extraction=False)
+        conversion = convert_workbook(source, config, source_name)
+        if conversion.documents:
+            if config.csv_output_dir:
+                write_conversion(replace(conversion, documents={}), config.csv_output_dir)
+            _write_stdout(next(iter(conversion.documents.values())))
+            return
+    else:
+        _, paths = convert_and_write(source, config, source_name, args.output, default_dir)
+        if paths:
+            print(summarize_paths(paths, config))
+            return
+    raise ExcelConversionError(f"Nothing to output: no convertible content found in {source_name}")
+
+
 def main(argv=None):
     parser = build_argparser()
     args = parser.parse_args(argv)
-    try:
-        out = run(args.input, args.output, args)
-    except ExcelConversionError as e:
-        # Issue #36: ライブラリ層は例外を上げるよう変更したが、CLI 利用者から見た
-        # 終了コード (2) とエラーメッセージのフォーマットは従来挙動を維持する。
-        print(f"[ERROR] {e}", file=sys.stderr)
-        sys.exit(2)
-    print(out)
+    if args.output == "-" and args.split_by_sheet:
+        parser.error("--split-by-sheet cannot be combined with -o - (standard output)")
+    with _messages_on_stderr():
+        try:
+            _convert(args)
+        except ExcelConversionError as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            sys.exit(2)
+
 
 if __name__ == "__main__":
     main()

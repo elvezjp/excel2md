@@ -200,11 +200,11 @@ class TestIssue14CsvPrintAreaRespect:
             inside_path = "out/inside.png"
             outside_path = "out/outside.png"
 
-            def fake_extract_images(ws, output_dir, sheet_name, md_basename, opts, xlsx_path=None, drawing_index=None):
+            def fake_load_images(ws, sheet_label, basename, index):
                 # One image inside the print area (B2) and one outside (E5).
-                return {(2, 2): inside_path, (5, 5): outside_path}
+                return {(2, 2): inside_path, (5, 5): outside_path}, {}
 
-            monkeypatch.setattr(runner_module, "extract_images_from_sheet", fake_extract_images)
+            monkeypatch.setattr(runner_module, "load_images", fake_load_images)
 
             args = _parse_args([
                 str(xlsx),

@@ -32,8 +32,9 @@
 excel2md/
 ├── __init__.py           # パッケージ初期化・バージョン定義
 ├── cli.py                # CLIエントリーポイント・引数解析
-├── runner.py             # メイン処理オーケストレーション
-├── output.py             # ログ出力ユーティリティ
+├── converter.py          # ライブラリAPI
+├── runner.py             # 変換と書き出しのオーケストレーション
+├── output.py             # 警告・情報メッセージ
 ├── cell_utils.py         # セル値取得・テキスト正規化
 ├── workbook_loader.py    # Excelワークブック読み込み・座標変換
 ├── table_detection.py    # テーブル検出・矩形分解
@@ -43,7 +44,7 @@ excel2md/
 ├── unconverted.py        # 未変換要素の報告
 ├── number_format.py      # Excel表示形式の反映
 ├── mermaid_generator.py  # Mermaidフローチャート生成
-├── image_extraction.py   # 画像抽出・ファイル出力
+├── image_extraction.py   # 画像抽出
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
 └── csv_export.py         # CSV Markdown出力
 ```
@@ -73,18 +74,19 @@ cli.py
 
 | モジュール | 責務 |
 |-----------|------|
-| cli.py | コマンドライン引数の解析、オプション辞書の構築 |
-| runner.py | 処理フロー全体の制御、各モジュールの呼び出し順序管理 |
+| cli.py | コマンドライン引数の解析、標準入出力、メッセージの表示、終了コード |
+| converter.py | ライブラリAPI（パス・bytes・ファイルオブジェクトの受け取り、結果の辞書化） |
+| runner.py | 変換（convert_workbook。ファイルを作らない）と書き出し（write_conversion）の制御 |
 | cell_utils.py | セル値の取得、日付・数値・通貨のフォーマット、制御文字除去 |
 | workbook_loader.py | openpyxlによるワークブック読み込み、座標変換（A1形式⇔数値） |
 | table_detection.py | 非空セルの検出、連結成分解析、テーブル境界の特定 |
 | table_extraction.py | テーブルデータの抽出、結合セル処理、ハイパーリンク処理 |
 | table_formatting.py | 出力形式（コード/Mermaid/テキスト/ネスト/テーブル）の判定と生成 |
 | mermaid_generator.py | Mermaidコードの生成（図形検出、ヒューリスティック検出対応） |
-| image_extraction.py | DrawingML解析による画像抽出、ファイル出力 |
+| image_extraction.py | DrawingML解析による画像抽出 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
 | csv_export.py | CSV形式Markdown出力、検証用メタデータ生成 |
-| output.py | 警告・情報メッセージの標準エラー出力 |
+| output.py | 警告・情報メッセージの `excel2md` ロガーへの出力と、変換ごとの警告の収集 |
 
 ---
 
@@ -162,6 +164,14 @@ cli.py
 | mermaid_direction | TD | フロー方向（TD / LR / BT / RL） |
 | mermaid_keep_source_table | true | 元テーブルも出力 |
 
+**入出力**
+
+| オプション | 既定値 | 説明 |
+|-----------|--------|------|
+| input | （必須） | 入力ファイル。`-` で標準入力から読み込む |
+| input_name | stdin.xlsx | 標準入力から読み込むときに元ファイル名として扱う名前 |
+| output | なし | 出力ファイル。`-` で標準出力へ書き出す（§3.2.3） |
+
 **CSV Markdown関連**
 
 | オプション | 既定値 | 説明 |
@@ -227,6 +237,24 @@ csv_markdown_enabled=false 時の出力形式。
 - GFM（GitHub Flavored Markdown）テーブル形式
 - ヘッダー行、区切り行、データ行で構成
 - 列アラインメント（左寄せ/右寄せ）対応
+
+#### 3.2.3 出力先
+
+`{入力}` は入力ファイル名、`{出力}` は `-o` で指定したファイル名から、それぞれ拡張子を除いたもの。
+
+| 指定 | CSV Markdown | 通常Markdown | 画像（CSV Markdownのみ） |
+|------|--------------|--------------|------|
+| なし | `{入力}_csv.md` | `{入力}.md` | `{入力}_images/` |
+| なし（シート分割） | `{入力}_{シート}_csv.md` | `{入力}_{シート}.md` | `{入力}_images/` |
+| `-o` | 指定したパス | 指定したパス | `{出力}_images/` |
+| `-o`（シート分割） | `{出力}_{シート}_csv.md` | `{出力}_{シート}.md` | `{出力}_images/` |
+| `-o -` | 標準出力（UTF-8） | 標準出力（UTF-8） | csv_output_dir 指定時のみ書き出す |
+
+- `-o` を省略した場合の出力先は入力ファイルと同じディレクトリ（標準入力の場合はカレントディレクトリ）。CSV Markdownではcsv_output_dirで変更できる
+- `-o` はcsv_output_dirより優先する。出力ディレクトリは自動で作成する
+- 入力ファイルを上書きする指定はエラーとする。シート分割と `-o -` は併用できない
+- 標準出力で画像を書き出さない場合、画像は未変換要素として報告する（§7.3）
+- ライブラリとして使う場合、出力先を指定しなければファイルを一切作らない
 
 ---
 
@@ -601,11 +629,15 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | 警告 | [WARN] メッセージ | 標準エラー出力 |
 | 情報 | [INFO] メッセージ | 標準エラー出力 |
 
+ライブラリとして使う場合は `excel2md` ロガーへ出力し、警告は変換結果の `warnings` にも含める。
+
 ### 9.3 例外処理ポリシー
 
 | 例外発生箇所 | 処理 | ポリシー |
 |-------------|------|---------|
 | Excelファイル読み込み失敗 | 終了コード2で終了 | 即時終了 |
+| 出力ファイルの書き込み失敗 | 終了コード2で終了 | 即時終了 |
+| 変換できる内容が1つもない | 終了コード2で終了 | 即時終了 |
 | シート処理エラー | 警告出力、次シートへ | 継続 |
 | CSV抽出エラー | 警告出力、次シートへ | 継続 |
 | Mermaid生成エラー | 警告出力、通常テーブルにフォールバック | 継続 |

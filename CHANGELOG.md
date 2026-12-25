@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shapes, lines, charts, SmartArt and other objects that could not be converted are now reported both as warnings and in the output ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - Mermaid: line ends not attached to a shape are connected to a nearby shape, and short text boxes next to a line become its label
 - Resource limits against malicious workbooks ([#54](https://github.com/elvezjp/excel2md/issues/54)). XML with a DTD, files that unzip to a huge size, and huge merged ranges raise `WorkbookLimitError` before loading; oversized sheets are reduced to the cells with values, or truncated with a notice (`--max-uncompressed-mb` / `--max-cells-per-sheet`)
+- `-o` now also works for CSV Markdown and writes to exactly that path. Output directories are created automatically
+- Standard input and output (`excel2md - -o -`, `--input-name`) ([#55](https://github.com/elvezjp/excel2md/issues/55))
+- Library: file objects as input, the `source_name` argument, and `documents` / `files` / `warnings` in the result
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
@@ -26,9 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Only the first shape or image of a group was output
 - Only one image was output when several started in the same cell
 - Mermaid: arrow heads were ignored, some shapes such as hexagons produced invalid syntax, and a node named `end` broke the diagram. Flow inference now applies only to drawings without any line
+- The exit code was 0 when writing failed or there was nothing to convert; it is now 2
+- Converting bytes left a temporary folder behind every time
+- CSV Markdown showed `.xlsx` as the source file name even for `.xlsm`
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`
+- The library no longer creates files unless an output location is given. `output_path` and `result` are then `None` and images are in `files`. Previously they were written to a temporary folder
+- The library sends warnings and progress to the `excel2md` logger instead of standard error
 
 ## [2.3.0] - 2026-07-02
 

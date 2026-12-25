@@ -27,6 +27,11 @@ def a1_from_rc(r: int, c: int) -> str:
     return f"{get_column_letter(c)}{r}"
 
 
+def coords_to_excel_range(min_row, min_col, max_row, max_col):
+    """Convert cell coordinates (1-based) to an Excel range string (e.g., A1:D10)."""
+    return f"{a1_from_rc(min_row, min_col)}:{a1_from_rc(max_row, max_col)}"
+
+
 def parse_dimension(ws):
     dim = ws.calculate_dimension()
     from openpyxl.utils import range_boundaries

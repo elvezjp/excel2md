@@ -1,24 +1,43 @@
 # -*- coding: utf-8 -*-
 """メイン処理オーケストレーション
 
-処理フロー全体の制御、各モジュールの呼び出し順序管理を担当する。
+ブックの変換 (convert_workbook) と、結果の書き出し (write_conversion) を分けて持つ。
+変換はファイルを一切作らないため、メモリ上のブックや標準入出力にもそのまま使える。
 """
 
+from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
-from typing import List, Tuple, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from . import __version__ as VERSION
 from .config import ConversionConfig
-from .output import warn, info
-from .workbook_loader import bounding_area, fit_areas, load_workbook_safe, get_print_areas
+from .csv_export import extract_print_area_for_csv, render_csv_markdown
 from .drawing_index import WorkbookDrawingIndex
+from .exceptions import OutputError
+from .image_extraction import find_image_cells, load_images, sanitize_sheet_name
 from .mermaid_generator import _v14_extract_shapes_to_mermaid
+from .output import info, warn
 from .table_detection import build_merged_lookup, grid_to_tables, union_rects
-from .table_extraction import extract_table, dispatch_table_output
-from .table_formatting import make_markdown_table
-from .image_extraction import extract_images_from_sheet, find_image_cells, sanitize_sheet_name
+from .table_extraction import dispatch_table_output, extract_table
 from .unconverted import describe_unconverted, format_report
-from .csv_export import coords_to_excel_range, write_csv_markdown, extract_print_area_for_csv
+from .workbook_loader import (
+    bounding_area, coords_to_excel_range, fit_areas, get_print_areas, load_workbook_safe,
+)
+
+Area = Tuple[int, int, int, int]
+
+
+@dataclass
+class Conversion:
+    """変換結果。
+
+    documents: ファイル名 → Markdown。シート分割時はシートごとに1件
+    files: 相対パス → 内容 (抽出した画像)。パスは Markdown からの相対パス
+    """
+
+    documents: Dict[str, str] = field(default_factory=dict)
+    files: Dict[str, bytes] = field(default_factory=dict)
 
 
 def _split_file_label(sheet_name: str) -> str:
@@ -26,7 +45,7 @@ def _split_file_label(sheet_name: str) -> str:
     return "".join(c if c.isalnum() or c in (' ', '-', '_') else '_' for c in sheet_name)
 
 
-def _unique_labels(sheet_names, sanitize):
+def _unique_labels(sheet_names, sanitize: Callable[[str], str]) -> Dict[str, str]:
     """シート名 → ファイル名用の名前。置換で同名になったシートには連番を付ける。
 
     大文字・小文字を区別しないファイルシステムでも上書きが起きないように比較する。
@@ -46,339 +65,329 @@ def _unique_labels(sheet_names, sanitize):
     return labels
 
 
-def run(input_path: str, output_path: Optional[str], args):
-    """Excel→Markdown変換のメイン処理を実行する。
+class _Footnotes:
+    """標準 Markdown の脚注。番号はスコープ (ブックまたはシート) の中で連番にする。"""
 
-    ``args`` には argparse.Namespace (CLI 経由) または ConversionConfig
-    (ライブラリ呼び出し / ExcelConverter 経由) のいずれも渡せる。両者は
-    同じ属性インタフェースを持つが、内部処理は ConversionConfig に
-    正規化して扱う (Issue #16 Phase 4)。
+    def __init__(self, opts):
+        self.enabled = opts["hyperlink_mode"] in ("footnote", "both")
+        self.items: List[Tuple[int, str]] = []
+
+    def next_number(self) -> int:
+        return len(self.items) + 1
+
+    def lines(self) -> List[str]:
+        if not self.enabled or not self.items:
+            return []
+        return ["\n"] + [f"[^{number}]: {text}" for number, text in self.items]
+
+
+class _WorkbookConverter:
+    """1つのブックを変換する間の状態を持つ。"""
+
+    def __init__(self, workbook, index: WorkbookDrawingIndex, config: ConversionConfig, source_name: str, basename: str):
+        self.workbook = workbook
+        self.index = index
+        self.config = config
+        self.opts = config.to_opts_dict()
+        self.source_name = source_name
+        self.basename = basename
+        self.sheets = [
+            name for name in workbook.sheetnames
+            if config.hidden_policy != "exclude" or workbook[name].sheet_state == "visible"
+        ]
+        self.file_labels = _unique_labels(self.sheets, _split_file_label)
+
+    def _converted_sheets(self) -> List[str]:
+        limit = self.config.max_sheet_count
+        return self.sheets[:limit] if limit else self.sheets
+
+    def _document_name(self, sheet: Optional[str] = None) -> str:
+        label = f"_{self.file_labels[sheet]}" if sheet is not None else ""
+        suffix = "_csv" if self.config.csv_markdown_enabled else ""
+        return f"{self.basename}{label}{suffix}.md"
+
+    # ------------------------------------------------------------------
+    # シートの準備 (出力形式に共通)
+    # ------------------------------------------------------------------
+
+    def _is_chart_sheet(self, ws) -> bool:
+        """グラフシートはセルを持たないため変換できない。"""
+        if hasattr(ws, "iter_rows"):
+            return False
+        warn(f"Sheet '{ws.title}' is a chart sheet and cannot be converted; skipping.")
+        return True
+
+    def _shapes_mermaid(self, ws) -> Optional[str]:
+        if not self.config.mermaid_enabled or self.config.mermaid_detect_mode != "shapes":
+            return None
+        return _v14_extract_shapes_to_mermaid("", ws, self.opts, drawing_index=self.index)
+
+    def _unconverted(self, ws, shapes_converted: bool, images_converted: bool) -> List[str]:
+        """出力に含められない図形・グラフなどを列挙し、警告する (Issue #53)。"""
+        drawing = self.index.drawing(ws.title)
+        report = describe_unconverted(
+            drawing, shapes_converted=shapes_converted, images_converted=images_converted
+        )
+        if report:
+            hint = ""
+            if not self.config.mermaid_enabled and drawing.of("shape", "connector"):
+                hint = " (use --mermaid-enabled to convert shapes)"
+            warn(f"Sheet '{ws.title}' has content that was not converted: {' / '.join(report)}{hint}")
+        return report
+
+    def _areas(self, ws, image_cells=()) -> Tuple[List[Area], List[str]]:
+        """変換する範囲と、上限を超えて打ち切った場合の報告を返す。"""
+        areas = get_print_areas(ws, self.config.no_print_area_mode, image_cells=image_cells)
+        areas, truncated = fit_areas(ws, areas, image_cells, self.config.max_cells_per_sheet)
+        report = []
+        if truncated:
+            report.append(f"{bounding_area(areas)[2] + 1}行目以降（セル数の上限を超えたため）")
+        return union_rects(areas), report
+
+    def _worksheet(self, name: str):
+        ws = self.workbook[name]
+        if getattr(getattr(ws, "protection", None), "sheet", False):
+            info(f"Sheet '{name}' is protected (read-only); proceeding with read-only extraction.")
+        return ws
+
+    # ------------------------------------------------------------------
+    # CSV Markdown
+    # ------------------------------------------------------------------
+
+    def to_csv_markdown(self) -> Conversion:
+        result = Conversion()
+        image_labels = _unique_labels(self.sheets, sanitize_sheet_name)
+        data = {}
+        for name in self._converted_sheets():
+            ws = self._worksheet(name)
+            if self._is_chart_sheet(ws):
+                continue
+            try:
+                sheet_data = self._csv_sheet(ws, image_labels[name], result.files)
+            except Exception as e:
+                warn(f"CSV data extraction failed for sheet '{name}': {e}")
+                continue
+            if sheet_data is not None:
+                data[name] = sheet_data
+        if not data:
+            warn("No CSV data to output")
+            return result
+
+        if self.config.split_by_sheet:
+            parts = [(self._document_name(name), {name: sheet_data}) for name, sheet_data in data.items()]
+        else:
+            parts = [(self._document_name(), data)]
+        for file_name, sheets in parts:
+            result.documents[file_name] = render_csv_markdown(sheets, self.source_name, file_name, self.opts)
+        return result
+
+    def _csv_sheet(self, ws, image_label: str, files: Dict[str, bytes]) -> Optional[Dict[str, Any]]:
+        mermaid = self._shapes_mermaid(ws)
+        unconverted = self._unconverted(ws, mermaid is not None, images_converted=self.config.image_extraction)
+
+        # 使用範囲は値のあるセルだけから決まるため、画像の位置も範囲に含める。
+        # 利用者が設定した印刷領域は、画像があっても広げない。
+        with_images = self.config.image_extraction
+        areas, truncated = self._areas(ws, find_image_cells(ws, self.index) if with_images else ())
+        if not areas:
+            return None
+        cell_to_image = {}
+        if with_images:
+            cell_to_image, images = load_images(ws, image_label, self.basename, self.index)
+            files.update(images)
+
+        # 印刷領域が複数ある場合は外接矩形で1つのCSVにまとめ、どの領域にも
+        # 属さないセルは空にする。
+        area = bounding_area(areas)
+        merged_lookup = {}
+        for part in areas:
+            merged_lookup.update(build_merged_lookup(ws, part))
+        rows = extract_print_area_for_csv(
+            ws, area, self.opts, merged_lookup, cell_to_image,
+            included_areas=areas if len(areas) > 1 else None,
+        )
+        if not rows:
+            return None
+        if self.config.mermaid_enabled and self.config.mermaid_detect_mode in ("column_headers", "heuristic"):
+            # テーブル分割をしない CSV Markdown では、表からのフロー検出はできない
+            warn(f"mermaid_detect_mode='{self.config.mermaid_detect_mode}' is not supported for CSV markdown output (only 'shapes' is supported). Mermaid output will be skipped for sheet '{ws.title}'.")
+        return {
+            "rows": rows,
+            "range": coords_to_excel_range(*area),
+            "area": area,
+            "mermaid": mermaid,
+            "unconverted": format_report(unconverted + truncated),
+        }
+
+    # ------------------------------------------------------------------
+    # 標準 Markdown
+    # ------------------------------------------------------------------
+
+    def to_plain_markdown(self) -> Conversion:
+        split = self.config.split_by_sheet
+        converted = set(self._converted_sheets())
+        result = Conversion()
+        lines = [
+            f"# 変換結果: {self.source_name}", "",
+            f"- 仕様バージョン: {VERSION}",
+            f"- シート数: {len(self.sheets)}",
+            f"- シート一覧: {', '.join(self.sheets)}",
+            "\n---\n",
+        ]
+        footnotes = _Footnotes(self.opts)
+        for name in self.sheets:
+            if split:
+                lines = [
+                    f"# {name}", "", f"- 仕様バージョン: {VERSION}", f"- 元ファイル: {self.source_name}", "\n---\n",
+                ]
+            if split or self.config.footnote_scope == "sheet":
+                footnotes = _Footnotes(self.opts)
+            if name in converted:
+                if not split:
+                    lines.append(f"## {name}\n")
+                lines += self._plain_sheet(self._worksheet(name), footnotes)
+            else:
+                lines.append(f"## {name}\n（シート数上限によりスキップ）\n\n---\n")
+            if split or self.config.footnote_scope == "sheet":
+                lines += footnotes.lines()
+            if split:
+                result.documents[self._document_name(name)] = "\n".join(lines)
+        if not split:
+            if self.config.footnote_scope != "sheet":
+                lines += footnotes.lines()
+            result.documents[self._document_name()] = "\n".join(lines)
+        return result
+
+    def _plain_sheet(self, ws, footnotes: _Footnotes) -> List[str]:
+        if self._is_chart_sheet(ws):
+            return ["（グラフシートのため変換対象外）\n\n---\n"]
+        lines = []
+        mermaid = self._shapes_mermaid(ws)
+        if mermaid:
+            lines += [mermaid + "\n", "\n---\n"]
+        unconverted = self._unconverted(ws, mermaid is not None, images_converted=False)
+        areas, truncated = self._areas(ws)
+        report = format_report(unconverted + truncated)
+        if report:
+            lines.append(report + "\n")
+        if not areas:
+            return lines + ["（テーブルなし）\n\n---\n"]
+
+        table_id = 0
+        for area in areas:
+            merged_lookup = build_merged_lookup(ws, area)
+            tables = grid_to_tables(
+                ws, area, hidden_policy=self.config.hidden_policy, opts=self.opts, merged_lookup=merged_lookup
+            )
+            for table in tables:
+                table_id += 1
+                lines += self._plain_table(ws, table, table_id, area, merged_lookup, footnotes)
+            if tables:
+                lines.append("\n---\n")
+        return lines
+
+    def _plain_table(self, ws, table, table_id: int, area: Area, merged_lookup, footnotes: _Footnotes) -> List[str]:
+        rows, notes, truncated, title = extract_table(
+            ws, table, self.opts, footnotes.items, footnotes.next_number(), merged_lookup, print_area=area
+        )
+        footnotes.items += notes
+        lines = [f"### {title}" if title else f"### Table {table_id}"]
+        if not rows:
+            return lines + ["（テーブルなし）\n"]
+        kind, text = dispatch_table_output(ws, table, rows, self.opts, merged_lookup)
+        lines.append("\n" if kind == "empty" else text + "\n")
+        if truncated and kind == "table":
+            lines.append("_※ このテーブルは max_cells_per_table 制限により途中で打ち切られました。_\n")
+        return lines
+
+
+def convert_workbook(
+    source: Union[str, Path, bytes], config: ConversionConfig, source_name: str, basename: Optional[str] = None
+) -> Conversion:
+    """ブックを変換する。ファイルは作らない。
+
+    Args:
+        source: xlsx / xlsm のパス、または内容
+        config: 変換設定
+        source_name: 出力に元のファイル名として書く名前
+        basename: 出力のファイル名の元になる名前。省略時は source_name から拡張子を除いたもの
+    """
+    def open_source():
+        return BytesIO(source) if isinstance(source, bytes) else str(source)
+
+    workbook = load_workbook_safe(
+        open_source(), read_only=config.read_only, max_uncompressed_mb=config.max_uncompressed_mb
+    )
+    try:
+        with WorkbookDrawingIndex(open_source()) as index:
+            converter = _WorkbookConverter(workbook, index, config, source_name, basename or Path(source_name).stem)
+            return converter.to_csv_markdown() if config.csv_markdown_enabled else converter.to_plain_markdown()
+    finally:
+        workbook.close()
+
+
+def write_conversion(conversion: Conversion, directory: Union[str, Path]) -> List[str]:
+    """変換結果を directory 以下へ書き出し、Markdown のパスを返す。"""
+    directory = Path(directory)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, data in conversion.files.items():
+            path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        paths = []
+        for name, text in conversion.documents.items():
+            path = directory / name
+            path.write_text(text, encoding="utf-8")
+            info(f"Markdown file created: {path}")
+            paths.append(str(path))
+        return paths
+    except OSError as e:
+        raise OutputError(f"Failed to write output: {e}") from e
+
+
+def convert_and_write(
+    source: Union[str, Path, bytes], config: ConversionConfig, source_name: str,
+    output_path: Union[str, Path, None], default_dir: Union[str, Path],
+) -> Tuple[Conversion, List[str]]:
+    """変換して書き出す。
+
+    output_path を指定するとそのファイルへ、省略すると csv_output_dir (CSV Markdown のみ)
+    または default_dir へ、元のファイル名に基づく名前で書き出す。
+    """
+    if output_path is None:
+        conversion = convert_workbook(source, config, source_name)
+        directory = (config.csv_output_dir if config.csv_markdown_enabled else None) or default_dir
+        return conversion, write_conversion(conversion, directory)
+
+    output_path = Path(output_path)
+    if not isinstance(source, bytes) and output_path.exists() and output_path.samefile(source):
+        raise OutputError(f"Output would overwrite the input file: {output_path}")
+    conversion = convert_workbook(source, config, source_name, basename=output_path.stem)
+    if not config.split_by_sheet:
+        conversion.documents = {output_path.name: text for text in conversion.documents.values()}
+    return conversion, write_conversion(conversion, output_path.parent)
+
+
+def run(input_path: str, output_path: Optional[str], args) -> Optional[str]:
+    """ブックを変換してファイルへ書き出す。
+
+    ``args`` には argparse.Namespace または ConversionConfig を渡せる。
+
+    Returns:
+        書き出した Markdown のパス。シート分割時は、通知文に続けて1行に1つずつ並べた文字列。
+        出力する内容がなければ None。
     """
     config = args if isinstance(args, ConversionConfig) else ConversionConfig.from_args(args)
+    source = Path(input_path)
+    _, paths = convert_and_write(source, config, source.name, output_path, source.parent)
+    return summarize_paths(paths, config)
 
-    # ワークブック読み込み
-    wb = load_workbook_safe(
-        input_path, read_only=config.read_only, max_uncompressed_mb=config.max_uncompressed_mb
-    )
-    sheets = wb.sheetnames
-    if config.hidden_policy == "exclude":
-        sheets = [name for name in sheets if wb[name].sheet_state == "visible"]
-    file_labels = _unique_labels(sheets, _split_file_label)
-    image_labels = _unique_labels(sheets, sanitize_sheet_name)
 
-    split_by_sheet = config.split_by_sheet
-
-    # split_by_sheetモード: シートごとにMarkdown行と脚注を管理
-    if split_by_sheet:
-        sheet_md_dict = {}
-        sheet_footnotes_dict = {}
-    else:
-        md_lines = []
-        md_lines.append(f"# 変換結果: {Path(input_path).name}")
-        md_lines.append("")
-        md_lines.append(f"- 仕様バージョン: {VERSION}")
-        md_lines.append(f"- シート数: {len(sheets)}")
-        md_lines.append(f"- シート一覧: {', '.join(sheets)}")
-        md_lines.append("\n---\n")
-
-    # 脚注管理
-    footnotes: List[Tuple[int,str]] = []
-    global_footnote_start = 1
-    sheet_counter = 0
-
-    # オプション辞書の構築
-    # ConversionConfig.to_opts_dict() がかつての inline 辞書と完全に同等の
-    # 形を返すため、ここでは委譲するだけで振る舞いは変わらない。
-    # test_config.py の test_to_opts_dict_matches_runner_inline_dict_* が
-    # この同等性を回帰テストとして担保している。
-    opts = config.to_opts_dict()
-
-    # CSV Markdown出力の準備
-    csv_output_dir = opts.get("csv_output_dir") or str(Path(input_path).parent)
-    csv_basename = Path(input_path).stem
-    csv_markdown_data = {}
-
-    # CSV Markdown出力が有効な場合、通常Markdownは最終的に出力されず破棄されるため、
-    # 通常Markdown用の組み立て（テーブル検出・抽出・形式判定・整形・脚注管理）を
-    # シートループごとスキップする (Issue #26)
-    emit_normal_md = not opts.get("csv_markdown_enabled", True)
-
-    # DrawingML 索引 (Issue #26)
-    # 画像抽出と shapes モードの Mermaid 図形抽出で共用し、xlsx ZIP のオープンと
-    # workbook.xml / rels の解析をワークブックにつき1回に抑える。
-    # 変換できない要素の報告にも使うため、常に作成する。
-    drawing_index = WorkbookDrawingIndex(input_path)
-
-    try:
-        # シート単位ループ
-        for sname in sheets:
-            sheet_counter += 1
-            ws = wb[sname]
-
-            # 保護状態チェック
-            if getattr(getattr(ws, "protection", None), "sheet", False):
-                info(f"Sheet '{sname}' is protected (read-only); proceeding with read-only extraction.")
-
-            # シートごとのMarkdown行を初期化（通常Markdown出力時のみ）
-            if emit_normal_md:
-                if split_by_sheet:
-                    current_md_lines = []
-                    current_md_lines.append(f"# {sname}")
-                    current_md_lines.append("")
-                    current_md_lines.append(f"- 仕様バージョン: {VERSION}")
-                    current_md_lines.append(f"- 元ファイル: {Path(input_path).name}")
-                    current_md_lines.append("\n---\n")
-                    sheet_md_dict[sname] = current_md_lines
-                    sheet_footnotes_dict[sname] = []
-                    # split_by_sheetモードではシート単位で脚注を独立管理
-                    if opts["footnote_scope"] == "book":
-                        footnotes = []
-                        global_footnote_start = 1
-                else:
-                    current_md_lines = md_lines
-
-            if opts["max_sheet_count"] and sheet_counter > opts["max_sheet_count"]:
-                if emit_normal_md:
-                    current_md_lines.append(f"## {sname}\n（シート数上限によりスキップ）\n\n---\n")
-                continue
-
-            if emit_normal_md and not split_by_sheet:
-                current_md_lines.append(f"## {sname}\n")
-
-            # グラフシートはセルを持たないため変換できない
-            if not hasattr(ws, "iter_rows"):
-                warn(f"Sheet '{sname}' is a chart sheet and cannot be converted; skipping.")
-                if emit_normal_md:
-                    current_md_lines.append("（グラフシートのため変換対象外）\n\n---\n")
-                continue
-
-            # shapes検出モード時のMermaid生成（シートごとに1回だけ抽出する）
-            shapes_mermaid = None
-            if opts.get("mermaid_enabled", False) and opts.get("mermaid_detect_mode") == "shapes":
-                shapes_mermaid = _v14_extract_shapes_to_mermaid(input_path, ws, opts, drawing_index=drawing_index)
-                if emit_normal_md and shapes_mermaid:
-                    current_md_lines.append(shapes_mermaid + "\n")
-                    current_md_lines.append("\n---\n")
-
-            # 出力に含められない図形・グラフなどを、警告と本文の両方で知らせる (Issue #53)
-            unconverted = describe_unconverted(
-                drawing_index.drawing(sname),
-                shapes_converted=shapes_mermaid is not None,
-                images_converted=not emit_normal_md,
-            )
-            if unconverted:
-                hint = ""
-                if not opts.get("mermaid_enabled", False) and drawing_index.drawing(sname).of("shape", "connector"):
-                    hint = " (use --mermaid-enabled to convert shapes)"
-                warn(f"Sheet '{sname}' has content that was not converted: {' / '.join(unconverted)}{hint}")
-                if emit_normal_md:
-                    current_md_lines.append(format_report(unconverted) + "\n")
-
-            # 印刷領域取得
-            # 使用範囲は値のあるセルだけから決まるため、画像の位置も範囲に含める
-            image_cells = []
-            if not emit_normal_md and opts.get("image_extraction", True):
-                image_cells = find_image_cells(ws, drawing_index)
-            areas = get_print_areas(ws, opts["no_print_area_mode"], image_cells=image_cells)
-            areas, truncated_sheet = fit_areas(ws, areas, image_cells, config.max_cells_per_sheet)
-            if truncated_sheet:
-                last_row = max(area[2] for area in areas)
-                unconverted.append(f"{last_row + 1}行目以降（セル数の上限を超えたため）")
-                if emit_normal_md:
-                    current_md_lines.append(format_report(unconverted[-1:]) + "\n")
-            if not areas:
-                if emit_normal_md:
-                    current_md_lines.append("（テーブルなし）\n\n---\n")
-                continue
-
-            # 矩形和集合計算
-            unioned = union_rects(areas)
-
-            # 通常Markdown用のテーブル検出・抽出・整形
-            if emit_normal_md:
-                # 脚注スコープ処理
-                if opts["footnote_scope"] == "sheet":
-                    footnotes = []
-                    global_footnote_start = 1
-
-                table_id = 0
-
-                # 矩形・テーブル単位ループ
-                for union_area in unioned:
-                    # 結合セルマップ作成
-                    merged_lookup = build_merged_lookup(ws, union_area)
-
-                    # テーブル分割検出（結合セルマップは構築済みのものを再利用）
-                    tables = grid_to_tables(ws, union_area, hidden_policy=opts["hidden_policy"], opts=opts, merged_lookup=merged_lookup)
-                    if not tables:
-                        continue
-
-                    # 各テーブル単位ループ
-                    for tbl in tables:
-                        table_id += 1
-
-                        # テーブル抽出
-                        md_rows, note_refs, truncated, table_title = extract_table(ws, tbl, opts, footnotes, global_footnote_start, merged_lookup, print_area=union_area)
-
-                        if table_title:
-                            current_md_lines.append(f"### {table_title}")
-                        else:
-                            current_md_lines.append(f"### Table {table_id}")
-                        for (n, txt) in note_refs:
-                            footnotes.append((n, txt))
-                        global_footnote_start += len(note_refs)
-
-                        if not md_rows:
-                            current_md_lines.append("（テーブルなし）\n")
-                            continue
-
-                        # テーブル形式判定・出力
-                        format_type, formatted_output = dispatch_table_output(ws, tbl, md_rows, opts, merged_lookup, xlsx_path=input_path)
-
-                        if format_type == "text":
-                            current_md_lines.append(formatted_output + "\n")
-                        elif format_type == "nested":
-                            current_md_lines.append(formatted_output + "\n")
-                        elif format_type == "code":
-                            current_md_lines.append(formatted_output + "\n")
-                        elif format_type == "mermaid":
-                            current_md_lines.append(formatted_output + "\n")
-                        elif format_type == "empty":
-                            current_md_lines.append("\n")
-                        else:
-                            # 通常テーブル形式
-                            hdr = opts.get("header_detection", True)
-                            table_md = make_markdown_table(
-                                md_rows,
-                                header_detection=hdr,
-                                align_detect=opts["align_detection"],
-                                align_threshold=opts["numbers_right_threshold"],
-                            )
-                            current_md_lines.append(table_md + "\n")
-                            if truncated:
-                                current_md_lines.append("_※ このテーブルは max_cells_per_table 制限により途中で打ち切られました。_\n")
-
-                    current_md_lines.append("\n---\n")
-
-            # CSV Markdown出力処理
-            if opts.get("csv_markdown_enabled", True):
-                # 画像抽出
-                cell_to_image = {}
-                if opts.get("image_extraction", True):
-                    cell_to_image = extract_images_from_sheet(ws, Path(csv_output_dir), image_labels[sname], csv_basename, opts, xlsx_path=input_path, drawing_index=drawing_index)
-
-                # CSVデータ収集
-                # 仕様 §「印刷領域内のみが変換対象となる」を満たすため、画像位置で
-                # union_area を拡張しない。印刷領域外の画像は extract_print_area_for_csv
-                # 側の範囲反復で自然にフィルタされる。
-                # 印刷領域が複数ある場合は外接矩形で1つのCSVにまとめ、どの領域にも
-                # 属さないセルは空にする。
-                csv_area = bounding_area(unioned)
-                merged_lookup = {}
-                for union_area in unioned:
-                    merged_lookup.update(build_merged_lookup(ws, union_area))
-                try:
-                    csv_rows = extract_print_area_for_csv(
-                        ws, csv_area, opts, merged_lookup, cell_to_image,
-                        included_areas=unioned if len(unioned) > 1 else None,
-                    )
-                    if csv_rows:
-                        csv_markdown_data[sname] = {
-                            "rows": csv_rows,
-                            "range": coords_to_excel_range(*csv_area),
-                            "area": csv_area,
-                            "mermaid": None,
-                            "unconverted": format_report(unconverted),
-                        }
-                except Exception as e:
-                    warn(f"CSV data extraction failed for sheet '{sname}': {e}")
-
-                # CSV Markdown用Mermaid抽出（通常Markdown用に抽出済みならその結果を再利用）
-                if opts.get("mermaid_enabled", False) and sname in csv_markdown_data:
-                    detect_mode = opts.get("mermaid_detect_mode", "shapes")
-                    if detect_mode == "shapes":
-                        if shapes_mermaid:
-                            csv_markdown_data[sname]["mermaid"] = shapes_mermaid
-                    elif detect_mode in ("column_headers", "heuristic"):
-                        # CSV Markdownではcolumn_headers/heuristicモード非対応（テーブル分割なしのため）
-                        warn(f"mermaid_detect_mode='{detect_mode}' is not supported for CSV markdown output (only 'shapes' is supported). Mermaid output will be skipped for sheet '{sname}'.")
-
-            # シート単位スコープの脚注を保存・出力（通常Markdown出力時のみ）
-            if emit_normal_md and (split_by_sheet or opts["footnote_scope"] == "sheet"):
-                if split_by_sheet:
-                    sheet_footnotes_dict[sname] = list(footnotes)
-                if footnotes and opts["hyperlink_mode"] in ("footnote", "both"):
-                    footnotes_sorted = sorted(set(footnotes), key=lambda x: x[0])
-                    current_md_lines.append("\n")
-                    for idx, txt in footnotes_sorted:
-                        current_md_lines.append(f"[^{idx}]: {txt}")
-
-    finally:
-        drawing_index.close()
-
-    # 通常モード: ドキュメント末尾に脚注を追加
-    if emit_normal_md and not split_by_sheet:
-        if opts["footnote_scope"] != "sheet" and footnotes and opts["hyperlink_mode"] in ("footnote", "both"):
-            footnotes_sorted = sorted(set(footnotes), key=lambda x: x[0])
-            md_lines.append("\n")
-            for idx, txt in footnotes_sorted:
-                md_lines.append(f"[^{idx}]: {txt}")
-
-    # 出力ファイル書き込み
-    if opts.get("csv_markdown_enabled", True):
-        # CSV Markdown出力モード
-        if csv_markdown_data:
-            try:
-                if split_by_sheet:
-                    # シートごと分割出力
-                    output_dir = Path(output_path).parent if output_path else Path(input_path).parent
-                    output_basename = Path(output_path).stem if output_path else Path(input_path).stem
-                    output_files = []
-
-                    for sname in sheets:
-                        if sname not in csv_markdown_data:
-                            continue
-                        safe_sheet_name = file_labels[sname]
-                        single_sheet_data = {sname: csv_markdown_data[sname]}
-                        csv_file = write_csv_markdown(
-                            wb, single_sheet_data,
-                            f"{output_basename}_{safe_sheet_name}",
-                            opts, csv_output_dir or str(output_dir)
-                        )
-                        if csv_file:
-                            output_files.append(csv_file)
-
-                    return "\n".join([f"シートごとに分割してCSVマークダウン出力しました:"] + output_files)
-                else:
-                    # 通常モード: 単一ファイルに全シート出力
-                    csv_file = write_csv_markdown(wb, csv_markdown_data, csv_basename, opts, csv_output_dir)
-                    return csv_file or "CSV markdown output completed"
-            except Exception as e:
-                warn(f"CSV markdown output failed: {e}")
-                return None
-        else:
-            warn("No CSV data to output")
-            return None
-
-    # 通常Markdown出力モード
-    if split_by_sheet:
-        # シートごと分割出力
-        output_dir = Path(output_path).parent if output_path else Path(input_path).parent
-        output_basename = Path(output_path).stem if output_path else Path(input_path).stem
-        output_files = []
-
-        for sname in sheets:
-            if sname not in sheet_md_dict:
-                continue
-            safe_sheet_name = file_labels[sname]
-            sheet_output_path = output_dir / f"{output_basename}_{safe_sheet_name}.md"
-            Path(sheet_output_path).write_text("\n".join(sheet_md_dict[sname]), encoding="utf-8")
-            output_files.append(str(sheet_output_path))
-
-        return "\n".join([f"シートごとに分割して出力しました:"] + output_files)
-    else:
-        # 通常モード: 単一ファイルに出力
-        if not output_path:
-            output_path = str(Path(input_path).with_suffix(".md"))
-        Path(output_path).write_text("\n".join(md_lines), encoding="utf-8")
-        return output_path
+def summarize_paths(paths: List[str], config: ConversionConfig) -> Optional[str]:
+    if not paths:
+        return None
+    if not config.split_by_sheet:
+        return paths[0]
+    kind = "CSVマークダウン" if config.csv_markdown_enabled else ""
+    return "\n".join([f"シートごとに分割して{kind}出力しました:"] + paths)
