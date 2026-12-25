@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """シートの範囲・結合セル・非表示の行と列を扱う補助関数。"""
 
-from typing import List, Tuple
+from typing import Dict, List, Set, Tuple
 
 
 def collect_hidden(ws):
@@ -9,8 +9,8 @@ def collect_hidden(ws):
     # read_only のワークシートは行・列の情報を持たない
     row_dimensions = getattr(ws, "row_dimensions", None) or {}
     column_dimensions = getattr(ws, "column_dimensions", None) or {}
-    hidden_rows = set(i for i, d in row_dimensions.items() if getattr(d, "hidden", False))
-    hidden_cols_idx = set()
+    hidden_rows = {i for i, d in row_dimensions.items() if getattr(d, "hidden", False)}
+    hidden_cols_idx: Set[int] = set()
     for key, d in column_dimensions.items():
         if getattr(d, "hidden", False):
             from openpyxl.utils import column_index_from_string
@@ -27,7 +27,7 @@ def union_rects(rects: List[Tuple[int,int,int,int]]) -> List[Tuple[int,int,int,i
     """Line-sweep union of rectangles (row-based), returns disjoint rectangles covering union."""
     if not rects:
         return []
-    events = {}
+    events: Dict[int, List[Tuple[str, Tuple[int, int]]]] = {}
     min_r = min(r0 for r0,_,r1,_ in rects)
     max_r = max(r1 for r0,_,r1,_ in rects)
     for r0,c0,r1,c1 in rects:
@@ -35,7 +35,8 @@ def union_rects(rects: List[Tuple[int,int,int,int]]) -> List[Tuple[int,int,int,i
         events.setdefault(r1+1, []).append(("rem",(c0,c1)))
     active: List[Tuple[int,int]] = []
     def merge_intervals(iv):
-        if not iv: return []
+        if not iv:
+            return []
         iv.sort()
         out = [list(iv[0])]
         for s,e in iv[1:]:

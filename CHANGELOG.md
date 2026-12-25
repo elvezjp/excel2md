@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tables containing URLs could be taken as source code
 - `<` was not escaped in standard Markdown, so text such as `<div>` disappeared when rendered
 - A single unsupported chart could prevent the whole workbook from opening
+- Mermaid: names and group names containing symbols could break diagrams made from tables
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`

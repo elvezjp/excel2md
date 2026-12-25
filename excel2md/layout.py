@@ -378,10 +378,9 @@ def _bordered_table(
 
     # 1つの升目の文章を複数の行に分けて書いた部分を、元の升目に戻す
     result: List[List[List[Cell]]] = []
-    previous = None
+    previous = 0
     for number, row in rows:
-        between = range(previous + 1, number + 1) if previous is not None else ()
-        if result and not row[0] and not any(r in horizontal for r in between):
+        if result and not row[0] and horizontal.isdisjoint(range(previous + 1, number + 1)):
             for target, extra in zip(result[-1], row):
                 target.extend(cell for cell in extra if cell not in target)
         else:
@@ -537,7 +536,7 @@ def analyze(ws, area: Area, opts, images: Optional[Dict[Tuple[int, int], List[st
     _exclude_page_frames(contents, borders)
     boxes = _boxes(borders.boxed)
     boxes = _merge_overlapping([box for box, inside in zip(boxes, _group_by_box(contents, boxes, position)) if inside])
-    taken = set()
+    taken: Set[Tuple[int, int]] = set()
     for box, inside, vertical, horizontal in zip(
         boxes, _group_by_box(contents, boxes, position),
         _group_by_box(borders.vertical, boxes), _group_by_box(borders.horizontal, boxes),
@@ -553,8 +552,10 @@ def analyze(ws, area: Area, opts, images: Optional[Dict[Tuple[int, int], List[st
     loose = {}
     for anchor, paths in images.items():
         for block in blocks:
+            if not isinstance(block, TableBlock):
+                continue
             if block.top <= anchor[0] <= block.bottom and block.left <= anchor[1] <= block.right:
-                block.images.extend(paths)  # type: ignore[union-attr]
+                block.images.extend(paths)
                 break
         else:
             loose[anchor] = paths

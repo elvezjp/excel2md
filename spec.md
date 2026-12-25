@@ -675,14 +675,14 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | 結合トップレフト | 結合セル範囲の左上セル。値はここにのみ格納される |
 | DrawingML | Office Open XMLで図形や画像を表現するためのマークアップ言語 |
 
-### 10.2 テーブル検出関連
+### 10.2 レイアウト解析関連
 
 | 用語 | 定義 |
 |------|------|
-| 非空セル | 値があるか、または背景色が設定されているセル |
-| 連結成分 | 空行・空列で分断されていない、隣接するセルの集合 |
-| 矩形 | 連続した行・列で構成される矩形領域。テーブルの基本単位 |
-| バウンディングボックス | テーブルを囲む最小の矩形 |
+| まとまり | シートを分けた単位。文章・表・画像のいずれか |
+| 方眼紙 | 列幅を狭くそろえ、升目を組み合わせて文書や帳票を作ったシート |
+| 升目 | 罫線で囲まれた、または結合された1つの枠。表の1セルになる |
+| ページの枠 | 本文全体を囲む外枠。表としては扱わない |
 
 ### 10.3 Mermaid関連
 
@@ -711,23 +711,31 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 
 #### 11.1.1 テストファイル構成
 
-```
-excel2md/
-├── __init__.py
-├── cli.py
-├── runner.py
-├── ...（その他モジュール）
-└── tests/
-    ├── __init__.py
-    ├── conftest.py              # pytest fixtures
-    ├── test_cell_utils.py       # セル処理関連
-    ├── test_table_detection.py  # テーブル検出関連
-    ├── test_markdown_output.py  # Markdown出力関連
-    ├── test_csv_markdown.py     # CSVマークダウン出力関連
-    ├── test_mermaid.py          # Mermaid変換関連
-    ├── test_hyperlink.py        # ハイパーリンク処理関連
-    └── test_integration.py      # 統合テスト
-```
+| ファイル | 対象 |
+|---------|------|
+| conftest.py / drawing_helpers.py | 共通のフィクスチャ、図形入りブックの作成 |
+| test_attachments.py | グラフ・SmartArt・コメント |
+| test_cell_utils.py | セルの値とエスケープ |
+| test_cli.py | コマンドラインとヘルプ |
+| test_config.py | 設定 |
+| test_converter.py | Pythonからの変換 |
+| test_csv_markdown.py | CSV Markdown出力 |
+| test_drawing_index.py | 図形情報の読み取り |
+| test_drawing_shapes.py | 図形・接続線の解釈 |
+| test_formulas.py | 数式 |
+| test_hyperlink.py | ハイパーリンク |
+| test_image_extraction.py | 画像抽出 |
+| test_markdown_output.py | GFMテーブル |
+| test_mermaid.py | Mermaid |
+| test_number_format.py | 表示形式 |
+| test_output_correctness.py | 出力の欠落の回帰確認 |
+| test_output_targets.py | 出力先と標準入出力 |
+| test_plain_markdown.py | 通常Markdownとレイアウト解析 |
+| test_public_api.py | 公開API |
+| test_resource_limits.py | 資源の上限 |
+| test_runner_regression.py | 変換処理の回帰確認 |
+| test_table_detection.py | 印刷領域・結合セル |
+| test_xlsm_support.py | .xlsm |
 
 #### 11.1.2 テストの原則
 
@@ -742,6 +750,8 @@ excel2md/
 uv run pytest tests -v                    # 全テスト実行
 uv run pytest tests/test_cell_utils.py -v  # 特定ファイルのみ
 uv run pytest tests --cov=excel2md --cov-report=html  # カバレッジ付き
+uv run --group lint ruff check            # 静的解析
+uv run --group lint mypy                  # 型チェック
 ```
 
 ### 11.2 テスト方針
@@ -752,16 +762,15 @@ uv run pytest tests --cov=excel2md --cov-report=html  # カバレッジ付き
 - **数値判定**: 整数、負数、桁区切り、通貨記号、パーセント、括弧表記の正常系と、不正形式の異常系を網羅
 - **エスケープ**: 各エスケープレベル（safe/minimal/aggressive）での変換結果を検証
 
-#### 11.2.2 テーブル検出（test_table_detection.py）
+#### 11.2.2 レイアウト解析（test_plain_markdown.py）
 
-- **グリッド構築**: 空行・空列によるテーブル分割、結合セルの影響を検証
-- **連結成分**: 矩形、L字型、離散領域など多様な形状でのテーブル検出を検証
-- **矩形分解**: 非矩形領域の長方形分解が正しく行われることを検証
+- **表の分け方**: 罫線、空行・空列、方眼紙、ページの枠を組み合わせて検証
+- **文章**: 見出し、箇条書き、段落、コードブロックの判定を検証
+- **欠落の防止**: 無作為に作ったシートで、すべての値が出力に残ることを検証
 
 #### 11.2.3 Markdown出力（test_markdown_output.py）
 
 - **テーブル生成**: ヘッダー検出、列アラインメント、空列除去を検証
-- **テーブル抽出**: 結合セル処理、ハイパーリンク処理、脚注生成を検証
 
 #### 11.2.4 CSV出力（test_csv_markdown.py）
 

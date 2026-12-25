@@ -1,11 +1,9 @@
 """
 Unit tests for CSV Markdown output functions.
 """
-import pytest
 import sys
 import tempfile
 from pathlib import Path
-from io import StringIO
 
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -271,11 +269,7 @@ class TestWriteCSVMarkdown:
             )
 
             assert result is not None
-            content = Path(result).read_text(encoding='utf-8')
-
-            # Should have metadata section (added by verify_csv_markdown)
-            # The metadata is appended by the module, so we just check file exists
-            assert Path(result).exists()
+            assert "## 検証用メタデータ" in Path(result).read_text(encoding='utf-8')
 
     def test_without_metadata(self, empty_workbook, sample_csv_data_dict, default_opts):
         """CSV markdown without metadata section."""

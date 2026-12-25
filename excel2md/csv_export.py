@@ -80,8 +80,8 @@ def render_csv_markdown(csv_data_dict, source_name, file_name, opts) -> str:
         f.write("### CSV生成方法\n\n")
         sheet_text = "シート" if is_single_sheet else "各シート"
         f.write(f"- **出力対象範囲**: {sheet_text}の印刷領域のみを出力（印刷領域外のセルは含まない）\n")
-        f.write(f"- **印刷領域の統合**: 複数の印刷領域がある場合は外接矩形として統合し、どの領域にも属さないセルは空にする\n")
-        f.write(f"- **テーブル分割なし**: Markdown出力と異なり、空行・空列でテーブル分割せず印刷領域全体を1つのCSVとして出力\n")
+        f.write("- **印刷領域の統合**: 複数の印刷領域がある場合は外接矩形として統合し、どの領域にも属さないセルは空にする\n")
+        f.write("- **テーブル分割なし**: Markdown出力と異なり、空行・空列でテーブル分割せず印刷領域全体を1つのCSVとして出力\n")
         f.write(f"- **結合セルの処理**: `{opts.get('merge_policy', 'top_left_only')}` 設定に従って処理\n")
         f.write(f"- **数式の扱い**: `{opts.get('value_mode', 'display')}` 設定に従って表示値・数式・両方のいずれかを出力\n")
         f.write(f"- **値の正規化**: `{opts.get('csv_normalize_values', True)}` 設定に従って正規化処理を適用\n\n")
@@ -90,18 +90,18 @@ def render_csv_markdown(csv_data_dict, source_name, file_name, opts) -> str:
         f.write("### CSV形式の仕様\n\n")
         f.write(f"- **区切り文字**: `{opts.get('csv_delimiter', ',')}`\n")
         f.write(f"- **引用符の使用**: `{opts.get('csv_quoting', 'minimal')}` 設定に従い、RFC 4180準拠で処理\n")
-        f.write(f"- **セル内改行**: 半角スペースに変換される（1レコード=1行を保証）\n")
-        f.write(f"- **セル内特殊文字**: 区切り文字や引用符は引用符でエスケープされる\n")
+        f.write("- **セル内改行**: 半角スペースに変換される（1レコード=1行を保証）\n")
+        f.write("- **セル内特殊文字**: 区切り文字や引用符は引用符でエスケープされる\n")
         f.write(f"- **エンコーディング**: `{opts.get('csv_encoding', 'utf-8')}`\n")
-        f.write(f"- **空セルの表現**: 空文字列として出力（空行・空列も含めて出力される）\n")
+        f.write("- **空セルの表現**: 空文字列として出力（空行・空列も含めて出力される）\n")
         # Hyperlink mode description
         hyperlink_mode = opts.get("hyperlink_mode", "inline_plain")
         if hyperlink_mode == "text_only":
-            f.write(f"- **ハイパーリンク**: 表示テキストのみを出力（リンク先URLは含まない）\n\n")
+            f.write("- **ハイパーリンク**: 表示テキストのみを出力（リンク先URLは含まない）\n\n")
         elif hyperlink_mode == "inline":
-            f.write(f"- **ハイパーリンク**: Markdown形式で出力（例: `[表示テキスト](URL)` または `[表示テキスト](シート名+セル番号)`）\n\n")
+            f.write("- **ハイパーリンク**: Markdown形式で出力（例: `[表示テキスト](URL)` または `[表示テキスト](シート名+セル番号)`）\n\n")
         else:  # inline_plain or footnote or both (after fallback)
-            f.write(f"- **ハイパーリンク**: 平文形式で出力（例: `表示テキスト (URL)` または `表示テキスト (→シート名+セル番号)`）\n\n")
+            f.write("- **ハイパーリンク**: 平文形式で出力（例: `表示テキスト (URL)` または `表示テキスト (→シート名+セル番号)`）\n\n")
 
         # About Mermaid (level 3) - only when mermaid is enabled with shapes mode
         mermaid_enabled = opts.get("mermaid_enabled", False)
@@ -116,10 +116,10 @@ def render_csv_markdown(csv_data_dict, source_name, file_name, opts) -> str:
         include_metadata = opts.get("csv_include_metadata", True)
         if include_metadata:
             f.write("### 検証用メタデータについて\n\n")
-            f.write(f"- このファイルの末尾に「検証用メタデータ」セクションが付記されています\n")
-            f.write(f"- メタデータには各シートのExcel原本情報（範囲、行数、列数）とCSV出力結果の比較が含まれます\n")
-            f.write(f"- 検証ステータス（OK/FAILED）により、CSVとExcel原本の整合性を確認できます\n")
-            f.write(f"- 詳細情報はファイル末尾の「検証用メタデータ」セクションを参照してください\n\n")
+            f.write("- このファイルの末尾に「検証用メタデータ」セクションが付記されています\n")
+            f.write("- メタデータには各シートのExcel原本情報（範囲、行数、列数）とCSV出力結果の比較が含まれます\n")
+            f.write("- 検証ステータス（OK/FAILED）により、CSVとExcel原本の整合性を確認できます\n")
+            f.write("- 詳細情報はファイル末尾の「検証用メタデータ」セクションを参照してください\n\n")
 
         # Separator between overview and CSV sections
         f.write("---\n\n")

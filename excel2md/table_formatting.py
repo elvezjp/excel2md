@@ -150,7 +150,8 @@ def choose_header_row_heuristic(md_rows):
         return None
     def numeric_ratio(row):
         vals = [x for x in row if (x or "").strip()]
-        if not vals: return 0.0
+        if not vals:
+            return 0.0
         nums = sum(1 for v in vals if numeric_like(v))
         return nums/len(vals)
     first_nonempty = None

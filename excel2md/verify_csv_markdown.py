@@ -15,7 +15,7 @@ import csv as csv_module
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional
 
 try:
     import openpyxl
@@ -158,7 +158,7 @@ def parse_csv_markdown(csv_md_path: str) -> Dict:
         raise
 
 
-def validate_metadata(excel_meta: Dict, csv_meta: Dict, excel_filename: str = None) -> Dict:
+def validate_metadata(excel_meta: Dict, csv_meta: Dict, excel_filename: Optional[str] = None) -> Dict:
     """Validate CSV markdown against Excel metadata.
 
     Args:
@@ -190,13 +190,13 @@ def validate_metadata(excel_meta: Dict, csv_meta: Dict, excel_filename: str = No
     csv_sheets = {s["name"]: s for s in csv_meta.get("sheets", [])}
 
     # Check if all Excel sheets exist in CSV
-    for sheet_name in excel_sheets.keys():
+    for sheet_name in excel_sheets:
         if sheet_name not in csv_sheets:
             status = "FAILED"
             errors.append(f"Sheet '{sheet_name}' exists in Excel but not in CSV")
 
     # Check dimensions for matching sheets
-    for sheet_name in excel_sheets.keys():
+    for sheet_name in excel_sheets:
         if sheet_name in csv_sheets:
             e_sheet = excel_sheets[sheet_name]
             c_sheet = csv_sheets[sheet_name]
@@ -238,8 +238,8 @@ def render_metadata_section(validation_result: Dict, csv_filename: str) -> str:
     metadata_lines.append(f"- **生成日時**: {timestamp}\n")
     metadata_lines.append(f"- **元Excelファイル**: {excel_filename}\n")
     metadata_lines.append(f"- **CSVマークダウンファイル**: {csv_filename}\n")
-    metadata_lines.append(f"- **CSVモード**: csv_markdown\n")
-    metadata_lines.append(f"- **検証フェーズ**: 1 (Basic - Row/Column Count)\n\n")
+    metadata_lines.append("- **CSVモード**: csv_markdown\n")
+    metadata_lines.append("- **検証フェーズ**: 1 (Basic - Row/Column Count)\n\n")
 
     # Per-sheet validation results
     total_cells = 0
@@ -427,7 +427,7 @@ def main():
         sys.exit(2)
 
     # Load config if provided
-    config = {}
+    config: Dict = {}
     if args.config:
         if yaml is None:
             print("Warning: PyYAML not installed, config file will be ignored", file=sys.stderr)

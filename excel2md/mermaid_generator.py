@@ -11,7 +11,7 @@ from .table_formatting import is_code_block
 
 import re as _re
 import unicodedata as _unicodedata
-from typing import Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 def _v14_normalize_header_name(s: str) -> str:
     s = s or ""
@@ -35,6 +35,15 @@ def _v14_sanitize_node_id(name: str) -> str:
         s += "_"
     return s
 
+def _unique_id(base: str, used: Iterable[str]) -> str:
+    """既にある ID と重なるときは、末尾に番号を付ける。"""
+    used = set(used)
+    node_id, number = base, 2
+    while node_id in used:
+        node_id = f"{base}_{number}"
+        number += 1
+    return node_id
+
 def _v14_resolve_columns_by_name(header_row, mapping):
     norm_map = {k: _v14_normalize_header_name(v) for k, v in mapping.items() if v}
     index = {}
@@ -47,7 +56,7 @@ def _v14_resolve_columns_by_name(header_row, mapping):
             elif key == want and want_k in index:
                 dups.add(want_k)
     if dups:
-        warn(f"duplicate header names detected for {sorted(list(dups))}: first occurrence will be used")
+        warn(f"duplicate header names detected for {sorted(dups)}: first occurrence will be used")
     if "from" not in index or "to" not in index:
         return None
     return index
@@ -146,7 +155,7 @@ def _nearby_cell_text(ws, bbox) -> str:
 def _shapes_to_flowchart(drawing: Drawing, ws, opts) -> Optional[str]:
     labels = attach_labels(drawing)
     label_boxes = {id(box) for boxes in labels.values() for box in boxes}
-    nodes = []
+    nodes: List[Dict[str, Any]] = []
     for n, item in enumerate(drawing.of("shape")):
         if id(item) in label_boxes:
             continue
@@ -177,16 +186,12 @@ def _shapes_to_flowchart(drawing: Drawing, ws, opts) -> Optional[str]:
         edges = [(e["from"], e["to"], "-.->", "inferred") for e in _v14_infer_edges(nodes, [])]
 
     lines = ["```mermaid", f"flowchart {opts.get('mermaid_direction', 'TD')}"]
-    node_map = {}
+    node_map: Dict[str, str] = {}
     for node in nodes:
         display = node["text"] or node["id"]
         node_id = node["id"]
         if opts.get("mermaid_node_id_policy", "auto") == "auto":
-            node_id = base = _v14_sanitize_node_id(display)
-            counter = 2
-            while node_id in node_map.values():
-                node_id = f"{base}_{counter}"
-                counter += 1
+            node_id = _unique_id(_v14_sanitize_node_id(display), node_map.values())
         node_map[node["id"]] = node_id
         opening, closing = _NODE_SHAPES.get(node["type"], ("[", "]"))
         lines.append(f'  {node_id}{opening}"{_escape_mermaid_text(display)}"{closing}')
@@ -266,8 +271,7 @@ def is_flow_table(md_rows, opts):
         colmap = _v14_resolve_columns_by_name(header, mapping)
         if colmap:
             return True, colmap
-        else:
-            return False, None
+        return False, None
 
     # heuristic mode
     if is_code_block(md_rows):
@@ -311,98 +315,49 @@ def is_flow_table(md_rows, opts):
     return True, colmap
 
 def build_mermaid(md_rows, opts, colmap):
-    """Build mermaid flowchart codeblock from md_rows and colmap indices (or name indices)."""
+    """1行が1本の線を表すテーブルから、Mermaid のフローチャートを作る。
+
+    colmap は from / to / label / group の列番号 (label と group は None でもよい)。
+    """
+    def value(row, name) -> str:
+        i = colmap.get(name)
+        return str(row[i] or "").strip() if i is not None and i < len(row) else ""
+
+    nodes: Dict[str, str] = {}  # 表示名 → ID
+
+    def node_id(name: str) -> str:
+        if name not in nodes:
+            nodes[name] = _unique_id(_v14_sanitize_node_id(name), nodes.values())
+        return nodes[name]
+
+    edges = []
+    groups: Dict[str, Set[str]] = {}
+    for row in md_rows[1:]:
+        start, end = value(row, "from"), value(row, "to")
+        if not start or not end:
+            continue
+        edge = (node_id(start), node_id(end), value(row, "label"))
+        if edge in edges and opts.get("mermaid_dedupe_edges", True):
+            continue
+        edges.append(edge)
+        group = value(row, "group")
+        if group and opts.get("mermaid_group_column_behavior", "subgraph") == "subgraph":
+            groups.setdefault(group, set()).update(edge[:2])
+
     diagram_type = opts.get("mermaid_diagram_type", "flowchart")
-    direction = opts.get("mermaid_direction","TD")
-    keep_table = bool(opts.get("mermaid_keep_source_table", True))
-    node_id_policy = opts.get("mermaid_node_id_policy", "auto")
-    group_behavior = opts.get("mermaid_group_column_behavior", "subgraph")
-
-    # Prepare sets
-    nodes = {}
-    edges = set()
-    groups = {}
-    header = md_rows[0]
-    data_rows = md_rows[1:] if len(md_rows)>1 else []
-
-    def node_id(name):
-        if node_id_policy == "explicit":
-            # Future extension: use explicit ID column if available
-            # For now, fall back to auto
-            pass
-        # auto policy: sanitize display name
-        nid = _v14_sanitize_node_id(str(name))
-        i = 2
-        base = nid
-        while nid in nodes.values():
-            nid = f"{base}_{i}"; i += 1
-        return nid
-
-    def get_val(row, idx):
-        try:
-            if idx is None: return ""
-            return row[idx] if idx < len(row) else ""
-        except Exception:
-            return ""
-
-    # Build nodes/edges
-    for row in data_rows:
-        f = get_val(row, colmap.get("from")) if isinstance(colmap.get("from"), int) else get_val(row, colmap.get("from"))
-        t = get_val(row, colmap.get("to"))
-        if not str(f).strip() or not str(t).strip():
-            continue
-        fid = nodes.get(f) or node_id(f); nodes[f]=fid
-        tid = nodes.get(t) or node_id(t); nodes[t]=tid
-        label = get_val(row, colmap.get("label"))
-        key = (fid, tid, str(label or "").strip())
-        if opts.get("mermaid_dedupe_edges", True):
-            if key in edges:
-                continue
-        edges.add(key)
-        g = get_val(row, colmap.get("group"))
-        if g and group_behavior == "subgraph":
-            groups.setdefault(g, set()).update([fid, tid])
-        # group_behavior="ignore" の場合は groups に追加しない
-
-    # Emit code
-    lines = []
-    lines.append("```mermaid")
-
-    # diagram_type handling (currently only flowchart is supported)
-    if diagram_type == "flowchart":
-        lines.append(f"flowchart {direction}")
-    elif diagram_type in ("sequence", "state"):
-        # Future extension: sequenceDiagram / stateDiagram support
-        # For now, fall back to flowchart
-        warn(f"mermaid_diagram_type='{diagram_type}' is not yet implemented, using flowchart")
-        lines.append(f"flowchart {direction}")
-    else:
-        lines.append(f"flowchart {direction}")
-
-    # subgraphs (only if group_behavior="subgraph")
-    if group_behavior == "subgraph":
-        for gname in sorted(groups.keys()):
-            lines.append(f"  subgraph {gname}")
-            for nid in sorted(groups[gname]):
-                # find display name
-                disp = None
-                for k,v in nodes.items():
-                    if v==nid: disp = k; break
-                lines.append(f'    {nid}["{str(disp)}"]')
-            lines.append("  end")
-
-    # nodes not in any group
-    grouped = set().union(*groups.values()) if groups else set()
-    for k, nid in sorted(nodes.items(), key=lambda kv: str(kv[0])):
-        if nid in grouped:
-            continue
-        lines.append(f'  {nid}["{str(k)}"]')
-
-    # edges
-    for (a,b,lab) in sorted(edges):
-        if lab:
-            lines.append(f'  {a} -->|{lab}| {b}')
-        else:
-            lines.append(f'  {a} --> {b}')
+    if diagram_type != "flowchart":
+        warn(f"mermaid_diagram_type='{diagram_type}' is not supported, using flowchart")
+    lines = ["```mermaid", f"flowchart {opts.get('mermaid_direction', 'TD')}"]
+    labels = {node: f'{node}["{_escape_mermaid_text(name)}"]' for name, node in nodes.items()}
+    placed: Set[str] = set()
+    for number, (group, members) in enumerate(groups.items(), start=1):
+        lines.append(f'  subgraph group{number}["{_escape_mermaid_text(group)}"]')
+        lines += [f"    {labels[node]}" for node in labels if node in members - placed]
+        lines.append("  end")
+        placed |= members
+    lines += [f"  {label}" for node, label in labels.items() if node not in placed]
+    for start, end, label in edges:
+        arrow = f'-->|"{_escape_mermaid_text(label)}"|' if label else "-->"
+        lines.append(f"  {start} {arrow} {end}")
     lines.append("```")
     return "\n".join(lines)

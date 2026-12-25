@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import IO, Any, Dict, Optional, Union
+from typing import IO, Any, Dict, List, Optional, Union
 
 from .config import ConversionConfig
 from .output import collect_warnings
@@ -66,7 +66,7 @@ class ExcelConverter:
 
         config = self.config
         writes_csv_dir = config.csv_markdown_enabled and config.csv_output_dir
-        paths = []
+        paths: List[str] = []
         with collect_warnings() as warnings:
             if output_path is not None or writes_csv_dir:
                 conversion, paths = convert_and_write(source, config, source_name, output_path, ".")

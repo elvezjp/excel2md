@@ -100,6 +100,13 @@ uv run pytest tests/test_csv_markdown.py
 uv run pytest tests --cov=excel2md --cov-report=html
 ```
 
+### 静的解析
+
+```bash
+uv run --group lint ruff check
+uv run --group lint mypy
+```
+
 ### 変更のテスト
 
 PR を送信する前に、以下を確認してください：

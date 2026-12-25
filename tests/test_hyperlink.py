@@ -1,7 +1,6 @@
 """
 Unit tests for hyperlink processing functions.
 """
-import pytest
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock

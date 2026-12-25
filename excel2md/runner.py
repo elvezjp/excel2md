@@ -180,7 +180,7 @@ class _WorkbookConverter:
         if not areas:
             return None
         parts, unconverted = self._outside_cells(ws, areas, mermaid is not None)
-        cell_to_image = {}
+        cell_to_image: Dict[Tuple[int, int], Any] = {}
         if with_images:
             cell_to_image, images = load_images(ws, image_label, self.basename, self.index)
             files.update(images)
@@ -339,8 +339,9 @@ def convert_and_write(
     if not isinstance(source, bytes) and output_path.exists() and output_path.samefile(source):
         raise OutputError(f"Output would overwrite the input file: {output_path}")
     conversion = convert_workbook(source, config, source_name, basename=output_path.stem)
-    if not config.split_by_sheet:
-        conversion.documents = {output_path.name: text for text in conversion.documents.values()}
+    if conversion.documents and not config.split_by_sheet:
+        (markdown,) = conversion.documents.values()
+        conversion.documents = {output_path.name: markdown}
     return conversion, write_conversion(conversion, output_path.parent)
 
 

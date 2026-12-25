@@ -182,9 +182,9 @@ def _collect(element, bbox, frame: _Frame, group_rect: Optional[Rect], out: List
             if child is not None:
                 frame = _Frame(
                     origin=rect[:2],
-                    scale=tuple(
-                        (rect[i + 2] - rect[i]) / (child[i + 2] - child[i]) if child[i + 2] != child[i] else 1.0
-                        for i in (0, 1)
+                    scale=(
+                        (rect[2] - rect[0]) / (child[2] - child[0]) if child[2] != child[0] else 1.0,
+                        (rect[3] - rect[1]) / (child[3] - child[1]) if child[3] != child[1] else 1.0,
                     ),
                     child_origin=child[:2],
                 )
@@ -284,7 +284,7 @@ def _distance(point: Tuple[float, float], rect: Rect) -> float:
 
 def _connect_loose_ends(drawing: Drawing) -> None:
     """図形に接続されていない線の端を、すぐ近くにある図形へ結び付ける。"""
-    shapes = [s for s in drawing.of("shape") if s.rect is not None and s.id]
+    shapes = [(s.rect, s.id) for s in drawing.of("shape") if s.rect is not None and s.id]
     for line in drawing.of("connector"):
         for id_name, other_name, point in (
             ("start_id", "end_id", line.start_point), ("end_id", "start_id", line.end_point),
@@ -293,9 +293,9 @@ def _connect_loose_ends(drawing: Drawing) -> None:
                 continue
             candidates = [
                 # 枠と中の図形のように重なる場合は、小さい方を選ぶ
-                ((s.rect[2] - s.rect[0]) * (s.rect[3] - s.rect[1]), n, s.id)
-                for n, s in enumerate(shapes)
-                if s.id != getattr(line, other_name) and _distance(point, s.rect) <= _SNAP_EMU
+                ((rect[2] - rect[0]) * (rect[3] - rect[1]), n, shape_id)
+                for n, (rect, shape_id) in enumerate(shapes)
+                if shape_id != getattr(line, other_name) and _distance(point, rect) <= _SNAP_EMU
             ]
             if candidates:
                 setattr(line, id_name, min(candidates)[2])
@@ -303,6 +303,8 @@ def _connect_loose_ends(drawing: Drawing) -> None:
 
 def _line_points(line: DrawingItem) -> List[Tuple[float, float]]:
     """線が通る位置の近似。カギ線は、縦横どちらに折れる場合も候補に含める。"""
+    if line.start_point is None or line.end_point is None:
+        return []
     (x0, y0), (x1, y1) = line.start_point, line.end_point
     corners = [[(x0, y0), (x1, y1)]]
     if line.preset.startswith(("bent", "curved")):

@@ -56,9 +56,8 @@ def _iter_embedded(ws, index: Optional[WorkbookDrawingIndex]) -> Iterator[Tuple[
     if index is None:
         return
     rels = index.image_rels(ws.title)
-    pictures = [p for p in index.drawing(ws.title).of("picture") if p.cell and p.rel_id in rels]
-    for number, picture in enumerate(pictures, start=1):
-        member = rels[picture.rel_id]
+    pictures = [(p.cell, rels[p.rel_id]) for p in index.drawing(ws.title).of("picture") if p.cell and p.rel_id in rels]
+    for number, (cell, member) in enumerate(pictures, start=1):
         if not index.exists(member):
             warn(f"Image file not found in xlsx: {member}")
             continue
@@ -67,7 +66,7 @@ def _iter_embedded(ws, index: Optional[WorkbookDrawingIndex]) -> Iterator[Tuple[
         except Exception as e:
             warn(f"Failed to extract image from {member}: {e}")
             continue
-        yield number, picture.cell, data, _image_extension(data, member.rsplit(".", 1)[-1])
+        yield number, cell, data, _image_extension(data, member.rsplit(".", 1)[-1])
 
 
 def _iter_openpyxl(ws) -> Iterator[Tuple[int, Tuple[int, int], bytes, str]]:

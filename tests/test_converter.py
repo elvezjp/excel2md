@@ -103,7 +103,7 @@ class TestConvertNormalMarkdown:
         # ファイル名 (input_path.stem) が違うので 1 行目の "変換結果: <name>"
         # は異なる。それ以外は同じはず。
         def _strip_header(md):
-            return "\n".join(l for l in md.splitlines() if not l.startswith("# 変換結果"))
+            return "\n".join(line for line in md.splitlines() if not line.startswith("# 変換結果"))
         assert _strip_header(out_path) == _strip_header(out_bytes)
 
     def test_explicit_output_path(self, tmp_path):

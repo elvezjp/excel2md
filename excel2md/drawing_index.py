@@ -16,7 +16,7 @@
 import posixpath
 import zipfile
 import xml.etree.ElementTree as ET
-from typing import BinaryIO, Dict, Optional, Union
+from typing import Any, BinaryIO, Dict, Optional, Union
 
 from .drawing_shapes import Drawing, parse_drawing
 from .output import warn
@@ -59,13 +59,14 @@ class WorkbookDrawingIndex:
         # sheet_name -> {"drawing_path": Optional[str], "image_rels": Dict[rId, media path]}
         self._sheets: Dict[str, dict] = {}
         try:
-            self._zip = zipfile.ZipFile(xlsx_path, "r")
+            archive = zipfile.ZipFile(xlsx_path, "r")
         except Exception as e:
             warn(f"Failed to open xlsx file as ZIP: {e}")
             return
+        self._zip = archive
         try:
-            self._names = set(self._zip.namelist())
-            self._parse()
+            self._names = set(archive.namelist())
+            self._parse(archive)
         except Exception as e:
             warn(f"Failed to parse workbook drawing information: {e}")
             self._sheets = {}
@@ -116,6 +117,8 @@ class WorkbookDrawingIndex:
 
     def read(self, member: str) -> bytes:
         """ZIP 内のファイルを読み出す。"""
+        if self._zip is None:
+            raise KeyError(member)
         return self._zip.read(member)
 
     def close(self):
@@ -134,8 +137,7 @@ class WorkbookDrawingIndex:
     # Parsing
     # ------------------------------------------------------------------
 
-    def _parse(self):
-        z = self._zip
+    def _parse(self, z: zipfile.ZipFile) -> None:
 
         # 1. シート名 → rId (workbook.xml)
         wb_root = ET.fromstring(z.read("xl/workbook.xml"))
@@ -154,7 +156,7 @@ class WorkbookDrawingIndex:
 
         # 3. シートごとに drawing パスと画像リレーションを解決
         for name, r_id in rid_by_sheet.items():
-            info = {"path": None, "drawing_path": None, "image_rels": {}, "rels": {}}
+            info: Dict[str, Any] = {"path": None, "drawing_path": None, "image_rels": {}, "rels": {}}
             self._sheets[name] = info
 
             sheet_path = path_by_rid.get(r_id)

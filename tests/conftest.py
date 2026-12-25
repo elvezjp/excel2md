@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 import openpyxl
-from openpyxl.styles import PatternFill, Font
+from openpyxl.styles import PatternFill
 from openpyxl.cell.cell import Cell
 
 sys.path.insert(0, str(Path(__file__).parent.parent))

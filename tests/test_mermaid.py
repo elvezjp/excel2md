@@ -1,7 +1,6 @@
 """
 Unit tests for Mermaid and code detection functions.
 """
-import pytest
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -12,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from excel_to_md import (
     is_source_code,
     detect_code_language,
-    build_merged_lookup,
 )
 from openpyxl.cell.cell import Cell
 

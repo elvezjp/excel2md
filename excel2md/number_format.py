@@ -150,10 +150,10 @@ def format_number(value, fmt: str) -> Optional[str]:
     if any(k == "lit" and t == "/" for k, t in tokens):
         return None  # 分数
 
-    text = _render_digits(abs(number), tokens)
-    if text is None:
+    digits = _render_digits(abs(number), tokens)
+    if digits is None:
         return None
-    return ("-" if minus else "") + text
+    return ("-" if minus else "") + digits
 
 
 def _render_digits(number: Decimal, tokens) -> Optional[str]:
@@ -225,18 +225,18 @@ def _render_digits(number: Decimal, tokens) -> Optional[str]:
         required = any(tokens[j][1] == "0" for j in frac_at[n:])
         frac_text[i] = "" if rest_is_zero and not required else frac_digits[n]
 
-    out = []
+    parts: List[str] = []
     for i, (kind, text) in enumerate(tokens):
         if kind == "digit":
-            out.append(int_text.get(i, frac_text.get(i, "")))
+            parts.append(int_text.get(i, frac_text.get(i, "")))
         elif kind == "dot":
             if i != dot_at or any(frac_text.values()) or not frac_at:
-                out.append(".")
+                parts.append(".")
         elif kind != "comma":
-            out.append(text)
+            parts.append(text)
     if not int_at and dot_at < len(tokens) and int_digits:
-        out.insert(0, int_digits)
-    return "".join(out)
+        parts.insert(0, int_digits)
+    return "".join(parts)
 
 
 def _quantize(number: Decimal, decimals: int) -> Decimal:

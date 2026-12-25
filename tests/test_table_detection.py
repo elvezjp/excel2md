@@ -1,7 +1,6 @@
 """
 Unit tests for table detection functions.
 """
-import pytest
 import sys
 from pathlib import Path
 

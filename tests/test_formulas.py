@@ -30,7 +30,7 @@ def make_book(path, results=None):
                 for cell, value in (results or {}).items():
                     pattern = rf'(<c r="{cell}"[^>]*>.*?</f>)<v\s*/>|(<c r="{cell}"[^>]*>.*?</f>)<v></v>'
                     data, count = re.subn(
-                        pattern.encode(), lambda m: (m[1] or m[2]) + f"<v>{value}</v>".encode(), data
+                        pattern.encode(), lambda m, value=value: (m[1] or m[2]) + f"<v>{value}</v>".encode(), data
                     )
                     assert count == 1, data
             dst.writestr(name, data)

@@ -243,7 +243,7 @@ class TestExtractImagesFromSheet:
         ws._images = [mock_img]
 
         # Use sheet name with special characters
-        result = extract_images_from_sheet(ws, tmp_path, "Sheet/With:Special*Chars", "out", {})
+        extract_images_from_sheet(ws, tmp_path, "Sheet/With:Special*Chars", "out", {})
 
         # Check that file was created with sanitized name
         img_file = tmp_path / "out_images" / "Sheet_With_Special_Chars_img_1.png"

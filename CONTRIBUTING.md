@@ -100,6 +100,13 @@ uv run pytest tests/test_csv_markdown.py
 uv run pytest tests --cov=excel2md --cov-report=html
 ```
 
+### Static Analysis
+
+```bash
+uv run --group lint ruff check
+uv run --group lint mypy
+```
+
 ### Testing Your Changes
 
 Before submitting a PR, make sure:
