@@ -115,20 +115,22 @@ def run(input_path: str, output_path: Optional[str], args):
             if emit_normal_md and not split_by_sheet:
                 current_md_lines.append(f"## {sname}\n")
 
+            # 印刷領域取得
+            areas = get_print_areas(ws, opts["no_print_area_mode"])
+
             # shapes検出モード時のMermaid生成
             # 通常Markdown用とCSV Markdown用で同一の結果になるため、シートごとに
             # 1回だけ抽出して両方で使い回す (Issue #26)
             shapes_mermaid = None
             shapes_mermaid_ready = False
             if emit_normal_md and opts.get("mermaid_enabled", False) and opts.get("mermaid_detect_mode") == "shapes":
-                shapes_mermaid = _v14_extract_shapes_to_mermaid(input_path, ws, opts, drawing_index=drawing_index)
+                shapes_mermaid = _v14_extract_shapes_to_mermaid(
+                    input_path, ws, opts, drawing_index=drawing_index, print_areas=areas)
                 shapes_mermaid_ready = True
                 if shapes_mermaid:
                     current_md_lines.append(shapes_mermaid + "\n")
                     current_md_lines.append("\n---\n")
 
-            # 印刷領域取得
-            areas = get_print_areas(ws, opts["no_print_area_mode"])
             if not areas:
                 if emit_normal_md:
                     current_md_lines.append("（テーブルなし）\n\n---\n")
@@ -234,7 +236,8 @@ def run(input_path: str, output_path: Optional[str], args):
                     detect_mode = opts.get("mermaid_detect_mode", "shapes")
                     if detect_mode == "shapes":
                         if not shapes_mermaid_ready:
-                            shapes_mermaid = _v14_extract_shapes_to_mermaid(input_path, ws, opts, drawing_index=drawing_index)
+                            shapes_mermaid = _v14_extract_shapes_to_mermaid(
+                                input_path, ws, opts, drawing_index=drawing_index, print_areas=areas)
                             shapes_mermaid_ready = True
                         if shapes_mermaid:
                             csv_markdown_data[sname]["mermaid"] = shapes_mermaid

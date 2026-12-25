@@ -117,3 +117,26 @@ def test_callout_into_a_table_shows_the_column_heading(positions):
 def test_frame_over_several_rows_lists_only_its_own_cells(positions):
     out = positions(shape(2, "", *at(1, 0), COL, ROW * 3), cells={"A1": "外", "B1": "甲", "B3": "乙"})
     assert "範囲内のセル: B1「甲」、B3「乙」" in out and "外" not in out
+
+
+def test_cells_outside_the_print_area_are_not_quoted(positions):
+    out = positions(shape(2, "①", 0, 0, 20, 20), cells={"B1": "項目", "D1": "社内メモ"},
+                    print_areas=[(1, 1, 5, 3)])
+    assert "B1「項目」" in out and "社内メモ" not in out
+
+
+def test_failure_keeps_the_diagram(to_mermaid, monkeypatch, capsys):  # noqa: F811
+    def fail(*args):
+        raise ValueError("想定外")
+    monkeypatch.setattr("excel2md.mermaid_generator.describe_positions", fail)
+    out = to_mermaid(shape(2, "A", 0, 0), mermaid_shape_positions=True)
+    assert 's2["A"]' in out and out.endswith("```")
+    assert "Shape position description failed" in capsys.readouterr().err
+
+
+def test_command_line_option(tmp_path):
+    from excel2md.cli import build_argparser
+    from excel2md.config import ConversionConfig
+    assert ConversionConfig().to_opts_dict()["mermaid_shape_positions"] is False
+    assert build_argparser().parse_args(["a.xlsx"]).mermaid_shape_positions is False
+    assert build_argparser().parse_args(["a.xlsx", "--mermaid-shape-positions"]).mermaid_shape_positions is True

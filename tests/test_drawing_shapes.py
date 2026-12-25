@@ -58,7 +58,7 @@ def group(x, y, w, h, child_box, *children):
 
 @pytest.fixture
 def to_mermaid(tmp_path):
-    def convert(*elements, cells=None, corners=None, **opts):
+    def convert(*elements, cells=None, corners=None, print_areas=None, **opts):
         """corners は、要素の番号 → アンカーの左上 (列, 行)。"""
         source, path = tmp_path / "source.xlsx", tmp_path / "book.xlsx"
         workbook = openpyxl.Workbook()
@@ -81,7 +81,8 @@ def to_mermaid(tmp_path):
                          "</Relationships>")
             dst.writestr("xl/drawings/drawing1.xml", f"<xdr:wsDr {NS}>{anchors}</xdr:wsDr>")
         return _v14_extract_shapes_to_mermaid(
-            str(path), openpyxl.load_workbook(path).active, {"mermaid_node_id_policy": "shape_id", **opts})
+            str(path), openpyxl.load_workbook(path).active, {"mermaid_node_id_policy": "shape_id", **opts},
+            print_areas=print_areas)
     return convert
 
 

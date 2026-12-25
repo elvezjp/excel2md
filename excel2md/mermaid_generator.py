@@ -63,7 +63,8 @@ def _v14_resolve_columns_by_name(header_row, mapping):
         return None
     return index
 
-def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Optional[str]:
+def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Optional[WorkbookDrawingIndex] = None,
+                                   print_areas: Optional[List[Tuple[int, int, int, int]]] = None) -> Optional[str]:
     """Extract shapes from DrawingML and build Mermaid flowchart.
 
     Args:
@@ -74,6 +75,9 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                        the workbook-level DrawingML parse across sheets and across
                        image/Mermaid extraction (Issue #26); built (and closed)
                        internally when omitted.
+        print_areas: Print areas as 1-based (min_row, min_col, max_row, max_col).
+                     The shape position text quotes only cells inside them;
+                     all cells when omitted.
 
     Returns:
         Mermaid code block string or None if no shapes detected
@@ -324,8 +328,15 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
 
         lines.append("```")
         if opts.get("mermaid_shape_positions", False):
-            lines += ["", "図形の位置（先頭はMermaidのノードID）:", ""]
-            lines += describe_positions(ws, shapes, node_names, grid)
+            # 印刷領域外のセルは変換の対象外なので、説明にも書かない
+            cells = grid if print_areas is None else {
+                (r, c): text for (r, c), text in grid.items()
+                if any(r0 <= r + 1 <= r1 and c0 <= c + 1 <= c1 for r0, c0, r1, c1 in print_areas)}
+            try:
+                positions = describe_positions(ws, shapes, node_names, cells)
+                lines += ["", "図形の位置（先頭はMermaidのノードID）:", "", *positions]
+            except Exception as e:
+                warn(f"Shape position description failed: {e}")
         return "\n".join(lines)
 
     except Exception as e:
