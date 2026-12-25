@@ -497,7 +497,7 @@ def _title(element) -> str:
 
 
 def _anchor_rect(anchor, grid: CellGrid) -> Optional[Rect]:
-    """アンカーのセル番地から求めた位置。座標を持たない図形やグラフに使う。"""
+    """アンカーのセルの番地から求めた位置。座標を持たない図形やグラフに使う。"""
     def corner(tag):
         try:
             column, dx, row, dy = (int(anchor.findtext(f"xdr:{tag}/xdr:{name}", "", NS))

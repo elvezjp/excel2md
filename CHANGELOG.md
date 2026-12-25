@@ -7,73 +7,77 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.0.0] - 2026-12-25
 
-### Changed
-- **Verification metadata now checks the output against the original Excel file**
-  - It used to compare the row and column counts of the output with themselves, so the status was always `OK` even when values were missing
-  - Every CSV cell is compared with the original value. Differences are reported as `FAILED` with the cell address and both values. Files that used to be `OK` may become `FAILED` (for example, formulas without a stored result)
-  - Information left out of the output, such as times of day, shapes, charts and comments, is listed. So are superscripts and subscripts (`10⁵` is output as `105`), printed headers and footers, and the hidden state of sheets, rows and columns
-  - The "検証フェーズ" line is now "検証方法", and "照合した値", "エラー数", "エラー", "出力していない情報" and "既定と異なる設定" were added. When a file with YAML front matter is checked against an original that changed after the conversion, "原本の変更" is also written
-  - When a difference is found, the conversion also prints a warning (`CSV markdown does not match the original Excel file`). The exit code does not change
-  - Removed the internal functions `parse_excel_metadata`, `validate_metadata` and `append_verification_metadata_from_data` of `excel2md.verify_csv_markdown`. The return values of `verify_csv_markdown()` and `parse_csv_markdown()` and the arguments of `update_metadata_section()` also changed
-  - `excel2md-verify` performs the same check, and can now read single-sheet files with a description and files with Mermaid
-- **Edges are no longer created from shape proximity alone** (`--mermaid-enabled`, shapes mode) ([#53](https://github.com/elvezjp/excel2md/issues/53))
-  - Drawings with few connected lines used to get non-existent edges, emitted as `-.->|inferred|`
-  - Lines without a connection setting are now resolved from the position of their ends and marked `推定` (inferred). Lines and texts that cannot be resolved to a single target are reported in Mermaid comments
-- **The description at the top now says only what applies to the output**. It no longer describes Mermaid for workbooks without shapes, or link targets with `--read-only`. It says that the range of a sheet without a print area follows the setting
-- **Hidden shapes and lines are no longer written to Mermaid** (`--mermaid-enabled`, shapes mode), because they do not appear on screen. Their number is reported in a Mermaid comment
-- A warning is printed when images far from the values extend the output range by a large amount (more than 200 rows or 50 columns; setting a print area limits the range)
+This release reworks CSV markdown, the default output, as a format for AI and people to read design documents written in Excel. The output is checked against the original workbook, and information that is not in the output is reported. The major version is raised because the default output changes.
 
-### Fixed
-- Standard Markdown wrote `javascript:`, `vbscript:` and `data:` link targets as they were. Only the text is written now, with a warning, as the specification says (`spec_appendix.md` B.4). Other links and CSV Markdown are unchanged
-- Fixed shape text containing `%%` acting as a Mermaid comment or directive (`%%{init: …}%%`), which made text disappear or the whole diagram fail to render. Also fixed the syntax error for text starting with a backtick
-- Fixed lines whose stored connection points to no shape (for example, after the connected shape was deleted) not being output. The target is now resolved from the position of the line
-- Fixed shape IDs containing characters other than letters and digits being used as Mermaid node IDs as they are
-- Fixed image files being overwritten for sheet names that differ only in composed and decomposed characters
-- A shape whose text is a Mermaid reserved word such as `end` or `style` broke the whole diagram. Labels with `()` or `|` in Mermaid generated from tables did the same, and symbols were preceded by `\`
-- The text of shapes linked to a cell was replaced with the text of nearby cells in Mermaid, and line breaks inside a paragraph were lost
-- When a shape without text is labelled with the text of nearby cells, a Mermaid comment now says so
-- In workbooks with duplicate shape IDs, lines were connected to the wrong shape
-- Text such as `C:\new`, or a line with only ```` ``` ````, broke the Mermaid label or code block
-- Links and footnotes in standard Markdown were escaped (`\[text\]\(…\)`, `text\[^1\]`) and did not work as links
-- The part of a link after `#` (`sec2` in `https://example.com/p#sec2`) was dropped
-- Large numbers such as `20260401` in cells with a date format were written as `#VALUE!`. The value is now written as it is
-- When a link covered a range with empty cells, the link target was written as the value of the empty cells
-- The original file name written in CSV Markdown could be wrong (`.xlsm` shown as `.xlsx`, the sheet name added with `--split-by-sheet`, the document title used for single-sheet workbooks)
-- Shapes and images whose position is not tied to a cell were ignored. Shapes are now included in Mermaid and the other shape outputs, and images are listed as information not included
-- With `--read-only`, conversion stopped on workbooks that do not record the sheet size
-- `--merge-policy warn` did not print a warning
-- With `--split-by-sheet`, sheets with similar names such as `Spec(1)` and `Spec.1.` overwrote each other's file and only one was left. A number such as `_2` is now added from the second one on. Image file names are fixed in the same way
-- Print areas given as whole columns (`$A:$C`) or whole rows (`$1:$5`) were ignored and the whole used range was output. With `--read-only`, every print area was ignored. Both are fixed
-- `--hidden-policy exclude` had no effect on CSV Markdown. The values in hidden rows and columns are now left empty, and the rows and columns themselves are kept. When adjacent columns were hidden together, only the first one was excluded; this is fixed for standard Markdown too
-- `--value-mode formula` wrote the calculated results instead of the formulas. This is fixed
-- Converting a workbook with a chart sheet stopped with an error. The other sheets are converted now, and the chart sheets that were not converted are named in the output and in a warning
-- Dates stored with the built-in Japanese formats (such as `yyyy年m月d日`), and formats showing only the weekday or the Japanese era year, were written as serial numbers such as `46113`. They are now written like other dates (`2026-04-01`)
-- Fixed the CSV code block being closed early by a row containing only backticks
-- Shapes-mode Mermaid no longer loses the following information ([#53](https://github.com/elvezjp/excel2md/issues/53))
-  - Shapes and lines inside groups (previously only one shape per group was read)
-  - Arrow direction (arrowhead at the start, both ends, or neither)
-  - Text beside a line (previously emitted as an unrelated node)
-- Lines stored as line-shaped `xdr:sp` elements (workbooks converted from older formats) are now emitted as edges instead of boxes
-- Text such as `[Back]` in shapes was rendered as `&[Back&]` by Mermaid. Only `"` and `<` are escaped now (`spec_appendix.md` B.3)
-- When a shape without text took the text of nearby cells, dates looked different from the CSV (`2026-04-01 00:00:00`). The same text as in the CSV is used now
-- A single preparation (hexagon) shape produced invalid Mermaid syntax and prevented the whole diagram from rendering
-- Sheets with multiple print areas ignored the setting and output the whole used range. CSV Markdown now merges the areas into their bounding rectangle, as its description states
-- Image links missing from CSV Markdown
-  - Images placed to the right of or below the cells with values
-  - Several images in one cell, and grouped images (only one was output)
-- A line break in the text of a cell holding an image split one CSV record into several lines
-- Shapes were not read from workbooks whose drawing relationships use absolute paths
+### Compatibility
+- **Python 3.11 or higher is required.** Python 3.10 reached its official end of life in October 2026 and is no longer supported
+- **The default output changes.** Even without options, the following differ from 2.3.0
+  - The format of the verification metadata (every file) and the text of the overview
+  - On sheets with several print areas, or with whole-column or whole-row print areas, values outside the print areas are no longer written
+  - Cells in Japanese-locale date, weekday and era formats are written as `2026-04-01` instead of `46113`
+  - Where they apply, image links, strikethrough notes and "information not in the output" lines are added
+- **Files that used to be `OK` can become `FAILED`**, when a value cannot be written, such as a formula whose result is not saved
+- Checking a file converted with 2.3.0 or earlier with `excel2md-verify` 3.0.0 gives `FAILED` when the original has strikethrough. Converting again resolves it
+- CLI options and the public API (`convert_to_markdown`, `ConversionConfig`, `ExcelConverter`) only gain additions. Nothing is removed and no default changes
+- The functions `parse_excel_metadata`, `validate_metadata` and `append_verification_metadata_from_data` of `excel2md.verify_csv_markdown` are removed. The return values of `verify_csv_markdown()` and `parse_csv_markdown()`, and the arguments of `update_metadata_section()`, also changed
 
 ### Added
-- **Strikethrough note**: the addresses of cells with strikethrough are written after the CSV (for example `- **取り消し線**: B5:D5、C8の「旧項目」`). The CSV values are unchanged, and so is the output of sheets without strikethrough. `excel2md-verify` checks the note too, so files with strikethrough converted by earlier versions become `FAILED`
-- **`--value-mode both`**: writes the list of formulas after the CSV, in addition to the calculated results (for example `D4: =B4*C4`). The CSV is the same as the default. Until now, `both` did not output any formula
-- **`--csv-front-matter`**: option to write the source file and its hash, sheet ranges, version, time and verification result as YAML at the top of CSV Markdown (off by default). AI agents and tools can tell whether the original has changed since the conversion
-- **`--excel-number-format`**: option to write numbers, dates and times as Excel displays them (percent, zero padding, thousands separators, time of day, Japanese eras, weekdays). The default output is unchanged
-- `--mermaid-shape-positions` — describes each shape's cell range, enclosed shapes, callout target, and color after the Mermaid block (off by default), covering positional information Mermaid cannot express, such as which item a cross mark or red frame is on ([#53](https://github.com/elvezjp/excel2md/issues/53))
-- `--shape-svg` — writes one SVG per sheet showing the shapes and nearby cells (off by default), for people to check the conversion against the original. The Markdown is unchanged ([#53](https://github.com/elvezjp/excel2md/issues/53))
-- Internal modules: `drawing_shapes` (reading shapes and lines), `cell_grid` (coordinates and cells), `shape_positions` (position text), `shape_svg` (SVG for review), `original_cells` (reading the original for verification), `number_format` (number formats), `strikethrough` (strikethrough notes), `formula_list` (list of formulas) and `front_matter` (YAML at the top)
+- **Information not in the output**: times, shapes, charts, comments, superscript and subscript, printed headers and footers, hidden sheets, rows and columns, and other information that CSV does not show are listed in the verification metadata
+- **Strikethrough notes**: the addresses of cells with strikethrough are written after the CSV (e.g. `- **取り消し線**: B5:D5`). The CSV values do not change
+- **`--value-mode both`**: writes a list of formulas after the CSV of results (e.g. `D4: =B4*C4`)
+- **`--excel-number-format`**: writes numbers, dates and times as Excel displays them (`50%`, `007`, `R8.4.1` and so on)
+- **`--csv-front-matter`**: writes the source file and its hash, the converting version and time, and the result of the check as YAML at the top, so that a later change of the original can be detected
+- **`--mermaid-shape-positions`**: writes, after the Mermaid, positions that Mermaid cannot express: the cell range of each shape, shapes inside a frame, the target of a callout, colors
+- **`--shape-svg`**: writes an SVG per sheet that draws the shapes and the cells around them, for a person to compare the result with the original
+- Warnings during conversion: when the output does not match the original, and when an image far from the values greatly extends the output range
+
+### Changed
+- **The verification metadata now checks the output against the original workbook.** It used to compare the row and column counts of the output with the output itself, so it was `OK` even when values were missing. Every CSV cell is compared with the original value, and a difference gives `FAILED` with the cell address and both values. `excel2md-verify` runs the same check
+- **Mermaid from shapes** (`--mermaid-enabled`) ([#53](https://github.com/elvezjp/excel2md/issues/53))
+  - Edges are no longer made from the closeness of shapes alone (`-.->|inferred|`). A line without a stored connection is connected by the positions of its ends and marked as estimated
+  - Hidden shapes and lines are not written. Their number is given in a comment
+- **The text of the overview** now describes only what applies to the output (for example, no Mermaid explanation for a workbook without shapes)
+
+### Fixed
+- **Output range**
+  - Several print areas, and whole-column (`$A:$C`) or whole-row (`$1:$5`) print areas, were ignored and the whole used range was written
+  - With `--read-only`, every print area was ignored
+- **Cell values**
+  - Cells in Japanese-locale date formats (such as `yyyy年m月d日`), weekday formats and era formats were written as serial numbers like `46113`
+  - A large number with a date format, like `20260401`, was written as `#VALUE!`
+  - Empty cells in a range with a hyperlink received the link text as their value
+  - A line of only "```", or a line break in a cell with an image, broke the CSV code block or its rows
+- **Options that had no effect**
+  - `--hidden-policy exclude` still wrote the values of hidden rows and columns to CSV markdown. The values are now empty and the rows and columns remain
+  - `--value-mode formula` wrote results instead of formulas
+  - `--merge-policy warn` gave no warning
+- **Images**
+  - Links were missing for images outside the range of values, several images on one cell, and grouped images
+  - Shapes and images could not be read from workbooks made by tools that write their targets as absolute paths
+- **Mermaid from shapes** ([#53](https://github.com/elvezjp/excel2md/issues/53))
+  - Shapes and lines inside groups, arrow directions and text beside lines were not written
+  - Line-shaped shapes (in workbooks converted from the old format) became boxes
+  - Symbols (`[`, `%%`, `\` and so on) or reserved words (such as `end`) in shape text, or a hexagon shape, broke the text or prevented the whole diagram from rendering
+  - The text of shapes that refer to a cell was not written, and lines of shapes with duplicated IDs were connected to other shapes
+- **Hyperlinks (standard Markdown)**
+  - Links and footnotes were escaped (`\[text\]\(…\)`) and did not work as links
+  - The part of a link target after `#` was not written (also in CSV markdown)
+  - Link targets of `javascript:`, `vbscript:` and `data:` were written as they were. Only the text is written now, with a warning
+- **Files**
+  - Conversion stopped with an error for workbooks with a chart-only sheet, and with `--read-only` for workbooks that do not store the sheet size
+  - With `--split-by-sheet`, sheets with similar names, like `設計書(1)` and `設計書（1）`, were written to the same file. The same applied to image file names
+  - The source file name written in CSV markdown could differ from the actual one (for example `.xlsm` written as `.xlsx`)
+
+### Documentation
+- The READMEs are rewritten around CSV markdown, with an "Adding Information for AI to Read" usage and an explanation of checking the output
+- Added the revision plan `docs/20261225csv_markdown_fidelity_plan.md` (in Japanese): the policy, the content of each pull request, and the effect on the default output
+- Regenerated `docs/examples/` and added `output-ai/` (the options of "Adding Information for AI to Read" and the SVG for checking)
+- Updated `spec.md` and `spec_appendix.md` to match the actual behavior
+
+### Tests
+- The tests grew from 336 to 894
 
 ## [2.3.0] - 2026-07-02
 
@@ -396,6 +400,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Version | Key Features |
 |---------|-------------|
+| 3.0.0   | CSV markdown checked against the original with "information not in the output"; strikethrough, formulas, display formats and shape positions; improved Mermaid from shapes (#53); Python 3.11+ |
 | 2.3.0   | Performance: skip normal-Markdown pipeline for CSV output, workbook-level DrawingML index (#26, #10); source moved to repository root |
 | 2.2.1   | Library exceptions (`ExcelConversionError` / `WorkbookOpenError`) (#36), CSV print-area fix (#14), `.xlsm` test coverage (#43), past versions moved under `versions/` |
 | 2.2.0   | Library API (`ConversionConfig` / `ExcelConverter` / `convert_to_markdown`) (#16), first PyPI release (#19) |

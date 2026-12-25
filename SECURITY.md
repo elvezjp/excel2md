@@ -8,8 +8,8 @@ We support the latest version:
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 2.3.x   | :white_check_mark: |
-| < 2.3   | :x:                |
+| 3.0.x   | :white_check_mark: |
+| < 3.0   | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -106,12 +106,14 @@ When using generated Markdown files, be aware that:
 - Review generated Markdown before publishing
 - Be cautious of malicious URLs from source Excel files
 - Use `--hyperlink-mode text_only` to exclude URLs
+- In standard Markdown, link targets of `javascript:`, `vbscript:` and `data:` are not written; only the text is. In CSV markdown, link targets are written as text inside the code block
 
 ### Dependencies
 
 This project depends on:
 
 - `openpyxl >= 3.1.5`: Excel file processing
+- `PyYAML` (optional): loaded only when `excel2md-verify --config` is used. It is not installed by default
 
 We monitor security advisories for these dependencies and update as needed. Dependabot alerts are remediated via dependency update / PR; if only a dependency package version needs updating, the tool version is not bumped.
 

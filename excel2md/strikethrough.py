@@ -49,10 +49,10 @@ def _quote(text: str, start: int, part: str) -> str:
 
 
 def strikethrough_note(cells: Dict[Cell, List[str]], area: Tuple[int, int, int, int]) -> str:
-    """セルごとの struck_parts() の結果を、番地の順に1行にまとめる。
+    """セルごとの struck_parts() の結果を、セルの番地の順に1行にまとめる。
 
     全体に取り消し線があるセルは、隣り合うものを `A5:F6` のような範囲にする。
-    CSVがA1から始まらない場合は、番地とCSVの位置を対応させられるように、左上の番地も書く。
+    CSVがA1から始まらない場合は、セルの番地とCSVの位置を対応させられるように、左上のセルの番地も書く。
     """
     if not cells:
         return ""

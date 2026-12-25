@@ -3,16 +3,16 @@ source:
   file: "test_mermaid.xlsx"
   sha256: "8f046902de89369686f2132b98e25b9143e33ebe04e079e5e9bebef2057ceb2b"
 generated:
-  by: "excel2md/2.3.0"
-  at: "2026-12-25T16:55:28+09:00"
+  by: "excel2md/3.0.0"
+  at: "2026-12-25T17:25:57+09:00"
 sheets:
   - name: "図形フロー"
     range: "A1:A4"
   - name: "テーブルフロー"
     range: "A1:C7"
 verified:
-  by: "excel2md-verify/2.3.0"
-  at: "2026-12-25T16:55:28+09:00"
+  by: "excel2md-verify/3.0.0"
+  at: "2026-12-25T17:25:57+09:00"
   status: "OK"
   sheets_with_errors: []
   sheets_with_omissions: []
@@ -111,7 +111,7 @@ From,To,Label
 
 ## 検証用メタデータ
 
-- **生成日時**: 2026-12-25 16:55:28
+- **生成日時**: 2026-12-25 17:25:57
 - **元Excelファイル**: test_mermaid.xlsx
 - **CSVマークダウンファイル**: test_mermaid_csv.md
 - **CSVモード**: csv_markdown

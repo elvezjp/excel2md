@@ -70,7 +70,7 @@ def test_standard_markdown(path, tmp_path):
 
 
 class TestBoth:
-    """CSVの値は計算結果のまま、数式をCSVの後に番地で書く。"""
+    """CSVの値は計算結果のまま、数式をCSVの後にセルの番地で書く。"""
 
     LINES = ["B1: =A1*2", 'C1: =IF(A1>1,"大","小")', "B2: =A2+$A$1", "C2: =A2", "B3: =A3+$A$1", 'C3: =""',
              "A4: =SUM(A1:A3*2)", "B4: =TABLE(,A1)", "A5: =TABLE(A1,A2)", "B5: =TABLE(A1,)", "C5: =A1 +A2"]
@@ -149,7 +149,7 @@ class TestBoth:
         ("B3: =A3+$A$1", "B3: =A3+$A$2", "B3の数式が違う: 原本「=A3+$A$1」、出力「=A3+$A$2」"),
         ("B3: =A3+$A$1\n", "", "B3の数式が違う: 原本「=A3+$A$1」、出力なし"),
         ("B3: =A3+$A$1", "B3: =A3+$A$1\nD9: =1", "D9の数式が違う: 原本なし、出力「=1」"),
-        ("11個", "12個", "数式の一覧の件数、並び、または左上の番地が違う"),
+        ("11個", "12個", "数式の一覧の件数、並び、または左上のセルの番地が違う"),
     ])
     def test_a_wrong_formula_is_found(self, complete, tmp_path, old, new, error):
         path = complete()

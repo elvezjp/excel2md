@@ -128,15 +128,15 @@ cli.py
 | table_formatting.py | 出力形式（コード/Mermaid/テキスト/ネスト/テーブル）の判定と生成 |
 | mermaid_generator.py | Mermaidコードの生成（図形検出、ヒューリスティック検出対応） |
 | drawing_shapes.py | グループ内を含む図形と線の読み取り、位置によるつながり先と線の文字の判断 |
-| cell_grid.py | 図形の座標とセル番地の相互変換 |
+| cell_grid.py | 図形の座標とセルの番地の相互変換 |
 | shape_positions.py | 図形とセル、図形同士の位置関係の説明の生成 |
 | shape_svg.py | 図形とその周りのセルを描いた、人の確認用のSVGの生成とファイル出力 |
 | image_extraction.py | DrawingML解析による画像抽出、ファイル出力 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
 | csv_export.py | CSV形式Markdown出力 |
 | number_format.py | 数値と日時の、Excelの表示形式に従った文字列化 |
-| strikethrough.py | 取り消し線のあるセルと文字の読み取り、番地による注記の生成 |
-| formula_list.py | 数式のあるセルの読み取り、番地を付けた一覧の生成（`value_mode=both`） |
+| strikethrough.py | 取り消し線のあるセルと文字の読み取り、セルの番地による注記の生成 |
+| formula_list.py | 数式のあるセルの読み取り、セルの番地を付けた一覧の生成（`value_mode=both`） |
 | front_matter.py | 先頭のYAMLの生成と更新（`csv_front_matter=true`） |
 | original_cells.py | ブック内のXMLから、セルの値、結合、リンク、画像と図形の有無を直接読み取り（変換とは別の経路） |
 | verify_csv_markdown.py | CSV Markdownと原本の照合、検証用メタデータ生成、`excel2md-verify` コマンド |
@@ -287,8 +287,8 @@ csv_markdown_enabled=true（既定）時の出力形式。
 - 規則は付録C.9を参照
 
 **値と数式の両方**（value_mode=both）
-- CSVの値は計算結果とし、数式はCSVコードブロックの後に、1行に1つずつ番地を付けて書く。CSVは `value_mode=display` と同じになる
-- セルの中に `4 (=A1*2)` のように並べると、原本にない値になり、CSVとして読む道具も値を取り出せない。数式だけのCSVを加えると、1シートに1つのCSVという形が崩れる。そのため、CSVの外に番地で書く
+- CSVの値は計算結果とし、数式はCSVコードブロックの後に、1行に1つずつセルの番地を付けて書く。CSVは `value_mode=display` と同じになる
+- セルの中に `4 (=A1*2)` のように並べると、原本にない値になり、CSVとして読む道具も値を取り出せない。数式だけのCSVを加えると、1シートに1つのCSVという形が崩れる。そのため、CSVの外にセルの番地で書く
 - 規則は付録C.10を参照
 
 **先頭のYAML**（csv_front_matter=true）
@@ -598,7 +598,7 @@ DrawingMLの図形（Shape）とコネクタ（Connector）を解析してMermai
 - `_10`「見積確定後は変更不可」: 吹き出し、S12:AA14。吹き出しの先: N13、`_8`（文字なし）
 ```
 
-セル番地とセルの文字をそのまま書き、意味の解釈はしない。規則は付録C.4.6を参照。
+セルの番地とセルの文字をそのまま書き、意味の解釈はしない。規則は付録C.4.6を参照。
 
 #### 7.1.2 column_headers検出モード
 

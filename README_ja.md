@@ -6,7 +6,7 @@
 [![IXV Ecosystem](https://img.shields.io/badge/IXV-Ecosystem-3F61A7?style=flat-square)](https://elvez.co.jp/ixv/)
 [![PyPI version](https://img.shields.io/pypi/v/excel2md?style=flat-square)](https://pypi.org/project/excel2md/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](https://opensource.org/licenses/MIT)
-[![Python](https://img.shields.io/badge/Python-3.10+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Stars](https://img.shields.io/github/stars/elvezjp/excel2md?style=social)](https://github.com/elvezjp/excel2md/stargazers)
 
 ![excel2md 変換例: Excel シートから Markdown / CSV マークダウン / Mermaid フローチャートへ](https://raw.githubusercontent.com/elvezjp/excel2md/main/docs/assets/example.png)
@@ -14,6 +14,8 @@
 Excel → Markdown 変換ツール。Excelブック（.xlsx/.xlsm）を読み取り、Markdown形式で自動生成します。
 
 既定の出力は、**CSVマークダウン**です。シートの行と列の並びをCSVでそのまま残し、画像のリンクを加えます。指定すれば、図形もMermaidで加えます。Excelで書かれた設計書や仕様書の内容を、AIも人も読み取れるようにするための形式で、出力していない情報があれば末尾に記載します。
+
+変換は決まった手順で行います。excel2md 自体はAIを使わず、ネットワークにも接続しません。
 
 ## 特徴
 
@@ -29,7 +31,7 @@ Excel → Markdown 変換ツール。Excelブック（.xlsx/.xlsm）を読み取
 
 ## ユースケース
 
-- **設計書とコードの突き合わせ**: Excelの設計書を、番地で原本をたどれる形でAIに渡し、コードと見比べる
+- **設計書とコードの突き合わせ**: Excelの設計書を、セルの番地で原本をたどれる形に変換する。変換した結果とコードを、AIや人が見比べる
 - **AI/LLM処理**: トークン効率に最適化されたCSVマークダウン形式
 - **ドキュメント生成**: Excel仕様書をMarkdownに変換
 - **フローチャート抽出**: Excel図形から図を抽出
@@ -45,7 +47,7 @@ Excel → Markdown 変換ツール。Excelブック（.xlsx/.xlsm）を読み取
 
 ## インストール
 
-Python 3.10 以上が必要です。
+Python 3.11 以上が必要です。
 
 ```bash
 pip install excel2md
@@ -62,7 +64,7 @@ excel2md input.xlsx
 - `input_csv.md`: CSVマークダウン形式（デフォルト）
 - `input_images/`: 画像ディレクトリ（画像がある場合）
 
-`input_csv.md` は、各シートのCSVの前後に、読み方の説明と照合の結果を付けた1つのファイルです。次は、自作のダミー設計書を変換した結果の抜粋です（中略は `…`）。
+`input_csv.md` は、各シートのCSVの前後に、読み方の説明と照合の結果を付けた1つのファイルです。次は、変換結果の抜粋です（中略は `…`）。
 
 ````markdown
 ## 見積計算
@@ -91,7 +93,9 @@ excel2md input.xlsx
 - 出力ファイル名とディレクトリ名は入力ファイル名をベースに決定されます（例: `input.xlsx` → `input_csv.md`, `input_images/`）
 - 入力ファイルと同じディレクトリに出力されます（`--csv-output-dir` で変更可能）
 
-### 設計書をAIに渡す
+### AIが読むための情報を加える
+
+excel2md はAIを使いません。ここでのオプションは、変換した結果を後でAIに読ませるときに、手がかりになる情報を加えるものです。
 
 設計書では、計算結果だけでなく、数式や、Excelの画面での見え方、図形も手がかりになります。次のように指定すると、CSVの行と列はそのままに、これらを補った1つのファイルができます。
 
@@ -107,11 +111,9 @@ excel2md input.xlsx --value-mode both --excel-number-format --mermaid-enabled --
 | `--mermaid-shape-positions` | 図形があるセル範囲、枠の中の図形、吹き出しの先など、Mermaidでは表せない位置 |
 | `--csv-front-matter` | 元のファイルのハッシュ値、変換した日時、照合の結果。変換した後に設計書が変わったかを確かめられる |
 
-- 出力した `input_csv.md` をAIに渡します。CSVの行と列は原本のセルと対応しているため、「単価が違うのは設計書のB5」のように、番地で原本に戻れます。CSVの範囲がA1から始まらない場合は、末尾の「Excel範囲」に左上の番地があります
+- 出力した `input_csv.md` は、利用者が自分でAIに渡します。CSVの行と列は原本のセルと対応しているため、「単価が違うのは設計書のB5」のように、セルの番地で原本に戻れます。CSVの範囲がA1から始まらない場合は、末尾の「Excel範囲」に左上のセルの番地があります
 - 末尾の「検証用メタデータ」が `FAILED` の場合や、「出力していない情報」がある場合は、その部分を原本のExcelで確かめてください
 - 図形が多い設計書では、`--shape-svg` で図を出力すると、変換結果を人が原本と見比べられます
-
-図形の情報の効果は、自作のダミー設計書（6枚）への36問で、ClaudeのHaikuとSonnetに各1回ずつ答えさせて確かめました。正答数は、図形を出力しない場合が0問と2問、Mermaidだけの場合がどちらも31問、位置の説明も加えた場合が35問と36問です。実際の設計書での結果ではありません。問題、ダミー設計書、採点の結果は、このリポジトリに含めていません。
 
 ### よく使う例
 
@@ -281,7 +283,7 @@ excel2md --help
 - `output-default/` — デフォルト設定（CSV markdown + 画像抽出）
 - `output-markdown/` — 標準 Markdown モード (`--no-csv-markdown-enabled`)
 - `output-mermaid/` — Mermaid フローチャート有効 (`--mermaid-enabled`)
-- `output-ai/` — 「設計書をAIに渡す」の指定と、図形の確認用SVG (`--shape-svg`)
+- `output-ai/` — 「AIが読むための情報を加える」の指定と、図形の確認用SVG (`--shape-svg`)
 - `output-macro/` — `.xlsm`（マクロ有効ブック）の変換
 
 各パターンの再生成コマンドは [docs/examples/README.md](https://github.com/elvezjp/excel2md/blob/main/docs/examples/README.md) を参照してください。
@@ -316,6 +318,7 @@ excel2md/
 - 信頼できるソースからのExcelファイルのみを処理してください
 - excel2md は入力ブックを保存しません。openpyxl の読み取り専用ロードを優先する場合は `--read-only` を使用してください
 - Excelマクロは実行しません
+- 変換にAIや外部のサービスを使いません。ファイルは手元で処理され、ネットワークには接続しません
 - Markdown出力をサニタイズしてインジェクションを防止
 
 ## コントリビューション

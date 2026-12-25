@@ -6,7 +6,7 @@
 [![IXV Ecosystem](https://img.shields.io/badge/IXV-Ecosystem-3F61A7?style=flat-square)](https://elvez.co.jp/ixv/)
 [![PyPI version](https://img.shields.io/pypi/v/excel2md?style=flat-square)](https://pypi.org/project/excel2md/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](https://opensource.org/licenses/MIT)
-[![Python](https://img.shields.io/badge/Python-3.10+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Stars](https://img.shields.io/github/stars/elvezjp/excel2md?style=social)](https://github.com/elvezjp/excel2md/stargazers)
 
 ![excel2md conversion example: from Excel sheets to Markdown / CSV markdown / Mermaid flowchart](https://raw.githubusercontent.com/elvezjp/excel2md/main/docs/assets/example.png)
@@ -14,6 +14,8 @@
 Excel to Markdown converter. Reads Excel workbooks (.xlsx/.xlsm) and automatically generates Markdown format output.
 
 The default output is **CSV markdown**. It keeps the rows and columns of each sheet as CSV and adds links to images. Shapes are added as Mermaid when requested. The format is meant to let both AI and people read design documents and specifications written in Excel, and any information that is not written is listed at the end of the file.
+
+The conversion follows fixed rules. excel2md itself does not use AI and does not connect to the network.
 
 ## Features
 
@@ -29,7 +31,7 @@ The default output is **CSV markdown**. It keeps the rows and columns of each sh
 
 ## Use Cases
 
-- **Checking Code Against Design Documents**: Give Excel design documents to AI in a form that can be traced back to the original by cell address, and compare them with the code
+- **Checking Code Against Design Documents**: Convert Excel design documents into a form that can be traced back to the original by cell address. AI or people then compare the result with the code
 - **AI/LLM Processing**: CSV markdown format optimized for token efficiency
 - **Document Generation**: Convert Excel specifications to Markdown
 - **Flowchart Extraction**: Extract diagrams from Excel shapes
@@ -45,7 +47,7 @@ The default output is **CSV markdown**. It keeps the rows and columns of each sh
 
 ## Installation
 
-Requires Python 3.10 or higher.
+Requires Python 3.11 or higher.
 
 ```bash
 pip install excel2md
@@ -64,7 +66,7 @@ This generates:
 - `input_csv.md`: CSV markdown format (default)
 - `input_images/`: Image directory (if images exist)
 
-`input_csv.md` is a single file with an explanation of the format before the CSV of the sheets, and the result of the check after it. The following is an excerpt from converting a dummy design document made for this project (`…` marks omitted parts). The explanations in the output are in Japanese.
+`input_csv.md` is a single file with an explanation of the format before the CSV of the sheets, and the result of the check after it. The following is an excerpt of the output (`…` marks omitted parts). The explanations in the output are in Japanese.
 
 ````markdown
 ## 見積計算
@@ -93,7 +95,9 @@ This generates:
 - Output filenames and directories are based on input filename (e.g., `input.xlsx` → `input_csv.md`, `input_images/`)
 - Output is saved in the same directory as input file (use `--csv-output-dir` to change)
 
-### Giving Design Documents to AI
+### Adding Information for AI to Read
+
+excel2md does not use AI. The options here add information that helps when you later have AI read the converted result.
 
 In design documents, formulas, the way values look on the Excel screen, and shapes matter as well as calculated results. The following options add them to the same file, and the rows and columns of the CSV stay the same.
 
@@ -109,11 +113,9 @@ excel2md input.xlsx --value-mode both --excel-number-format --mermaid-enabled --
 | `--mermaid-shape-positions` | Positions that Mermaid cannot express, such as each shape's cell range, the shapes inside a frame, and callout targets |
 | `--csv-front-matter` | The hash of the source file, the conversion time and the result of the check. You can tell whether the document changed after the conversion |
 
-- Give the resulting `input_csv.md` to AI. The rows and columns of the CSV match the cells of the original, so you can go back to the original by address, as in "the unit price that differs is B5 of the design document". If the CSV does not start at A1, the metadata at the end (「Excel範囲」) shows the address of its top-left cell
+- You give the resulting `input_csv.md` to AI yourself. The rows and columns of the CSV match the cells of the original, so you can go back to the original by address, as in "the unit price that differs is B5 of the design document". If the CSV does not start at A1, the metadata at the end (「Excel範囲」) shows the address of its top-left cell
 - If the metadata at the end says `FAILED`, or lists information not included (「出力していない情報」), check that part in the original Excel file
 - For documents with many shapes, `--shape-svg` writes drawings that people can compare with the original
-
-We checked the effect of the shape information with 36 questions about dummy design documents made for this project (6 sheets), answered once each by Claude Haiku and Sonnet. The numbers of correct answers were 0 and 2 without shapes, 31 for both with Mermaid only, and 35 and 36 with the position descriptions added. These are not results from real design documents. The questions, the dummy documents and the scoring results are not included in this repository.
 
 ### Common Examples
 
@@ -283,7 +285,7 @@ Real input / output samples (including images) live under [docs/examples/](https
 - `output-default/` — default mode (CSV markdown + image extraction)
 - `output-markdown/` — standard Markdown mode (`--no-csv-markdown-enabled`)
 - `output-mermaid/` — Mermaid flowchart enabled (`--mermaid-enabled`)
-- `output-ai/` — the options from "Giving Design Documents to AI", plus the SVG for checking shapes (`--shape-svg`)
+- `output-ai/` — the options from "Adding Information for AI to Read", plus the SVG for checking shapes (`--shape-svg`)
 - `output-macro/` — conversion of an `.xlsm` (macro-enabled) workbook
 
 The regeneration commands for each pattern are documented in [docs/examples/README.md](https://github.com/elvezjp/excel2md/blob/main/docs/examples/README.md).
@@ -318,6 +320,7 @@ For security concerns, please see [SECURITY.md](https://github.com/elvezjp/excel
 - Only process Excel files from trusted sources
 - excel2md does not save changes to input workbooks; use `--read-only` when you prefer openpyxl read-only loading
 - Excel macros are not executed
+- No AI or external service is used for the conversion. Files are processed locally, without connecting to the network
 - Sanitize Markdown output to prevent injection
 
 ## Contributing
