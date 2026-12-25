@@ -97,6 +97,9 @@ def _callout_tip(shape: Shape) -> Optional[Point]:
     return points[0] if points else None
 
 
+POSITIONS_HEADING = "図形の位置（先頭はMermaidのノードID）:"
+
+
 def inline_text(text: str) -> str:
     """コードブロックの外に書く、図形やセルの文字。HTMLのタグやリンク、画像として働かないようにする。"""
     return text.replace("<", "&lt;").replace("](", "]\\(")

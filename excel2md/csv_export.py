@@ -12,6 +12,7 @@ from .cell_utils import cell_display_value, normalize_numeric_text, hyperlink_in
 from .formula_list import formula_block, formula_lines
 from .front_matter import front_matter
 from .output import warn, info
+from .shape_positions import POSITIONS_HEADING
 from .strikethrough import LABEL as STRIKETHROUGH_LABEL
 from .table_detection import hidden_cell_checker
 from .workbook_loader import a1_from_rc
@@ -131,18 +132,23 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                 # CSV Generation Method (level 3)
                 f.write("### CSV生成方法\n\n")
                 sheet_text = "シート" if is_single_sheet else "各シート"
-                f.write(f"- **出力対象範囲**: {sheet_text}の印刷領域のみを出力（印刷領域外のセルは含まない）\n")
+                # 説明は、この出力に当てはまることだけを書く
+                def any_sheet(key):
+                    return any(isinstance(data, dict) and data.get(key) for data in csv_data_dict.values())
+
+                f.write(f"- **出力対象範囲**: {sheet_text}の印刷領域のみを出力（印刷領域外のセルは含まない。"
+                        f"印刷領域のないシートは `{opts.get('no_print_area_mode', 'used_range')}` 設定に従う）\n")
                 f.write(f"- **印刷領域の統合**: 複数の印刷領域がある場合は外接矩形として統合\n")
                 f.write(f"- **テーブル分割なし**: Markdown出力と異なり、空行・空列でテーブル分割せず印刷領域全体を1つのCSVとして出力\n")
                 f.write(f"- **結合セルの処理**: `{opts.get('merge_policy', 'top_left_only')}` 設定に従って処理\n")
                 if opts.get("hidden_policy") == "exclude":
                     f.write("- **非表示の行と列**: 行と列を残し、セルの値を空にして出力\n")
                 f.write(f"- **数式の扱い**: `{opts.get('value_mode', 'display')}` 設定に従って表示値・数式・両方のいずれかを出力\n")
-                if opts.get("value_mode") == "both":
+                if opts.get("value_mode") == "both" and any_sheet("formulas"):
                     f.write("- **数式の一覧**: CSVの値は計算結果とし、数式はCSVの後に、セルの番地を付けて記載\n")
                 if opts.get("excel_number_format", False):
                     f.write("- **表示形式**: 数値と日時は、Excelの表示形式どおりに出力（四捨五入や省略で表示されていない桁や時刻は含まない）\n")
-                if any(isinstance(data, dict) and data.get("strikethrough") for data in csv_data_dict.values()):
+                if any_sheet("strikethrough"):
                     f.write("- **取り消し線**: CSVの値は変えず、取り消し線のあるセルの番地をCSVの後に記載（文字の一部だけの場合は、その文字も記載）\n")
                 f.write(f"- **値の正規化**: `{opts.get('csv_normalize_values', True)}` 設定に従って正規化処理を適用\n\n")
 
@@ -156,7 +162,9 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                 f.write(f"- **空セルの表現**: 空文字列として出力（空行・空列も含めて出力される）\n")
                 # Hyperlink mode description
                 hyperlink_mode = opts.get("hyperlink_mode", "inline_plain")
-                if hyperlink_mode == "text_only":
+                if opts.get("read_only", False):
+                    f.write("- **ハイパーリンク**: 表示テキストのみを出力（`--read-only` ではリンク先を読めない）\n\n")
+                elif hyperlink_mode == "text_only":
                     f.write(f"- **ハイパーリンク**: 表示テキストのみを出力（リンク先URLは含まない）\n\n")
                 elif hyperlink_mode == "inline":
                     f.write(f"- **ハイパーリンク**: Markdown形式で出力（例: `[表示テキスト](URL)` または `[表示テキスト](シート名+セル番号)`）\n\n")
@@ -166,13 +174,14 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                 # About Mermaid (level 3) - only when mermaid is enabled with shapes mode
                 mermaid_enabled = opts.get("mermaid_enabled", False)
                 mermaid_detect_mode = opts.get("mermaid_detect_mode", "shapes")
-                if mermaid_enabled and mermaid_detect_mode == "shapes":
+                if mermaid_enabled and mermaid_detect_mode == "shapes" and any_sheet("mermaid"):
                     f.write("### Mermaidフローチャートについて\n\n")
                     f.write("- ExcelのShape（図形）を検出し、Mermaid記法のフローチャートとして出力しています\n")
                     f.write("- 各シートのCSVブロックの前に、検出されたShapeがMermaidコードブロックで記載されます\n")
                     f.write("- Shape間の接続（コネクタ）も矢印として表現されます\n")
                     f.write("- 「推定」と付いた矢印は、Excelで接続が設定されておらず、線の位置からつながり先を判断したものです\n")
-                    if opts.get("mermaid_shape_positions", False):
+                    if any(isinstance(data, dict) and POSITIONS_HEADING in (data.get("mermaid") or "")
+                           for data in csv_data_dict.values()):
                         f.write("- 「図形の位置」には、図形ごとの種類、セル範囲、色、枠の中の図形、吹き出しの先、近くのセルの文字を記載しています\n")
                     f.write("\n")
 

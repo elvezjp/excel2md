@@ -314,3 +314,15 @@ def test_number_too_large_for_a_date_is_kept_with_read_only(book, tmp_path):
             dst.writestr(name, src.read(name).decode("utf-8").replace("<v>5</v>", "<v>20260401</v>"))
     markdown = convert_to_markdown(str(edited), csv_output_dir=str(tmp_path / "out"), read_only=True)["markdown"]
     assert "20260401" in markdown and "#VALUE!" not in markdown and "- **ステータス**: OK" in markdown
+
+
+def test_description_says_only_what_applies_to_the_output(book, tmp_path):
+    """図形や数式のないブックで、それらの説明を書かない。--read-only ではリンク先を出力しないと書く。"""
+    def describe(**options):
+        return convert_to_markdown(str(book({"A1": "項目", "A2": 1})), csv_output_dir=str(tmp_path / "out"),
+                                   **options)["markdown"]
+    plain = describe(mermaid_enabled=True, mermaid_shape_positions=True, value_mode="both")
+    assert "Mermaidフローチャートについて" not in plain and "数式の一覧" not in plain
+    assert "印刷領域のないシートは `used_range` 設定に従う" in plain
+    assert "**ハイパーリンク**: 平文形式で出力" in plain
+    assert "**ハイパーリンク**: 表示テキストのみを出力（`--read-only` ではリンク先を読めない）" in describe(read_only=True)

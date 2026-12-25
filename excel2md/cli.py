@@ -17,7 +17,8 @@ def build_argparser():
     p.add_argument("-o", "--output", help="Path to output .md file")
     # Spec defaults
     p.add_argument("--no-print-area-mode", choices=["used_range","entire_sheet_range","skip_sheet"], default="used_range")
-    p.add_argument("--value-mode", choices=["display","formula","both"], default="display")
+    p.add_argument("--value-mode", choices=["display","formula","both"], default="display",
+                   help="What to write for formula cells: display = results, formula = formulas, both = results in the CSV and a list of formulas after it")
     p.add_argument("--merge-policy", choices=["expand","repeat","warn","top_left_only"], default="top_left_only")
     p.add_argument("--hyperlink-mode", choices=["inline","inline_plain","footnote","both","text_only"], default="footnote")
     p.add_argument("--header-detection", choices=["none","first_row","heuristic"], default="first_row")
@@ -41,7 +42,8 @@ def build_argparser():
     p.add_argument("--dispatch-skip-code-and-mermaid-on-fallback", action="store_true", default=True)
     p.add_argument("--no-dispatch-skip-code-and-mermaid-on-fallback", dest="dispatch_skip_code_and_mermaid_on_fallback", action="store_false")
 
-    p.add_argument("--hidden-policy", choices=["ignore","include","exclude"], default="ignore")
+    p.add_argument("--hidden-policy", choices=["ignore","include","exclude"], default="ignore",
+                   help="Hidden rows and columns: ignore / include = write their values, exclude = leave their cells empty")
     p.add_argument("--strip-whitespace", action="store_true", default=True)
     p.add_argument("--no-strip-whitespace", dest="strip_whitespace", action="store_false")
     p.add_argument("--escape-pipes", action="store_true", default=True)

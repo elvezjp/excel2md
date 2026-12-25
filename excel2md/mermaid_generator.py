@@ -22,7 +22,7 @@ from .drawing_shapes import (
     shape_rect,
 )
 from .image_extraction import _DRAWINGML_NS
-from .shape_positions import describe_positions, inline_text
+from .shape_positions import POSITIONS_HEADING, describe_positions, inline_text
 from .table_detection import hidden_cell_checker
 from .table_formatting import is_code_block
 
@@ -379,7 +379,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                 if any(r0 <= r + 1 <= r1 and c0 <= c + 1 <= c1 for r0, c0, r1, c1 in print_areas)}
             try:
                 positions = describe_positions(ws, anchor_marks(root), shapes, node_names, cells)
-                lines += ["", "図形の位置（先頭はMermaidのノードID）:", "", *positions]
+                lines += ["", POSITIONS_HEADING, "", *positions]
             except Exception as e:
                 warn(f"Shape position description failed: {e}")
         return "\n".join(lines)
