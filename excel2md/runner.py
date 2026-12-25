@@ -157,6 +157,9 @@ def run(input_path: str, output_path: Optional[str], args):
             if config.read_only and opts["hidden_policy"] == "exclude":
                 warn(f"Hidden rows and columns cannot be read with read_only; the values in sheet '{sname}' are not excluded")
 
+            if opts["merge_policy"] == "warn" and getattr(ws, "merged_cells", None):
+                warn(f"Sheet '{sname}' has merged cells; the top-left value is repeated in all of them (merge_policy=warn)")
+
             # 画像抽出（CSV Markdown用。画像だけがある範囲も使用範囲に含めるため、印刷領域より先に行う）
             cell_to_image = {}
             is_skipped = opts["no_print_area_mode"] == "skip_sheet" and not getattr(ws, "print_area", None)
@@ -267,7 +270,7 @@ def run(input_path: str, output_path: Optional[str], args):
                     except Exception as e:
                         warn(f"Failed to read formulas of sheet '{sname}': {e}")
 
-                    current_md_lines.append("\n---\n")
+                current_md_lines.append("\n---\n")
 
             # CSV Markdown出力処理
             if opts.get("csv_markdown_enabled", True):

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from openpyxl.styles.numbers import is_timedelta_format
+from openpyxl.utils import range_boundaries
 from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_ISO8601, from_excel
 
 from .cell_utils import format_as_excel, format_date, normalize_numeric_text, normalize_text, shorten_text
@@ -155,18 +156,15 @@ def _same(value: OriginalValue, expected: str, actual: str) -> bool:
         return False
 
 
-def _is_linked(value: Optional[OriginalValue], expected: str, actual: str) -> bool:
-    """`文字 (リンク先)` または `[文字](リンク先)` の形で、文字が原本と同じか。"""
-    if not actual.endswith(")"):
-        return False
-    for start, separator in ((0, " ("), (1, "](")):
-        if start and not actual.startswith("["):
-            continue
-        for found in re.finditer(re.escape(separator), actual):
-            text = actual[start:found.start()]
+def _is_linked(value: Optional[OriginalValue], expected: str, actual: str, link: str) -> bool:
+    """`文字 (リンク先)` または `[文字](リンク先)` の形で、文字とリンク先が原本と同じか。"""
+    link = re.sub("\r\n|\r|\n", " ", link)
+    for start, end in (("", f" ({link})"), ("[", f"]({link.lstrip('→')})")):
+        if actual.startswith(start) and actual.endswith(end) and len(actual) >= len(start) + len(end):
+            text = actual[len(start):-len(end)]
             if text == expected or (value is not None and _same(value, expected, text)):
                 return True
-    return False
+    return not expected and actual == f"({link})"
 
 
 def _image_texts(actual: str) -> Optional[str]:
@@ -212,24 +210,25 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
     hidden = _hidden_cells(original, area)
     is_excluded = opts["hidden_policy"] == "exclude"
     hidden_values: List[Tuple[int, int]] = []
+    image_links: List[str] = []
     struck: Dict[Tuple[int, int], List[str]] = {}
     spread = opts["csv_apply_merge_policy"] and opts["merge_policy"] != "top_left_only"
     for r, row in enumerate(rows or []):
         for c, actual in enumerate(row):
             cell = (top + r, left + c)
             value = inside.get(cell)
-            linked = cell in original.links
+            link = original.links.get(cell)
             corner = original.merged.get(cell)
             if corner is not None and corner != cell:
                 # 結合範囲の左上以外。左上が出力範囲の外なら空のまま
                 value = inside.get(corner) if spread else None
-                linked = linked or (spread and corner in original.links
-                                    and corner[0] >= top and corner[1] >= left)
+                if not link and spread and corner[0] >= top and corner[1] >= left:
+                    link = original.links.get(corner)
             if cell in hidden:
                 if value is not None and value.text.strip() and corner in (None, cell):
                     hidden_values.append(cell)
                 if is_excluded:
-                    value, linked = None, False
+                    value, link = None, None
             expected, omitted = "", None
             if value is not None and value.kind != "missing":
                 try:
@@ -249,14 +248,19 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                 errors.append(f"{where}: 数式の計算結果が原本に保存されていないため、値を出力できない")
                 continue
             if cell in original.images and opts["image_extraction"]:
+                if link and opts["hyperlink_mode"] != "text_only" and corner in (None, cell):
+                    image_links.append(f"{where}（{link}）")
+                # 代替文字は、結合の値の繰り返しも、数値の書き方の設定も適用しない
+                own = value if corner in (None, cell) and value is not None and value.kind != "missing" else None
+                expected = _expected_text(own, {**opts, "csv_normalize_values": False}, date1904)[0].strip() if own else ""
                 alt = _image_texts(actual)
                 if alt is None:
                     errors.append(f"{where}: 画像のリンクがない")
                 elif expected and alt != expected:
                     errors.append(f"{where}: 原本「{shorten_text(expected)}」、CSV「{shorten_text(actual)}」")
                 continue
-            if linked and opts["hyperlink_mode"] != "text_only":
-                if _is_linked(value, expected, actual):
+            if link and opts["hyperlink_mode"] != "text_only":
+                if _is_linked(value, expected, actual, link):
                     continue
                 if _same(value, expected, actual) if value is not None else not actual:
                     if actual or corner in (None, cell):
@@ -300,10 +304,17 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
         notes.append(f"グラフなど{original.chart_count}個")
     if original.comment_count:
         notes.append(f"コメント{original.comment_count}個")
+    if image_links:
+        notes.append(f"画像のあるセルのリンク先{len(image_links)}個: {'、'.join(image_links)}")
+    if original.unplaced_image_count:
+        notes.append(f"置き場所がセルで決まっていない画像{original.unplaced_image_count}個")
     if original.images and not opts["image_extraction"]:
         notes.append(f"画像のあるセル{len(original.images)}個: {_list(sorted(original.images))}")
-    if original.print_area and print_area_ranges(original.print_area) is None:
+    ranges = print_area_ranges(original.print_area) if original.print_area else []
+    if ranges is None:
         notes.append(f"印刷領域の設定 `{original.print_area}` を読めないため、範囲が原本と異なる場合がある")
+    elif ranges and not any(_overlaps(range_boundaries(text), area) for text in ranges):
+        notes.append(f"印刷領域 `{original.print_area}` にセルがないため、シートの使用範囲を出力していること")
 
     def size(numbers):
         return {"name": original.name, "rows": numbers[0], "cols": numbers[1]}
@@ -316,6 +327,11 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
         "errors": errors,
         "notes": notes,
     }
+
+
+def _overlaps(boundaries: Area, area: Area) -> bool:
+    """boundaries は (最小列, 最小行, 最大列, 最大行)、area は (最小行, 最小列, 最大行, 最大列)。"""
+    return boundaries[0] <= area[3] and boundaries[2] >= area[1] and boundaries[1] <= area[2] and boundaries[3] >= area[0]
 
 
 def _formula_errors(expected: List[str], actual: List[str]) -> List[str]:

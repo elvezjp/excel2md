@@ -1,12 +1,12 @@
-# CSV出力: test_macro.xlsx
+# CSV出力: test_macro.xlsm
 
 ## 概要
 
 ### ファイル情報
 
-- 元のExcelファイル名: test_macro.xlsx
+- 元のExcelファイル名: test_macro.xlsm
 - シート数: 2
-- 生成日時: 2026-12-25 04:43:45
+- 生成日時: 2026-12-25 06:34:22
 
 ### このファイルについて
 
@@ -67,8 +67,8 @@ InsertToday,アクティブセルに今日の日付を入れる,下の黄色い�
 
 ## 検証用メタデータ
 
-- **生成日時**: 2026-12-25 04:43:45
-- **元Excelファイル**: test_macro.xlsx
+- **生成日時**: 2026-12-25 06:34:22
+- **元Excelファイル**: test_macro.xlsm
 - **CSVマークダウンファイル**: test_macro_csv.md
 - **CSVモード**: csv_markdown
 - **検証方法**: CSVの全セルを、原本のExcelに保存されている値と照合

@@ -55,10 +55,11 @@ class OriginalSheet:
     name: str
     values: Dict[Cell, OriginalValue] = field(default_factory=dict)
     merged: Dict[Cell, Cell] = field(default_factory=dict)  # 結合範囲のセル → 左上のセル
-    links: Set[Cell] = field(default_factory=set)
+    links: Dict[Cell, str] = field(default_factory=dict)  # リンク先。ブック内の場合は → で始まる
     hidden_rows: Set[int] = field(default_factory=set)
     hidden_columns: Set[int] = field(default_factory=set)
     images: Set[Cell] = field(default_factory=set)
+    unplaced_image_count: int = 0  # 置き場所がセルで決まっていない画像
     shape_count: int = 0
     chart_count: int = 0
     comment_count: int = 0
@@ -107,6 +108,7 @@ class OriginalWorkbook:
         sheet = OriginalSheet(name, print_area=self._print_areas.get(name), is_hidden=name in self._hidden_sheets)
         path = self._paths[name]
         relations = {i: (kind, target) for i, kind, target in self._relationships(path)}
+        external = self._link_targets(path)
         self._shared_formulas: Dict[str, Translator] = {}
         row_number = 0
         with self._zip.open(path) as stream:
@@ -123,8 +125,11 @@ class OriginalWorkbook:
                 elif tag == "mergeCell":
                     cells = list(_cells_in(element.get("ref", "")))
                     sheet.merged.update((cell, cells[0]) for cell in cells)
-                elif tag == "hyperlink" and (element.get("location") or relations.get(_relation_id(element))):
-                    sheet.links.update(_cells_in(element.get("ref", "")))
+                elif tag == "hyperlink":
+                    target, location = external.get(_relation_id(element)), element.get("location")
+                    link = f"{target}#{location}" if target and location else target or (f"→{location}" if location else "")
+                    if link:
+                        sheet.links.update((cell, link) for cell in _cells_in(element.get("ref", "")))
                 elif tag == "headerFooter":
                     sheet.headers = _header_texts(element)
         for kind, target in relations.values():
@@ -139,14 +144,21 @@ class OriginalWorkbook:
     def _xml(self, path: str) -> ET.Element:
         return ET.fromstring(self._zip.read(path))
 
-    def _relationships(self, path: str):
-        """(ID, 種類, ZIP内のパス) の一覧。"""
+    def _relationship_elements(self, path: str) -> List[ET.Element]:
         folder, _, name = path.rpartition("/")
         relations = f"{folder}/_rels/{name}.rels"
-        if relations not in self._names:
-            return []
+        return list(_find(self._xml(relations), "Relationship")) if relations in self._names else []
+
+    def _relationships(self, path: str):
+        """(ID, 種類, ZIP内のパス) の一覧。"""
+        folder = path.rpartition("/")[0]
         return [(r.get("Id"), (r.get("Type") or "").rsplit("/", 1)[-1], resolve_target(folder, r.get("Target") or ""))
-                for r in _find(self._xml(relations), "Relationship")]
+                for r in self._relationship_elements(path)]
+
+    def _link_targets(self, path: str) -> Dict[Optional[str], str]:
+        """リンクのIDと、書かれているままのリンク先。"""
+        return {r.get("Id"): r.get("Target") or "" for r in self._relationship_elements(path)
+                if (r.get("Type") or "").endswith("/hyperlink")}
 
     def _read_strings(self) -> List[str]:
         if "xl/sharedStrings.xml" not in self._names:
@@ -272,6 +284,8 @@ class OriginalWorkbook:
                 position = [c.text for name in ("row", "col") for c in _find(corner, name)] if corner is not None else []
                 if len(position) == 2 and all((p or "").isdigit() for p in position):
                     sheet.images.add((int(position[0]) + 1, int(position[1]) + 1))
+                else:
+                    sheet.unplaced_image_count += 1
 
 
 def _local(tag: str) -> str:

@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Lines without a connection setting are now resolved from the position of their ends and marked `推定` (inferred). Lines and texts that cannot be resolved to a single target are reported in Mermaid comments
 
 ### Fixed
+- Links and footnotes in standard Markdown were escaped (`\[text\]\(…\)`, `text\[^1\]`) and did not work as links
+- The part of a link after `#` (`sec2` in `https://example.com/p#sec2`) was dropped
+- Large numbers such as `20260401` in cells with a date format were written as `#VALUE!`. The value is now written as it is
+- When a link covered a range with empty cells, the link target was written as the value of the empty cells
+- The original file name written in CSV Markdown could be wrong (`.xlsm` shown as `.xlsx`, the sheet name added with `--split-by-sheet`, the document title used for single-sheet workbooks)
+- Shapes and images whose position is not tied to a cell were ignored. Shapes are now included in Mermaid and the other shape outputs, and images are listed as information not included
+- With `--read-only`, conversion stopped on workbooks that do not record the sheet size
+- `--merge-policy warn` did not print a warning
 - With `--split-by-sheet`, sheets with similar names such as `Spec(1)` and `Spec.1.` overwrote each other's file and only one was left. A number such as `_2` is now added from the second one on. Image file names are fixed in the same way
 - Print areas given as whole columns (`$A:$C`) or whole rows (`$1:$5`) were ignored and the whole used range was output. With `--read-only`, every print area was ignored. Both are fixed
 - `--hidden-policy exclude` had no effect on CSV Markdown. The values in hidden rows and columns are now left empty, and the rows and columns themselves are kept. When adjacent columns were hidden together, only the first one was excluded; this is fixed for standard Markdown too

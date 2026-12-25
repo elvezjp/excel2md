@@ -87,6 +87,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
         is_single_sheet = len(csv_data_dict) == 1
         sheet_names = list(csv_data_dict.keys())
 
+        source_name = Path(source_path).name if source_path is not None else f"{excel_file_basename}.xlsx"
         include_description = opts.get("csv_include_description", True)
 
         front = ""
@@ -99,9 +100,9 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                 f.write(f"# {sheet_names[0]}\n\n")
                 if include_description and not front:  # 先頭のYAMLにある情報を繰り返さない
                     f.write(f"- 仕様バージョン: {VERSION}\n")
-                    f.write(f"- 元ファイル: {wb.properties.title or Path(excel_file_basename).name}.xlsx\n\n")
+                    f.write(f"- 元ファイル: {source_name}\n\n")
             else:
-                f.write(f"# CSV出力: {excel_file_basename}.xlsx\n\n")
+                f.write(f"# CSV出力: {source_name}\n\n")
 
             # Overview section
             if include_description:
@@ -111,7 +112,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                 if not is_single_sheet:
                     if not front:
                         f.write("### ファイル情報\n\n")
-                        f.write(f"- 元のExcelファイル名: {excel_file_basename}.xlsx\n")
+                        f.write(f"- 元のExcelファイル名: {source_name}\n")
                         f.write(f"- シート数: {len(csv_data_dict)}\n")
                         f.write(f"- 生成日時: {timestamp}\n\n")
 
@@ -239,7 +240,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                     expected_areas if expected_areas is not None else
                     {name: data["area"] for name, data in csv_data_dict.items()},
                     opts,
-                    f"{excel_file_basename}.xlsx",
+                    source_name,
                 )
             except Exception as e:
                 warn(f"Failed to append verification metadata: {e}")
@@ -336,7 +337,7 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
             # Handle hyperlinks
             hl = hyperlink_info(cell)
             if hl:
-                disp = text if text else (hl.get("display") or "")
+                disp = text
                 hyperlink_mode = opts.get("hyperlink_mode", "inline_plain")
 
                 # Handle footnote/both modes -> fallback to inline_plain with warning
@@ -347,11 +348,11 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
                     hyperlink_mode = "inline_plain"
 
                 if hl.get("target"):
-                    link = hl["target"]
+                    link = hl["url"]
                     if hyperlink_mode == "inline":
                         text = f"[{disp}]({link})"
                     elif hyperlink_mode == "inline_plain":
-                        text = f"{disp} ({link})"
+                        text = f"{disp} ({link})" if disp else f"({link})"
                     elif hyperlink_mode == "text_only":
                         text = disp
                     else:
@@ -362,7 +363,7 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
                     if hyperlink_mode == "inline":
                         text = f"[{disp}]({loc})"
                     elif hyperlink_mode == "inline_plain":
-                        text = f"{disp} (→{loc})"
+                        text = f"{disp} (→{loc})" if disp else f"(→{loc})"
                     elif hyperlink_mode == "text_only":
                         text = disp
                     else:

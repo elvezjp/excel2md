@@ -235,15 +235,18 @@ def extract_table(ws, table, opts, footnotes, footnote_index_start, merged_looku
 
             hl = hyperlink_info(cell)
             if hl:
-                disp = text if text else (hl.get("display") or "")
+                # リンクの記法まで打ち消さないよう、表示する文字だけをエスケープする
+                level = opts["markdown_escape_level"]
+                text = disp = md_escape(text if text else (hl.get("display") or ""), level)
                 if hl.get("target"):
-                    link = hl["target"]
+                    link = hl["url"]
                     if not is_valid_url(link):
                         warn(f"Invalid URL detected at {a1_from_rc(R,C)}: {link}")
+                    shown = link.replace("|", r"\|")
                     if opts["hyperlink_mode"] in ("inline", "both"):
-                        text = f"[{disp}]({link})"
+                        text = f"[{disp}]({shown})"
                     elif opts["hyperlink_mode"] == "inline_plain":
-                        text = f"{disp} ({link})"
+                        text = f"{disp} ({shown})"
                     if opts["hyperlink_mode"] in ("footnote", "both"):
                         n = footnote_index_start + len(note_refs)
                         note_refs.append((n, link))
@@ -259,7 +262,8 @@ def extract_table(ws, table, opts, footnotes, footnote_index_start, merged_looku
                         note_refs.append((n, loc))
                         text = f"{disp}[^{n}]"
 
-            text = md_escape(text, opts["markdown_escape_level"])
+            else:
+                text = md_escape(text, opts["markdown_escape_level"])
             row_vals.append(text)
         md_rows.append(row_vals)
     return md_rows, note_refs, False, table_title

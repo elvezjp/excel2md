@@ -71,7 +71,8 @@ def iter_shapes(root: ET.Element, tags: Tuple[str, ...] = ("sp", "cxnSp"),
     """図形と線を、グループの中も含めて (要素, アンカー, 座標変換, グループ内か) で返す。"""
     names = {_XDR + tag for tag in tags}
     anchors = (root.findall(".//xdr:twoCellAnchor", _DRAWINGML_NS)
-               + root.findall(".//xdr:oneCellAnchor", _DRAWINGML_NS))
+               + root.findall(".//xdr:oneCellAnchor", _DRAWINGML_NS)
+               + root.findall(".//xdr:absoluteAnchor", _DRAWINGML_NS))
     for anchor in anchors:
         yield from _walk(anchor, anchor, lambda p: p, False, names)
 

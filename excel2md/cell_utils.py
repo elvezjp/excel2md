@@ -203,6 +203,8 @@ def format_as_excel(value: Any, number_format: str, opts: Dict[str, Any], epoch=
     """Text of the value as Excel displays it. None means the value is written as usual."""
     if isinstance(value, bool):
         return DisplayText(str(value).upper(), True)
+    if isinstance(value, datetime.datetime) and opts.get("date_format_override"):
+        return None  # The format given by the user takes precedence
     japanese = str(opts.get("locale", "ja-JP")).lower().startswith("ja")
     shown = display_text(value, number_format, epoch, japanese)
     if shown is None and isinstance(value, datetime.datetime) and value.time() != datetime.time():
@@ -340,7 +342,9 @@ def hyperlink_info(cell):
     target = getattr(hl, "target", None)
     location = getattr(hl, "location", None)
     display = getattr(hl, "display", None)
-    return {"target": target, "location": location, "display": display}
+    # Excelは https://example.com/p#sec2 を # の前後に分けて保存する
+    url = f"{target}#{location}" if target and location else target
+    return {"target": target, "location": location, "display": display, "url": url}
 
 
 def is_valid_url(target: str) -> bool:

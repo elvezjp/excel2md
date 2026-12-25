@@ -36,7 +36,42 @@ def load_workbook_safe(path, read_only=False, data_only=True):
         _restore_print_areas(wb, path)
     except Exception as e:
         warn(f"Failed to read the print area settings: {e}")
+    if not read_only:
+        try:
+            _restore_replaced_values(wb, path)
+        except Exception as e:
+            warn(f"Failed to restore the values replaced while loading: {e}")
     return wb
+
+
+def _restore_replaced_values(wb, path):
+    """openpyxl が別の値に置き換えたセルを、原本の値に戻す。
+
+    日付の形式で、日付にできない大きな数値は #VALUE! に、リンクのある空のセルはリンク先の文字になる。
+    """
+    from openpyxl.styles import is_date_format
+
+    from .original_cells import OriginalWorkbook
+
+    replaced = {}
+    for ws in wb.worksheets:
+        for cell in ws._cells.values():  # iter_rows() は、無かったセルまで作ってしまう
+            link = cell.hyperlink
+            if (cell.data_type == "e" and cell.value == "#VALUE!" and is_date_format(cell.number_format)) or (
+                    link and cell.value and cell.value in (link.target, link.location)):
+                replaced.setdefault(ws.title, []).append(cell)
+    if not replaced:
+        return
+    with OriginalWorkbook(path) as original:
+        for name, cells in replaced.items():
+            values = original.sheet(name).values
+            for cell in cells:
+                value = values.get((cell.row, cell.column))
+                if value is None:
+                    cell.value = None
+                elif cell.data_type == "e" and value.kind == "date" and not value.is_iso:
+                    number = float(value.text)
+                    cell.value = int(number) if number.is_integer() else number
 
 
 def print_area_ranges(print_area: str):
@@ -111,6 +146,9 @@ def get_print_areas(ws, mode: str, image_cells=()):
     """
     areas = []
     image_cells = list(image_cells)
+    if ws.max_row is None or ws.max_column is None:
+        # read_only で、シートの大きさが書かれていないブック
+        ws.calculate_dimension(force=True)
     # 画像はセルの値が無い場所にも置かれるため、シートの大きさに含める
     sheet_max_row = max([ws.max_row] + [r for r, _ in image_cells])
     sheet_max_col = max([ws.max_column] + [c for _, c in image_cells])

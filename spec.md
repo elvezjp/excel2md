@@ -519,6 +519,10 @@ Markdownの予約文字: `\` `|` `*` `_` `~` `#` `>` `[` `]` `(` `)` `{` `}` `+`
 | both | inline形式 + 脚注 | 両方を出力 |
 | text_only | `テキスト` | リンク情報を除去 |
 
+エスケープするのは表示する文字だけで、リンクの記法とリンク先はそのまま書く（リンク先の `|` は `\|` とする）。`https://example.com/p#sec2` のように、リンク先に `#` より後ろがあれば、それも書く。
+
+CSV Markdownは脚注に対応しないため、`footnote`（既定）と `both` では `inline_plain` と同じ出力になる。ブック内のリンクは `テキスト (→Sheet1!A1)` と書く。空のセルにリンクがある場合は、リンク先だけを `(リンク先)` と書く。
+
 ### 6.4 脚注スコープ
 
 | スコープ | 動作 |
@@ -789,6 +793,7 @@ excel2md/
     ├── test_print_areas_and_images.py     # 印刷領域の統合、画像リンク関連
     ├── test_number_format.py    # Excelの表示形式関連
     ├── test_verify_against_original.py    # 原本との照合関連
+    ├── test_original_content.py # 値の置き換わりと、知らせない欠落の防止関連
     ├── test_hyperlink.py        # ハイパーリンク処理関連
     └── test_integration.py      # 統合テスト
 ```

@@ -43,7 +43,17 @@ JAPANESE_BUILTIN_FORMATS = {
     55: _YEAR_MONTH, 56: _MONTH_DAY, 57: _WAREKI_SHORT, 58: _WAREKI_LONG,
 }
 # 環境の設定で表示が変わる形式。日本語環境での表示に置き換える
-_JAPANESE_DISPLAY = {"mm-dd-yy": "yyyy/m/d", "m/d/yy h:mm": "yyyy/m/d h:mm"}
+_JAPANESE_DISPLAY = {
+    "mm-dd-yy": "yyyy/m/d", "m/d/yy h:mm": "yyyy/m/d h:mm",
+    # 桁区切りの形式。負の数は、かっこではなく - を付けて表示する
+    "#,##0_);(#,##0)": "#,##0;-#,##0", "#,##0_);[Red](#,##0)": "#,##0;[Red]-#,##0",
+    "#,##0.00_);(#,##0.00)": "#,##0.00;-#,##0.00", "#,##0.00_);[Red](#,##0.00)": "#,##0.00;[Red]-#,##0.00",
+    '"$"#,##0_);("$"#,##0)': '"¥"#,##0;"¥"-#,##0', '"$"#,##0_);[Red]("$"#,##0)': '"¥"#,##0;[Red]"¥"-#,##0',
+    '"$"#,##0.00_);("$"#,##0.00)': '"¥"#,##0.00;"¥"-#,##0.00',
+    '"$"#,##0.00_);[Red]("$"#,##0.00)': '"¥"#,##0.00;[Red]"¥"-#,##0.00',
+    r'_(* #,##0_);_(* \(#,##0\);_(* "-"_);_(@_)': '#,##0;-#,##0;"-";@',
+    r'_(* #,##0.00_);_(* \(#,##0.00\);_(* "-"??_);_(@_)': '#,##0.00;-#,##0.00;"-"??;@',
+}
 _SYSTEM_LONG_DATE, _SYSTEM_TIME = 'yyyy"年"m"月"d"日"', "h:mm:ss"
 
 _ERAS = [
@@ -181,6 +191,7 @@ def display_text(value: Any, code: str, epoch=WINDOWS_EPOCH, japanese: bool = Tr
     Returns:
         文字列。表示形式が標準の場合、対応していない場合、何も表示されない場合は None
     """
+    code = "mm:ss.0" if code == "mmss.0" else code  # 番号47。openpyxl の定義には : が抜けている
     if japanese:
         code = _JAPANESE_DISPLAY.get(code, code)
     if not code or code.lower() == "general" or isinstance(value, bool):
