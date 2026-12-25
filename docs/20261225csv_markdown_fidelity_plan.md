@@ -115,7 +115,7 @@ README の変更から読み取れる方針は、次の5つである。
 
 - 以前の版で変換したファイルを新しい `excel2md-verify` で照合すると、原本に取り消し線がある場合は `FAILED` になる（PR 71）。
 - `excel2md.verify_csv_markdown` の関数 `parse_excel_metadata`、`validate_metadata`、`append_verification_metadata_from_data` を廃止した（PR 62）。`excel2md.__all__` には含まれていない。
-- 依存ライブラリに `pyyaml>=6.0` が加わった。
+- 必須の依存ライブラリは増えていない。`pyyaml>=6.0` はテスト用（`test` extra）にだけ加わった。本体は `excel2md-verify --config` を使うときだけ読み込む。
 - 公開API（`ConversionConfig`、`ExcelConverter`、`convert_to_markdown`）とCLIのオプションは、追加だけで、削除や既定値の変更はない。
 
 ## 見送った項目
