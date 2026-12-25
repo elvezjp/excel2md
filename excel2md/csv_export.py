@@ -4,6 +4,7 @@
 仕様書参照: §3.2.1 CSV Markdown
 """
 
+import re
 from pathlib import Path
 from typing import Dict, Tuple, Optional
 
@@ -11,6 +12,8 @@ from .cell_utils import cell_display_value, normalize_numeric_text, hyperlink_in
 from .output import warn, info
 from .workbook_loader import a1_from_rc
 from . import __version__ as VERSION
+
+_FENCE_ROW_RE = re.compile(r"^( *`{3,} *)$", re.M)
 
 def coords_to_excel_range(min_row, min_col, max_row, max_col):
     """Convert cell coordinates to Excel range string (e.g., A1:D10).
@@ -183,7 +186,8 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                     output = StringIO()
                     writer = csv_module.writer(output, delimiter=',', quoting=csv_module.QUOTE_MINIMAL, lineterminator='\n')
                     writer.writerows(rows)
-                    csv_content = output.getvalue()
+                    # A row of backticks only would close the code block, so quote it
+                    csv_content = _FENCE_ROW_RE.sub(r'"\1"', output.getvalue())
 
                     # Write CSV code block
                     f.write("```csv\n")

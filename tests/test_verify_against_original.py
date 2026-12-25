@@ -73,6 +73,11 @@ class TestAfterConversion:
         assert "- **検証ステータス**: OK" in markdown and errors(markdown) == []
         assert "- **照合した値**: 11" in markdown
 
+    def test_backticks_only_row_does_not_close_the_code_block(self, book, convert):
+        markdown = convert(book({"A1": "前", "A2": "```", "A3": "後"}))["markdown"]
+        assert '```csv\n前\n"```"\n後\n```\n' in markdown
+        assert "- **検証ステータス**: OK" in markdown
+
     @pytest.mark.parametrize("lost, message", [
         ("", "C3: 原本「True」、CSVは空"), ("False", "C3: 原本「True」、CSV「False」")])
     def test_wrong_value_is_reported_with_its_cell(self, book, convert, monkeypatch, capsys, lost, message):
