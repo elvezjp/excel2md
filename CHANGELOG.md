@@ -71,9 +71,9 @@ This release reworks CSV markdown, the default output, as a format for AI and pe
   - The source file name written in CSV markdown could differ from the actual one (for example `.xlsm` written as `.xlsx`)
 
 ### Documentation
-- The READMEs are rewritten around CSV markdown, with a "Passing a design document to AI" usage and an explanation of checking the output
+- The READMEs are rewritten around CSV markdown, with an "Adding Information for AI to Read" usage and an explanation of checking the output
 - Added the revision plan `docs/20261225csv_markdown_fidelity_plan.md` (in Japanese): the policy, the content of each pull request, and the effect on the default output
-- Regenerated `docs/examples/` and added `output-ai/` (the options of "Passing a design document to AI" and the SVG for checking)
+- Regenerated `docs/examples/` and added `output-ai/` (the options of "Adding Information for AI to Read" and the SVG for checking)
 - Updated `spec.md` and `spec_appendix.md` to match the actual behavior
 
 ### Tests

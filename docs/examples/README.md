@@ -18,7 +18,7 @@ docs/examples/
 │   └── test_standard.md
 ├── output-mermaid/                 # Mermaid 有効 (--mermaid-enabled)
 │   └── test_mermaid_csv.md
-├── output-ai/                      # 設計書をAIに渡すときの指定 + 図形の確認用SVG
+├── output-ai/                      # AIが読むための情報を加える指定 + 図形の確認用SVG
 │   ├── test_mermaid_csv.md
 │   └── test_mermaid_shapes/
 └── output-macro/                   # .xlsm 変換サンプル
@@ -53,7 +53,7 @@ excel2md docs/examples/test_mermaid.xlsx \
   --mermaid-enabled \
   --csv-output-dir docs/examples/output-mermaid
 
-# 設計書をAIに渡すときの指定 (README の「設計書をAIに渡す」) + 図形の確認用SVG
+# AIが読むための情報を加える指定 (README の「AIが読むための情報を加える」) + 図形の確認用SVG
 excel2md docs/examples/test_mermaid.xlsx \
   --value-mode both --excel-number-format \
   --mermaid-enabled --mermaid-shape-positions \
