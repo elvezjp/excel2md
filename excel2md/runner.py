@@ -17,10 +17,11 @@ from .drawing_index import WorkbookDrawingIndex
 from .exceptions import OutputError
 from .formulas import apply_formulas
 from .image_extraction import find_image_cells, load_images, sanitize_sheet_name
+from .layout import analyze
 from .mermaid_generator import _v14_extract_shapes_to_mermaid
 from .output import info, warn
-from .table_detection import build_merged_lookup, grid_to_tables, union_rects
-from .table_extraction import dispatch_table_output, extract_table
+from .plain_markdown import Footnotes, SheetRenderer
+from .table_detection import build_merged_lookup, union_rects
 from .unconverted import describe_unconverted, format_report
 from .workbook_loader import (
     bounding_area, coords_to_excel_range, fit_areas, get_print_areas, load_workbook_safe,
@@ -64,22 +65,6 @@ def _unique_labels(sheet_names, sanitize: Callable[[str], str]) -> Dict[str, str
         used.add(label.casefold())
         labels[name] = label
     return labels
-
-
-class _Footnotes:
-    """標準 Markdown の脚注。番号はスコープ (ブックまたはシート) の中で連番にする。"""
-
-    def __init__(self, opts):
-        self.enabled = opts["hyperlink_mode"] in ("footnote", "both")
-        self.items: List[Tuple[int, str]] = []
-
-    def next_number(self) -> int:
-        return len(self.items) + 1
-
-    def lines(self) -> List[str]:
-        if not self.enabled or not self.items:
-            return []
-        return ["\n"] + [f"[^{number}]: {text}" for number, text in self.items]
 
 
 class _WorkbookConverter:
@@ -227,80 +212,59 @@ class _WorkbookConverter:
 
     def to_plain_markdown(self) -> Conversion:
         split = self.config.split_by_sheet
+        per_sheet_footnotes = split or self.config.footnote_scope == "sheet"
+        image_labels = _unique_labels(self.sheets, sanitize_sheet_name)
         converted = set(self.converted_sheets)
         result = Conversion()
-        lines = [
-            f"# 変換結果: {self.source_name}", "",
-            f"- 仕様バージョン: {VERSION}",
-            f"- シート数: {len(self.sheets)}",
-            f"- シート一覧: {', '.join(self.sheets)}",
-            "\n---\n",
+        parts = [
+            f"# 変換結果: {self.source_name}",
+            f"- 仕様バージョン: {VERSION}\n- シート数: {len(self.sheets)}\n- シート一覧: {', '.join(self.sheets)}",
+            "---",
         ]
-        footnotes = _Footnotes(self.opts)
+        footnotes = Footnotes()
         for name in self.sheets:
+            if per_sheet_footnotes:
+                footnotes = Footnotes()
             if split:
-                lines = [
-                    f"# {name}", "", f"- 仕様バージョン: {VERSION}", f"- 元ファイル: {self.source_name}", "\n---\n",
-                ]
-            if split or self.config.footnote_scope == "sheet":
-                footnotes = _Footnotes(self.opts)
-            if name in converted:
-                if not split:
-                    lines.append(f"## {name}\n")
-                lines += self._plain_sheet(self._worksheet(name), footnotes)
+                parts = [f"# {name}", f"- 仕様バージョン: {VERSION}\n- 元ファイル: {self.source_name}", "---"]
             else:
-                lines.append(f"## {name}\n（シート数上限によりスキップ）\n\n---\n")
-            if split or self.config.footnote_scope == "sheet":
-                lines += footnotes.lines()
+                parts.append(f"## {name}")
+            if name in converted:
+                parts += self._plain_sheet(self._worksheet(name), image_labels[name], footnotes, result.files)
+            else:
+                parts.append("（シート数上限によりスキップ）")
+            parts.append("---")
+            if per_sheet_footnotes:
+                parts += footnotes.parts()
             if split:
-                result.documents[self._document_name(name)] = "\n".join(lines)
+                result.documents[self._document_name(name)] = "\n\n".join(parts) + "\n"
         if not split:
-            if self.config.footnote_scope != "sheet":
-                lines += footnotes.lines()
-            result.documents[self._document_name()] = "\n".join(lines)
+            if not per_sheet_footnotes:
+                parts += footnotes.parts()
+            result.documents[self._document_name()] = "\n\n".join(parts) + "\n"
         return result
 
-    def _plain_sheet(self, ws, footnotes: _Footnotes) -> List[str]:
+    def _plain_sheet(self, ws, image_label: str, footnotes: Footnotes, files: Dict[str, bytes]) -> List[str]:
         if self._is_chart_sheet(ws):
-            return ["（グラフシートのため変換対象外）\n\n---\n"]
-        lines = []
+            return ["（グラフシートのため変換対象外）"]
         mermaid = self._shapes_mermaid(ws)
-        if mermaid:
-            lines += [mermaid + "\n", "\n---\n"]
-        unconverted = self._unconverted(ws, mermaid is not None, images_converted=False)
-        areas, truncated = self._areas(ws)
+        parts = [mermaid] if mermaid else []
+        with_images = self.config.image_extraction
+        unconverted = self._unconverted(ws, mermaid is not None, images_converted=with_images)
+        areas, truncated = self._areas(ws, find_image_cells(ws, self.index) if with_images else ())
         report = format_report(unconverted + truncated)
         if report:
-            lines.append(report + "\n")
-        if not areas:
-            return lines + ["（テーブルなし）\n\n---\n"]
+            parts.append(report)
 
-        table_id = 0
-        for area in areas:
-            merged_lookup = build_merged_lookup(ws, area)
-            tables = grid_to_tables(
-                ws, area, hidden_policy=self.config.hidden_policy, opts=self.opts, merged_lookup=merged_lookup
-            )
-            for table in tables:
-                table_id += 1
-                lines += self._plain_table(ws, table, table_id, area, merged_lookup, footnotes)
-            if tables:
-                lines.append("\n---\n")
-        return lines
+        images: Dict[Tuple[int, int], Any] = {}
+        if with_images and areas:
+            images, image_files = load_images(ws, image_label, self.basename, self.index)
+            files.update(image_files)
+        images = {cell: paths if isinstance(paths, list) else [paths] for cell, paths in images.items()}
 
-    def _plain_table(self, ws, table, table_id: int, area: Area, merged_lookup, footnotes: _Footnotes) -> List[str]:
-        rows, notes, truncated, title = extract_table(
-            ws, table, self.opts, footnotes.items, footnotes.next_number(), merged_lookup, print_area=area
-        )
-        footnotes.items += notes
-        lines = [f"### {title}" if title else f"### Table {table_id}"]
-        if not rows:
-            return lines + ["（テーブルなし）\n"]
-        kind, text = dispatch_table_output(ws, table, rows, self.opts, merged_lookup)
-        lines.append("\n" if kind == "empty" else text + "\n")
-        if truncated and kind == "table":
-            lines.append("_※ このテーブルは max_cells_per_table 制限により途中で打ち切られました。_\n")
-        return lines
+        renderer = SheetRenderer(self.opts, footnotes)
+        body = [part for area in areas for part in renderer.render(analyze(ws, area, self.opts, images))]
+        return parts + (body or ["（内容なし）"])
 
 
 def convert_workbook(

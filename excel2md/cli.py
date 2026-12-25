@@ -54,7 +54,7 @@ def build_argparser() -> argparse.ArgumentParser:
     add(g, "--csv-output-dir", "directory for CSV Markdown and images when -o is not given", metavar="DIR")
     add(g, "--csv-markdown-enabled", "write each sheet as one CSV block; use --no-csv-markdown-enabled for Markdown tables")
     add(g, "--split-by-sheet", "write one file per sheet")
-    add(g, "--image-extraction", "extract images (CSV Markdown only)")
+    add(g, "--image-extraction", "extract images")
     add(g, "--csv-include-description", "include the section that explains the CSV format to AI")
     add(g, "--csv-include-metadata", "include the validation metadata section")
 

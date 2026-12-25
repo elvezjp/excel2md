@@ -75,8 +75,8 @@ class TestPrintAreas:
     def test_multiple_areas_plain_markdown(self, tmp_path):
         path = tmp_path / "multi.xlsx"
         self._book(path, "Sheet", "B2:C3,E5:F6")
-        values = set(re.findall(r"v\d+\\-\d", convert_plain(path)))
-        assert values == {rf"v{r}\-{c}" for r, c in
+        values = set(re.findall(r"v\d+\-\d", convert_plain(path)))
+        assert values == {rf"v{r}-{c}" for r, c in
                           [(2, 2), (2, 3), (3, 2), (3, 3), (5, 5), (5, 6), (6, 5), (6, 6)]}
 
 
@@ -137,14 +137,14 @@ class TestPlainMarkdownLinks:
         path = tmp_path / "l.xlsx"
         self._book(path)
         text = convert_plain(path)
-        assert r"a\_b[^1]" in text
+        assert r"a_b[^1]" in text
         assert "[^1]: https://example.com/a_b(1)?q=x|y" in text
 
     def test_inline(self, tmp_path):
         path = tmp_path / "l.xlsx"
         self._book(path)
         text = convert_plain(path, "--hyperlink-mode", "inline")
-        assert r"[a\_b](https://example.com/a_b%281%29?q=x%7Cy)" in text
+        assert r"[a_b](https://example.com/a_b%281%29?q=x%7Cy)" in text
 
     def test_inline_plain(self, tmp_path):
         wb = openpyxl.Workbook()

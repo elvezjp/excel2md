@@ -16,6 +16,7 @@ Excel → Markdown 変換ツール。Excelブック（.xlsx/.xlsm）を読み取
 ## 特徴
 
 - **スマートテーブル検出**: Excel印刷領域を自動検出してMarkdownテーブルに変換
+- **方眼紙の設計書に対応**: 標準Markdownでは、見出し・文章・箇条書き・表・画像に分けて出力（`--no-csv-markdown-enabled`）
 - **CSVマークダウン出力**: シート全体をCSV形式で出力（検証用メタデータ付き）
 - **画像抽出**: Excelファイル内の画像を外部ファイルとして抽出し、Markdownリンク形式で出力
 - **Mermaidフローチャート**: Excel図形やテーブルからMermaid図を生成

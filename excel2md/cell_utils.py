@@ -18,8 +18,9 @@ from .number_format import (
     round_to_second,
 )
 
-MD_RESERVED_SAFE = r"\\|\||\*|_|~|#|>|\[|\]|\(|\)|\{|\}|\+|\-|\.|!|`"
-MD_ESCAPE_RE = re.compile(MD_RESERVED_SAFE)
+# 文の途中でも Markdown や HTML として解釈される文字。"_" は単語の内側では強調にならず、
+# "&" は文字参照の形をしている場合だけ解釈される
+MD_ESCAPE_RE = re.compile(r"[\\|*~`\[\]<]|(?<![^\W_])_|_(?![^\W_])|&(?=#?\w+;)")
 
 NUMERIC_PATTERN = re.compile(
     r"""
@@ -89,115 +90,6 @@ def md_link_target(target: str) -> str:
     for ch, encoded in ((" ", "%20"), ("(", "%28"), (")", "%29"), ("<", "%3C"), (">", "%3E"), ("|", "%7C")):
         target = target.replace(ch, encoded)
     return target
-
-
-# 平文のリンク先で書式として解釈されうる文字。"." や "-" は、付けると URL の
-# 自動リンクが途切れるため対象外とする。"_" は単語の内側では強調にならない。
-_PLAIN_TARGET_RE = re.compile(r"[\\|*~`\[\]<]|(?<![^\W_])_|_(?![^\W_])")
-
-
-def md_plain_target(target: str, level: str = "safe") -> str:
-    """平文で出力するリンク先が、テーブルや強調として解釈されないようにする。"""
-    if level != "safe":
-        return md_escape(target, level)
-    return _PLAIN_TARGET_RE.sub(lambda m: "\\" + m.group(0), target)
-
-
-def no_fill(cell, readonly_fill_policy: str = "assume_no_fill") -> bool:
-    """Check if cell has no fill or white fill (white fill is treated as no fill)."""
-    fill = getattr(cell, "fill", None)
-    if fill is None:
-        # Style may be unavailable in read_only. Use policy.
-        return True if readonly_fill_policy == "assume_no_fill" else False
-    patternType = getattr(fill, "patternType", None)
-    if patternType in (None, "none"):
-        return True
-    if patternType == "solid":
-        try:
-            fg = fill.fgColor
-            bg = fill.bgColor
-
-            # Check foreground color
-            fg_rgb = None
-            try:
-                fg_rgb = getattr(fg, "rgb", None)
-                # Check if fg_rgb is actually a valid RGB value (not an error message)
-                if fg_rgb and isinstance(fg_rgb, str) and len(fg_rgb) >= 6:
-                    fg_rgb_str = fg_rgb[-6:].upper()
-                    if fg_rgb_str == "FFFFFF":
-                        # White foreground - check if background is also white or no fill
-                        bg_rgb = getattr(bg, "rgb", None)
-                        if bg_rgb and isinstance(bg_rgb, str) and len(bg_rgb) >= 6:
-                            try:
-                                bg_rgb_str = bg_rgb[-6:].upper()
-                                if bg_rgb_str == "FFFFFF":
-                                    return True
-                            except Exception:
-                                pass
-                        # Check indexed background
-                        try:
-                            bg_type = getattr(bg, 'type', None)
-                            if bg_type == 'indexed' and hasattr(bg, 'indexed'):
-                                bg_indexed = bg.indexed
-                                if bg_indexed == 64:
-                                    return True
-                        except Exception:
-                            pass
-                        # If foreground is white but background is not, it's still considered white
-                        return True
-                    else:
-                        # Any other foreground color means the cell has fill (not empty)
-                        return False
-            except Exception:
-                pass
-
-            # Check indexed foreground colors
-            fg_indexed = None
-            try:
-                fg_type = getattr(fg, 'type', None)
-                if fg_type == 'indexed' and hasattr(fg, 'indexed'):
-                    fg_indexed = fg.indexed
-            except Exception:
-                pass
-
-            if fg_indexed == 64:
-                # White foreground - check background
-                try:
-                    bg_type = getattr(bg, 'type', None)
-                    if bg_type == 'indexed' and hasattr(bg, 'indexed'):
-                        bg_indexed = bg.indexed
-                        if bg_indexed == 64 or bg_indexed is None:
-                            return True
-                    else:
-                        return True
-                except Exception:
-                    return True
-
-            # Check background color (if foreground is theme, not set, or white)
-            bg_rgb = getattr(bg, "rgb", None)
-            if bg_rgb:
-                try:
-                    bg_rgb_str = str(bg_rgb)[-6:].upper() if len(str(bg_rgb)) >= 6 else str(bg_rgb).upper()
-                    if bg_rgb_str == "FFFFFF":
-                        return True
-                except Exception:
-                    pass
-
-            # Check indexed background colors
-            try:
-                bg_type = getattr(bg, 'type', None)
-                if bg_type == 'indexed' and hasattr(bg, 'indexed'):
-                    bg_indexed = bg.indexed
-                    if bg_indexed == 64:
-                        return True
-                    elif bg_indexed is not None:
-                        return False
-            except Exception:
-                pass
-
-        except Exception:
-            return False
-    return False
 
 
 def excel_is_date(cell) -> bool:
@@ -270,14 +162,6 @@ def cell_display_value(cell, opts) -> str:
     return "" if text is None else str(text)
 
 
-def cell_is_empty(cell, opts) -> bool:
-    text = cell_display_value(cell, opts)
-    if text == "" or is_whitespace_only(text):
-        if no_fill(cell, opts.get("readonly_fill_policy", "assume_no_fill")):
-            return True
-    return False
-
-
 def numeric_like(s: str) -> bool:
     m = NUMERIC_PATTERN.match(s)
     if not m:
@@ -331,23 +215,3 @@ def hyperlink_info(cell):
 
 def is_valid_url(target: str) -> bool:
     return bool(re.match(r"^(https?://|mailto:|file://|/|\.{1,2}/)", target or ""))
-
-def has_border(cell):
-    """Check if cell has any border lines.
-
-    For table format detection, we consider a cell to have borders only if it has
-    borders on multiple sides (not just one side), as single-side borders are often
-    used for visual separation rather than table structure.
-    """
-    try:
-        border = cell.border
-        borders = [
-            border.left.style is not None and border.left.style != 'none',
-            border.right.style is not None and border.right.style != 'none',
-            border.top.style is not None and border.top.style != 'none',
-            border.bottom.style is not None and border.bottom.style != 'none'
-        ]
-        # Consider it a border only if 2 or more sides have borders
-        return sum(borders) >= 2
-    except:
-        return False

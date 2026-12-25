@@ -65,7 +65,7 @@ def test_value_mode(tmp_path, mode, expected):
 def test_plain_markdown(tmp_path):
     book = make_book(tmp_path / "a.xlsx", ALL)
     markdown = convert_to_markdown(book, value_mode="formula", csv_markdown_enabled=False)["markdown"]
-    assert r"=SUM\(A1:A2\)" in markdown
+    assert "=SUM(A1:A2)" in markdown
 
 
 @pytest.mark.parametrize("xml, expected", [

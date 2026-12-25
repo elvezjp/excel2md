@@ -140,7 +140,7 @@ class TestUnconverted:
     def test_plain_markdown(self, tmp_path):
         path = save_with_drawing(tmp_path / "i.xlsx", anchor(picture(2, "rId1")), images=[PNG])
         out = tmp_path / "out.md"
-        main([str(path), "-o", str(out), "--no-csv-markdown-enabled"])
+        main([str(path), "-o", str(out), "--no-csv-markdown-enabled", "--no-image-extraction"])
         assert "> - 画像 1件（「図 2」 A1）" in out.read_text(encoding="utf-8")
 
     def test_alternate_content_is_not_counted_twice(self):

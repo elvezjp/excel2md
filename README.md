@@ -16,6 +16,7 @@ Excel to Markdown converter. Reads Excel workbooks (.xlsx/.xlsm) and automatical
 ## Features
 
 - **Smart Table Detection**: Automatically detects Excel print areas and converts them to Markdown tables
+- **Grid-paper specifications**: Standard Markdown separates headings, text, lists, tables and images (`--no-csv-markdown-enabled`)
 - **CSV Markdown Output**: Exports entire sheets in CSV format with validation metadata
 - **Image Extraction**: Extracts images from Excel files and outputs them as Markdown image links
 - **Mermaid Flowcharts**: Generates Mermaid diagrams from Excel shapes and tables

@@ -4,68 +4,32 @@
 仕様書参照: §4.3 テーブル形式判定フロー、§6 Markdown生成規約
 """
 
-from typing import List, Tuple, Set
+import re
 
-from .cell_utils import cell_display_value, numeric_like, normalize_numeric_text, has_border
+from .cell_utils import numeric_like
+
+_CODE_KEYWORD = re.compile(
+    r"\b(?:public|private|protected|class|interface|import|package|static|final|void|return|if|else|for|while|switch"
+    r"|case|try|catch|throw|throws|extends|implements|def|function|var|let|const|async|await|namespace|using|struct|enum)\b",
+    re.IGNORECASE | re.ASCII,
+)
+_SQL = re.compile(
+    r"(?:SELECT|INSERT INTO|UPDATE|DELETE FROM|CREATE (?:TABLE|INDEX|VIEW)|ALTER TABLE|FROM|WHERE|(?:LEFT |RIGHT |INNER |OUTER )*JOIN"
+    r"|VALUES|ORDER BY|GROUP BY|HAVING|UNION(?: ALL)?)\b|(?:ON|AND|OR|SET)\b[\x00-\x7f]*$", re.ASCII
+)
+_CODE_SYMBOLS = ("{", "}", ";", "//", "/*", "*/")
+_URL = re.compile(r"\b[a-z][a-z0-9+.-]*://\S*", re.IGNORECASE)
+
 
 def is_source_code(text: str) -> bool:
-    """Check if text appears to be source code."""
-    if not text or not text.strip():
-        return False
-
-    text_lower = text.lower()
-    text_stripped = text.strip()
-
-    # Check for code keywords
-    code_keywords = [
-        'public', 'private', 'protected', 'class', 'interface', 'import', 'package',
-        'static', 'final', 'void', 'return', 'if', 'else', 'for', 'while', 'switch',
-        'case', 'try', 'catch', 'throw', 'throws', 'extends', 'implements',
-        'def', 'function', 'var', 'let', 'const', 'async', 'await',
-        'namespace', 'using', 'namespace', 'struct', 'enum'
-    ]
-
-    # Check for code symbols
-    code_symbols = ['{', '}', ';', '//', '/*', '*/']
-
-    # Check for annotations (Java/C# style) - @ followed by identifier
-    # Pattern: @ followed by alphanumeric characters (e.g., @Annotation1, @Override)
-    has_annotation = False
-    if '@' in text:
-        # Check if @ is followed by identifier-like pattern
-        import re
-        annotation_pattern = r'@[a-zA-Z_][a-zA-Z0-9_]*'
-        if re.search(annotation_pattern, text):
-            has_annotation = True
-
-    # Check for keywords
-    has_keyword = any(kw in text_lower for kw in code_keywords)
-
-    # Check for symbols
-    has_symbol = any(sym in text for sym in code_symbols)
-
-    # If it starts with @ and looks like annotation, likely code
-    if text_stripped.startswith('@') and len(text_stripped) > 1 and text_stripped[1].isalnum():
+    """1行の文字列がソースコードらしいかどうか。"""
+    text = _URL.sub("", text or "").strip()  # URL の // をコメントとみなさない
+    if re.match(r"@(?:[A-Z]\w*|[A-Za-z_][\w.]*\()", text, re.ASCII):
+        return True  # アノテーション
+    if _SQL.match(text):
         return True
-
-    # If it has annotation marker and looks like code
-    if has_annotation and (has_keyword or has_symbol):
-        return True
-
-    # If it has both keyword and symbol, likely code
-    if has_keyword and has_symbol:
-        return True
-
-    # If it has multiple symbols, likely code
-    symbol_count = sum(1 for sym in code_symbols if sym in text)
-    if symbol_count >= 2:
-        return True
-
-    # If it has keyword alone (for single-line code snippets)
-    if has_keyword and (has_symbol or has_annotation):
-        return True
-
-    return False
+    symbols = sum(symbol in text for symbol in _CODE_SYMBOLS)
+    return symbols >= 2 or (symbols == 1 and bool(_CODE_KEYWORD.search(text)))
 
 def is_code_block(md_rows) -> bool:
     """Check if rows appear to be a code block."""
@@ -108,6 +72,9 @@ def detect_code_language(lines: list) -> str:
 
     # Combine all lines for analysis
     combined = " ".join(lines).lower()
+
+    if re.match(r"(?:select|insert into|update|delete from|create|alter table|with)\b", combined.strip()):
+        return "sql"
 
     # Java indicators
     if any(kw in combined for kw in ['public class', 'private class', 'import java', '@override', '@annotation']):
@@ -173,142 +140,6 @@ def build_code_block_from_rows(md_rows):
 
     return None
 
-
-def format_table_as_text_or_nested(ws, table, md_rows, opts, merged_lookup):
-    """Format table as text/nested format.
-
-    Returns:
-    - "text": Single line text format (1 cell in first row, no borders)
-    - "nested": Nested format (indented text)
-    - "code": Source code format (code block)
-    - "table": Normal table format
-    - "empty": Empty row (just newline)
-    """
-    if not md_rows:
-        return "empty", ""
-
-    min_row, min_col, max_row, max_col = table["bbox"]
-    mask = table["mask"]
-
-    # Get used columns by checking which columns have data
-    # First, collect all columns that are in mask
-    candidate_cols = set()
-    for R in range(min_row, max_row + 1):
-        for C in range(min_col, max_col + 1):
-            if (R, C) in mask:
-                candidate_cols.add(C)
-
-    # Then, check which columns actually have non-empty cell values
-    used_cols = set()
-    for C in candidate_cols:
-        has_data = False
-        for R in range(min_row, max_row + 1):
-            if (R, C) not in mask:
-                continue
-            cell = ws.cell(row=R, column=C)
-            tl = merged_lookup.get((R, C))
-            if tl:
-                if (R, C) == tl:
-                    cell = ws.cell(row=tl[0], column=tl[1])
-                    text = cell_display_value(cell, opts)
-                else:
-                    if opts.get("merge_policy") == "top_left_only":
-                        text = ""
-                    else:
-                        cell = ws.cell(row=tl[0], column=tl[1])
-                        text = cell_display_value(cell, opts)
-            else:
-                text = cell_display_value(cell, opts)
-            text = normalize_numeric_text(text, opts)
-            if text and text.strip():
-                has_data = True
-                break
-        if has_data:
-            used_cols.add(C)
-
-    used_cols = sorted(used_cols)
-    if not used_cols:
-        return "empty", ""
-
-    # Check first row: single cell text format
-    first_row = md_rows[0] if md_rows else []
-    non_empty_in_first = [i for i, val in enumerate(first_row) if val and val.strip()]
-
-    if len(non_empty_in_first) == 1:
-        # Find the actual column index in used_cols
-        first_row_col_idx = non_empty_in_first[0]
-        if first_row_col_idx < len(used_cols):
-            first_row_actual_col = used_cols[first_row_col_idx]
-
-            # Check if the cell with value has no borders
-            cell = ws.cell(row=min_row, column=first_row_actual_col)
-            if not has_border(cell):
-                # Check if other cells in first row are empty and have no borders
-                all_other_empty_no_border = True
-                for C in used_cols:
-                    if C == first_row_actual_col:
-                        continue
-                    if (min_row, C) not in mask:
-                        continue
-                    cell = ws.cell(row=min_row, column=C)
-                    text = cell_display_value(cell, opts)
-                    text = normalize_numeric_text(text, opts)
-                    if text and text.strip():
-                        all_other_empty_no_border = False
-                        break
-                    if has_border(cell):
-                        all_other_empty_no_border = False
-                        break
-
-                if all_other_empty_no_border:
-                    # Single line text format
-                    text_value = first_row[first_row_col_idx]
-                    return "text", text_value
-
-    # Check for source code format
-    code_block = build_code_block_from_rows(md_rows)
-    if code_block:
-        return "code", code_block
-
-    # Check for nested format
-    nested_lines = []
-    use_nested = True
-    for row_idx, row in enumerate(md_rows):
-        if not row:
-            nested_lines.append("")
-            continue
-
-        non_empty = [i for i, val in enumerate(row) if val and val.strip()]
-
-        if len(non_empty) == 0:
-            nested_lines.append("")
-        elif len(non_empty) == 1:
-            if non_empty[0] == 0:
-                # First column only - normal text (no indent)
-                nested_lines.append(row[0])
-            else:
-                # First column is empty, second+ column has value - nested format
-                first_non_empty_idx = non_empty[0]
-                indent = "  " * first_non_empty_idx
-                nested_lines.append(indent + row[first_non_empty_idx])
-        else:
-            # Multiple columns with values - check if it's still nested format
-            # If all non-empty cells are in sequence starting from index > 0, it's nested
-            if non_empty[0] > 0 and all(non_empty[i] == non_empty[0] + i for i in range(len(non_empty))):
-                # Sequential columns starting from index > 0 - use first non-empty as nested
-                first_non_empty_idx = non_empty[0]
-                indent = "  " * first_non_empty_idx
-                nested_lines.append(indent + row[first_non_empty_idx])
-            else:
-                # Multiple columns with values in different positions - use table format
-                use_nested = False
-                break
-
-    # If all rows are nested format, return nested
-    if use_nested and nested_lines:
-        return "nested", "\n".join(nested_lines)
-
-    return "table", None
 
 def choose_header_row_heuristic(md_rows):
     """Pick header row using simple heuristics:
@@ -394,5 +225,3 @@ def make_markdown_table(md_rows, header_detection=True, align_detect=True, align
             row = row + [""] * (cols - len(row))
         lines.append("| " + " | ".join(row) + " |")
     return "\n".join(lines)
-
-# ===== CSV Markdown Output Functions =====

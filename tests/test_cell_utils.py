@@ -10,9 +10,7 @@ from unittest.mock import MagicMock
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from excel_to_md import (
-    cell_is_empty,
     cell_display_value,
-    no_fill,
     numeric_like,
     normalize_numeric_text,
     md_escape,
@@ -352,77 +350,9 @@ class TestMdEscape:
 # Tests for no_fill
 # ============================================================
 
-class TestNoFill:
-    """Tests for cell fill detection."""
-
-    def test_no_fill_pattern(self):
-        """Cell with no fill pattern."""
-        cell = create_mock_cell(value="test")
-        assert no_fill(cell, "assume_no_fill") is True
-
-    def test_white_fill_is_no_fill(self):
-        """White fill should be treated as no fill."""
-        cell = create_mock_cell(value="test", fill_color="FFFFFF")
-        assert no_fill(cell, "assume_no_fill") is True
-
-    def test_yellow_fill_has_fill(self):
-        """Yellow fill should be detected."""
-        cell = create_mock_cell(value="test", fill_color="FFFF00")
-        assert no_fill(cell, "assume_no_fill") is False
-
-    def test_assume_no_fill_policy(self):
-        """assume_no_fill policy should return True for unknown fills."""
-        cell = create_mock_cell(value="test")
-        assert no_fill(cell, "assume_no_fill") is True
-
-
 # ============================================================
 # Tests for cell_is_empty
 # ============================================================
-
-class TestCellIsEmpty:
-    """Tests for cell emptiness detection."""
-
-    def test_none_value_no_fill(self, default_opts):
-        """None value with no fill is empty."""
-        cell = create_mock_cell(value=None)
-        assert cell_is_empty(cell, default_opts) is True
-
-    def test_empty_string_no_fill(self, default_opts):
-        """Empty string with no fill is empty."""
-        cell = create_mock_cell(value="")
-        assert cell_is_empty(cell, default_opts) is True
-
-    def test_whitespace_only_no_fill(self, default_opts):
-        """Whitespace only with no fill is empty."""
-        cell = create_mock_cell(value="   ")
-        assert cell_is_empty(cell, default_opts) is True
-
-    def test_text_no_fill(self, default_opts):
-        """Text with no fill is not empty."""
-        cell = create_mock_cell(value="text")
-        assert cell_is_empty(cell, default_opts) is False
-
-    def test_none_with_yellow_fill(self, default_opts):
-        """None value with yellow fill is not empty."""
-        cell = create_mock_cell(value=None, fill_color="FFFF00")
-        assert cell_is_empty(cell, default_opts) is False
-
-    def test_none_with_white_fill(self, default_opts):
-        """None value with white fill is empty (white = no fill)."""
-        cell = create_mock_cell(value=None, fill_color="FFFFFF")
-        assert cell_is_empty(cell, default_opts) is True
-
-    def test_zero_integer(self, default_opts):
-        """Integer 0 is not empty."""
-        cell = create_mock_cell(value=0)
-        assert cell_is_empty(cell, default_opts) is False
-
-    def test_zero_float(self, default_opts):
-        """Float 0.0 is not empty."""
-        cell = create_mock_cell(value=0.0)
-        assert cell_is_empty(cell, default_opts) is False
-
 
 # ============================================================
 # Tests for cell_display_value

@@ -232,19 +232,15 @@ class TestIssue26CsvOnlySkipsNormalMarkdown:
     pipeline (table detection/extraction/formatting), and shapes-mode Mermaid
     extraction must run at most once per sheet."""
 
-    def test_csv_default_skips_table_detection_and_extraction(self, monkeypatch):
+    def test_csv_default_skips_layout_analysis(self, monkeypatch):
         with tempfile.TemporaryDirectory() as tmpdir:
             xlsx = Path(tmpdir) / "book.xlsx"
             _make_two_table_workbook(xlsx, with_links=False)
 
-            def fail_grid_to_tables(*a, **kw):
-                raise AssertionError("grid_to_tables must not run in CSV-only mode")
+            def fail_analyze(*a, **kw):
+                raise AssertionError("layout analysis must not run in CSV-only mode")
 
-            def fail_extract_table(*a, **kw):
-                raise AssertionError("extract_table must not run in CSV-only mode")
-
-            monkeypatch.setattr(runner_module, "grid_to_tables", fail_grid_to_tables)
-            monkeypatch.setattr(runner_module, "extract_table", fail_extract_table)
+            monkeypatch.setattr(runner_module, "analyze", fail_analyze)
 
             args = _parse_args([str(xlsx), "--csv-output-dir", tmpdir])
             result = run(str(xlsx), None, args)
@@ -261,20 +257,20 @@ class TestIssue26CsvOnlySkipsNormalMarkdown:
             xlsx = Path(tmpdir) / "book.xlsx"
             _make_two_table_workbook(xlsx, with_links=False)
 
-            calls = {"grid_to_tables": 0}
-            real_grid_to_tables = runner_module.grid_to_tables
+            calls = {"analyze": 0}
+            real_analyze = runner_module.analyze
 
-            def counting_grid_to_tables(*a, **kw):
-                calls["grid_to_tables"] += 1
-                return real_grid_to_tables(*a, **kw)
+            def counting_analyze(*a, **kw):
+                calls["analyze"] += 1
+                return real_analyze(*a, **kw)
 
-            monkeypatch.setattr(runner_module, "grid_to_tables", counting_grid_to_tables)
+            monkeypatch.setattr(runner_module, "analyze", counting_analyze)
 
             out_md = Path(tmpdir) / "out.md"
             args = _parse_args([str(xlsx), "--no-csv-markdown-enabled"])
             result = run(str(xlsx), str(out_md), args)
             assert result == str(out_md)
-            assert calls["grid_to_tables"] > 0
+            assert calls["analyze"] > 0
             assert "Data1" in out_md.read_text(encoding="utf-8")
 
     def test_shapes_mermaid_extracted_once_per_sheet(self, monkeypatch):
