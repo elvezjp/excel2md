@@ -13,9 +13,10 @@ from .cell_utils import hyperlink_info, is_valid_url, md_escape, md_link_target,
 from .cell_marks import Runs
 from .color_notes import ColorNotes
 from .form_controls import CONTROL_MARKS
-from .layout import FILL_MARK, Block, Cell, DrawingBlock, ImageBlock, Line, TableBlock, TextBlock
-from .mermaid_generator import build_mermaid, is_flow_table
+from .layout import FILL_MARK, Block, DrawingBlock, ImageBlock, Line, TableBlock, TextBlock
+from .mermaid_tables import build_mermaid, is_flow_table
 from .output import warn
+from .sheet_cells import Cell
 from .table_formatting import DITTO, detect_code_language, is_data_line, is_source_code, make_markdown_table
 from .workbook_loader import a1_from_rc
 

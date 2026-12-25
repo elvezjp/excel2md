@@ -7,7 +7,8 @@
 import re
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-from .drawing_shapes import Connection, DrawingItem
+from .drawing_links import Connection
+from .drawing_shapes import DrawingItem
 
 # 図形の間がこの行数より離れていれば、別の図とみなす
 _CLUSTER_GAP = 3

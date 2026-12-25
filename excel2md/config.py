@@ -5,8 +5,12 @@ CLI とライブラリの両方がこの設定を使う。CLI の既定値も、
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Any, Dict, Optional
+
+
+# ブックの読み込みと書き出しだけに使い、opts 辞書には入れない設定
+_WORKBOOK_OPTIONS = {"read_only", "split_by_sheet", "max_cells_per_sheet", "max_uncompressed_mb"}
 
 
 @dataclass
@@ -32,7 +36,6 @@ class ConversionConfig:
 
     # ----- Whitespace / escaping -----
     strip_whitespace: bool = True
-    escape_pipes: bool = True
 
     # ----- Date / number formatting -----
     date_format_override: Optional[str] = None
@@ -43,23 +46,19 @@ class ConversionConfig:
     percent_divide_100: bool = False
 
     # ----- Misc -----
-    readonly_fill_policy: str = "assume_no_fill"
     align_detection: str = "numbers_right"          # none / numbers_right (string; runner expects bool)
     numbers_right_threshold: float = 0.8
     max_sheet_count: int = 0                        # 0 = unlimited
     max_cells_per_table: int = 200000
     max_cells_per_sheet: int = 2000000              # 0 = unlimited
     max_uncompressed_mb: int = 1024                 # 0 = unlimited
-    sort_tables: str = "document_order"
     footnote_scope: str = "book"                    # book / sheet
-    locale: str = "ja-JP"
     markdown_escape_level: str = "safe"             # safe / minimal / aggressive
     prefer_excel_display: bool = True
 
     # ----- Mermaid -----
     mermaid_enabled: bool = False
     mermaid_detect_mode: str = "shapes"             # none / column_headers / heuristic / shapes
-    mermaid_diagram_type: str = "flowchart"
     mermaid_direction: str = "TD"
     mermaid_keep_source_table: bool = True
     mermaid_dedupe_edges: bool = True
@@ -70,7 +69,6 @@ class ConversionConfig:
     mermaid_heuristic_arrow_ratio: float = 0.3
     mermaid_heuristic_len_median_ratio_min: float = 0.4
     mermaid_heuristic_len_median_ratio_max: float = 2.5
-    dispatch_skip_code_and_mermaid_on_fallback: bool = True
 
     # ----- CSV markdown -----
     csv_output_dir: Optional[str] = None
@@ -82,6 +80,14 @@ class ConversionConfig:
 
     # ----- Image extraction -----
     image_extraction: bool = True
+
+    # ----- 効果のない設定。以前の呼び出しが失敗しないように受け付ける -----
+    escape_pipes: bool = True                       # 表の | は常にエスケープする
+    readonly_fill_policy: str = "assume_no_fill"
+    sort_tables: str = "document_order"
+    locale: str = "ja-JP"
+    mermaid_diagram_type: str = "flowchart"         # 図の種類は、図形の配置から決まる
+    dispatch_skip_code_and_mermaid_on_fallback: bool = True
 
     # =============================================================
     # Factories / converters
@@ -104,54 +110,12 @@ class ConversionConfig:
 
     def to_opts_dict(self) -> Dict[str, Any]:
         """変換処理の各関数に渡す opts 辞書を返す。"""
-        return {
-            "no_print_area_mode": self.no_print_area_mode,
-            "value_mode": self.value_mode,
-            "merge_policy": self.merge_policy,
-            "hyperlink_mode": self.hyperlink_mode,
-            "header_detection": {"first_row": True, "none": False}.get(self.header_detection, self.header_detection),
-            "hidden_policy": self.hidden_policy,
-            "strip_whitespace": self.strip_whitespace,
-            "escape_pipes": self.escape_pipes,
-            "date_format_override": self.date_format_override,
-            "date_default_format": self.date_default_format,
-            "numeric_thousand_sep": self.numeric_thousand_sep,
-            "percent_format": self.percent_format,
-            "currency_symbol": self.currency_symbol,
-            "percent_divide_100": self.percent_divide_100,
-            "readonly_fill_policy": self.readonly_fill_policy,
-            "align_detection": (self.align_detection == "numbers_right"),
-            "numbers_right_threshold": self.numbers_right_threshold,
-            "max_sheet_count": self.max_sheet_count,
-            "max_cells_per_table": self.max_cells_per_table,
-            "sort_tables": self.sort_tables,
-            "footnote_scope": self.footnote_scope,
-            "locale": self.locale,
-            "markdown_escape_level": self.markdown_escape_level,
-            "mermaid_enabled": self.mermaid_enabled,
-            "mermaid_detect_mode": self.mermaid_detect_mode,
-            "mermaid_diagram_type": self.mermaid_diagram_type,
-            "mermaid_direction": self.mermaid_direction,
-            "mermaid_keep_source_table": self.mermaid_keep_source_table,
-            "mermaid_dedupe_edges": self.mermaid_dedupe_edges,
-            "mermaid_node_id_policy": self.mermaid_node_id_policy,
-            "mermaid_group_column_behavior": self.mermaid_group_column_behavior,
-            "mermaid_columns": self._parse_mermaid_columns(),
-            "mermaid_heuristic_min_rows": self.mermaid_heuristic_min_rows,
-            "mermaid_heuristic_arrow_ratio": self.mermaid_heuristic_arrow_ratio,
-            "mermaid_heuristic_len_median_ratio_min": self.mermaid_heuristic_len_median_ratio_min,
-            "mermaid_heuristic_len_median_ratio_max": self.mermaid_heuristic_len_median_ratio_max,
-            "dispatch_skip_code_and_mermaid_on_fallback": self.dispatch_skip_code_and_mermaid_on_fallback,
-            "detect_dates": True,  # runner.run() でハードコードされている
-            "prefer_excel_display": self.prefer_excel_display,
-            "csv_output_dir": self.csv_output_dir,
-            "csv_apply_merge_policy": self.csv_apply_merge_policy,
-            "csv_normalize_values": self.csv_normalize_values,
-            "csv_markdown_enabled": self.csv_markdown_enabled,
-            "csv_include_metadata": self.csv_include_metadata,
-            "csv_include_description": self.csv_include_description,
-            "image_extraction": self.image_extraction,
-        }
+        opts = {f.name: getattr(self, f.name) for f in fields(self) if f.name not in _WORKBOOK_OPTIONS}
+        opts["header_detection"] = {"first_row": True, "none": False}.get(self.header_detection, self.header_detection)
+        opts["align_detection"] = self.align_detection == "numbers_right"
+        opts["mermaid_columns"] = self._parse_mermaid_columns()
+        opts["detect_dates"] = True
+        return opts
 
     def _parse_mermaid_columns(self) -> Dict[str, Optional[str]]:
         parts = self.mermaid_columns.split(",")

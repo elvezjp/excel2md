@@ -18,6 +18,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from typing import Any, BinaryIO, Dict, List, Optional, Union
 
+from .drawing_links import resolve_links
 from .drawing_shapes import Drawing, parse_drawing
 from .output import warn
 
@@ -94,7 +95,7 @@ class WorkbookDrawingIndex:
             parsed = Drawing()
             if path:
                 try:
-                    parsed = parse_drawing(self.read(path))
+                    parsed = resolve_links(parse_drawing(self.read(path)))
                 except Exception as e:
                     warn(f"Failed to parse drawing of sheet '{sheet_name}': {e}")
             self._drawings[sheet_name] = parsed

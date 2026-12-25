@@ -12,7 +12,8 @@ import re
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from fractions import Fraction
 from functools import lru_cache
-from typing import List, NamedTuple, Optional, Tuple
+from itertools import takewhile
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 _CONDITION_RE = re.compile(r"^(<=|>=|<>|<|>|=)\s*(-?\d+(?:\.\d+)?)$")
 _ELAPSED_RE = re.compile(r"^(h+|m+|s+)$", re.IGNORECASE)
@@ -198,81 +199,79 @@ def _render_fraction(number: Decimal, tokens) -> Optional[str]:
     return f"{whole} {numerator}/{denominator}" if whole else f"{numerator}/{denominator}"
 
 
+def _scientific(number: Decimal, decimals: int, exp_text: str, exp_width: int) -> Tuple[Decimal, str]:
+    """指数表示の仮数部と、「E+05」のような指数部の文字列。"""
+    power = number.adjusted() if number else 0
+    mantissa = _quantize(number.scaleb(-power), decimals)
+    if mantissa >= 10:
+        power += 1
+        mantissa = _quantize(number.scaleb(-power), decimals)
+    sign = "-" if power < 0 else ("+" if exp_text.endswith("+") else "")
+    return mantissa, "E" + sign + str(abs(power)).zfill(exp_width)
+
+
+def _place_integer(digits: str, tokens, int_at: List[int], grouping: bool) -> Dict[int, str]:
+    """整数部を右から1桁ずつ割り当て、左端の桁指定に残り全部を入れる。"""
+    placed_text = {}
+    placed = 0
+    for i in reversed(int_at):
+        chunk = digits if i == int_at[0] else digits[-1:]
+        digits = digits[:-1]
+        out = ""
+        for digit in reversed(chunk or ("0" if tokens[i][1] == "0" else "")):
+            if grouping and placed and placed % 3 == 0:
+                out = "," + out
+            out = digit + out
+            placed += 1
+        placed_text[i] = out
+    return placed_text
+
+
+def _place_fraction(digits: str, tokens, frac_at: List[int]) -> Dict[int, str]:
+    placed_text = {}
+    for n, i in enumerate(frac_at):
+        # 後続に 0 指定があれば、その桁までは必ず表示する
+        required = any(tokens[j][1] == "0" for j in frac_at[n:])
+        placed_text[i] = digits[n] if required or digits[n:].strip("0") else ""
+    return placed_text
+
+
 def _render_digits(number: Decimal, tokens) -> Optional[str]:
+    """0 以上の数を、桁の指定に従って文字列にする。解釈できない書式なら None。"""
     digit_at = [i for i, (kind, _) in enumerate(tokens) if kind == "digit"]
-    exp_at = next((i for i, (kind, _) in enumerate(tokens) if kind == "exp"), None)
-    mantissa_end = exp_at if exp_at is not None else len(tokens)
-    dot_at = next(
-        (i for i, (kind, _) in enumerate(tokens[:mantissa_end]) if kind == "dot"), mantissa_end
-    )
+    exp_at = next((i for i, (kind, _) in enumerate(tokens) if kind == "exp"), len(tokens))
+    dot_at = next((i for i, (kind, _) in enumerate(tokens[:exp_at]) if kind == "dot"), exp_at)
     int_at = [i for i in digit_at if i < dot_at]
-    frac_at = [i for i in digit_at if dot_at < i < mantissa_end]
+    frac_at = [i for i in digit_at if dot_at < i < exp_at]
     decimals = len(frac_at)
 
-    exponent = ""
-    if exp_at is not None:
+    if exp_at < len(tokens):
         exp_digits = [i for i in digit_at if i > exp_at]
         if len(int_at) != 1 or not exp_digits:
             return None
-        power = number.adjusted() if number else 0
-        scaled = _quantize(number.scaleb(-power), decimals)
-        if scaled >= 10:
-            power += 1
-            scaled = _quantize(number.scaleb(-power), decimals)
-        number = scaled
-        sign = "-" if power < 0 else ("+" if tokens[exp_at][1].endswith("+") else "")
-        exponent = "E" + sign + str(abs(power)).zfill(len(exp_digits))
+        number, exponent = _scientific(number, decimals, tokens[exp_at][1], len(exp_digits))
         tokens = [t for i, t in enumerate(tokens) if i not in exp_digits]
         tokens[exp_at] = ("lit", exponent)
     else:
         number *= Decimal(100) ** sum(1 for kind, _ in tokens if kind == "pct")
 
     # 桁の間のカンマは桁区切り、最後の桁の直後のカンマは千単位の切り捨て表示
-    commas = [i for i, (kind, _) in enumerate(tokens) if kind == "comma"]
-    grouping = bool(int_at) and any(int_at[0] < i < int_at[-1] for i in commas)
-    last_digit = int_at[-1] if int_at else -1
+    grouping = bool(int_at) and any(kind == "comma" for kind, _ in tokens[int_at[0]:int_at[-1]])
     scaling = 0
-    for start in {last_digit, frac_at[-1] if frac_at else last_digit}:
-        i = start + 1
-        while start >= 0 and i < len(tokens) and tokens[i][0] == "comma":
-            scaling += 1
-            i += 1
+    for last in {at[-1] for at in (int_at, frac_at) if at}:
+        after = (kind for kind, _ in tokens[last + 1:])
+        scaling += sum(1 for _ in takewhile(lambda kind: kind == "comma", after))
     number = _quantize(number.scaleb(-3 * scaling), decimals)
 
     int_digits, _, frac_digits = f"{number:f}".partition(".")
     int_digits = int_digits.lstrip("0")
-
-    # 整数部は右から1桁ずつ割り当て、左端の桁指定に残り全部を入れる
-    int_text = {}
-    remaining = int_digits
-    placed = 0
-    for i in reversed(int_at):
-        if i == int_at[0]:
-            chunk = remaining or ("0" if tokens[i][1] == "0" else "")
-        else:
-            chunk = remaining[-1:] or ("0" if tokens[i][1] == "0" else "")
-            remaining = remaining[:-1]
-        out = ""
-        for digit in reversed(chunk):
-            if grouping and placed and placed % 3 == 0:
-                out = "," + out
-            out = digit + out
-            placed += 1
-        int_text[i] = out
-
-    frac_text = {}
-    for n, i in enumerate(frac_at):
-        rest_is_zero = not frac_digits[n:].strip("0")
-        # 後続に 0 指定があれば、その桁までは必ず表示する
-        required = any(tokens[j][1] == "0" for j in frac_at[n:])
-        frac_text[i] = "" if rest_is_zero and not required else frac_digits[n]
-
+    placed = {**_place_integer(int_digits, tokens, int_at, grouping), **_place_fraction(frac_digits, tokens, frac_at)}
     parts: List[str] = []
     for i, (kind, text) in enumerate(tokens):
         if kind == "digit":
-            parts.append(int_text.get(i, frac_text.get(i, "")))
+            parts.append(placed.get(i, ""))
         elif kind == "dot":
-            if i != dot_at or any(frac_text.values()) or not frac_at:
+            if i != dot_at or not frac_at or any(placed[j] for j in frac_at):
                 parts.append(".")
         elif kind != "comma":
             parts.append(text)

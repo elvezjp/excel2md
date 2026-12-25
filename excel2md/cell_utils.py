@@ -98,42 +98,36 @@ def excel_is_date(cell) -> bool:
         return False
 
 
+def _format_date(value, number_format: str, opts) -> str:
+    """日付を設定の書式で表す。曜日や時刻を表示しているセルでは、それも補う。"""
+    override = opts.get("date_format_override")
+    fmt = override or opts.get("date_default_format", "YYYY-MM-DD")
+    pattern = fmt
+    for token, code in (("YYYY", "%Y"), ("MM", "%m"), ("DD", "%d"), ("HH", "%H"), ("mm", "%M"), ("ss", "%S")):
+        pattern = pattern.replace(token, code)
+    if override:
+        return value.strftime(pattern)
+    month = format_month(value, number_format) if fmt == "YYYY-MM-DD" else ""
+    if month:
+        return month
+    with_time = (
+        isinstance(value, _dt.datetime) and has_time(number_format)
+        and not any(token in fmt for token in ("HH", "mm", "ss"))
+    )
+    if with_time:
+        # 日付をまたぐ丸めに備え、日付と時刻の両方に丸めた値を使う
+        value = round_to_second(value)
+    text = value.strftime(pattern) + format_weekday(value, number_format)
+    return f"{text} {format_clock(value, number_format)}" if with_time else text
+
+
 def format_value(cell, opts) -> str:
     """Display value with basic formatting."""
     v = cell.value
     if v is None:
         return ""
-    # Dates
-    if opts.get("detect_dates", True) and excel_is_date(cell):
-        if isinstance(v, (_dt.datetime, _dt.date)):
-            fmt = opts.get("date_format_override") or opts.get("date_default_format", "YYYY-MM-DD")
-            # Simple tokens: map to strftime
-            fmt_map = {
-                "YYYY": "%Y", "MM": "%m", "DD": "%d",
-                "HH": "%H", "mm": "%M", "ss": "%S",
-            }
-            pyfmt = fmt
-            for k, f in fmt_map.items():
-                pyfmt = pyfmt.replace(k, f)
-            # セルが時刻を表示しているのに日付だけの書式で出すと時刻が失われるため補う
-            append_time = (
-                isinstance(v, _dt.datetime)
-                and not opts.get("date_format_override")
-                and not any(token in fmt for token in ("HH", "mm", "ss"))
-                and has_time(_number_format(cell))
-            )
-            month = "" if opts.get("date_format_override") or fmt != "YYYY-MM-DD" else format_month(v, _number_format(cell))
-            if month:
-                return month
-            if append_time:
-                # 日付をまたぐ丸めに備え、日付と時刻の両方に丸めた値を使う
-                v = round_to_second(v)
-            text = v.strftime(pyfmt)
-            if not opts.get("date_format_override"):
-                text += format_weekday(v, _number_format(cell))
-            if append_time:
-                text += " " + format_clock(v, _number_format(cell))
-            return text
+    if opts.get("detect_dates", True) and excel_is_date(cell) and isinstance(v, (_dt.datetime, _dt.date)):
+        return _format_date(v, _number_format(cell), opts)
     if not opts.get("prefer_excel_display", True):
         return str(v)
     number_format = _number_format(cell)

@@ -11,19 +11,12 @@
 """
 
 import re
-import statistics
 from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
-from .cell_utils import cell_display_value, normalize_numeric_text
-from .table_detection import collect_hidden
-
-Area = Tuple[int, int, int, int]
-
-# 列幅の中央値がこの文字数以下のシートを方眼紙とみなす (Excel の既定は約 8.4)
-_GRID_PAPER_WIDTH = 5.0
+from .sheet_cells import Area, Borders, Cell, Fills, is_grid_paper, read_cells
 
 # 表の右の文字を、その行への注記とみなす列数
 _NOTE_DISTANCE = 3
@@ -36,22 +29,6 @@ _MARKER_ONLY = re.compile(
 
 # 工程表の帯のように、塗りつぶしで内容を表す空のセルに出力する印
 FILL_MARK = "■"
-
-# セルの位置 → 塗りつぶしの色 (RRGGBB。テーマの色などで分からないものは識別用の "?" 付きの文字列)
-Fills = Dict[Tuple[int, int], str]
-
-
-@dataclass
-class Cell:
-    """値のあるセル。結合セルは範囲全体で1つ。"""
-
-    row: int
-    col: int
-    bottom: int
-    right: int
-    text: str
-    source: Any
-
 
 @dataclass
 class Line:
@@ -127,221 +104,6 @@ Block = Union[TextBlock, TableBlock, ImageBlock, DrawingBlock]
 
 
 # ----------------------------------------------------------------------
-# セルと罫線の読み取り
-# ----------------------------------------------------------------------
-
-def is_grid_paper(ws, area: Area) -> bool:
-    """列幅を狭くそろえた「方眼紙」のシートかどうか。"""
-    dimensions = getattr(ws, "column_dimensions", None)
-    if not dimensions:
-        return False
-    sheet_format = getattr(ws, "sheet_format", None)
-    default = getattr(sheet_format, "defaultColWidth", None) or getattr(sheet_format, "baseColWidth", None) or 8
-    _, first, _, last = area
-    widths = {}
-    for dimension in dimensions.values():
-        if dimension.width and dimension.min:
-            for col in range(max(first, dimension.min), min(last, dimension.max or dimension.min) + 1):
-                widths[col] = dimension.width
-    values = [widths.get(col, default) for col in range(first, last + 1)]
-    return len(values) >= 5 and statistics.median(values) <= _GRID_PAPER_WIDTH
-
-
-class _Borders:
-    """範囲内の罫線。"""
-
-    def __init__(self):
-        self.boxed: Set[Tuple[int, int]] = set()  # 2辺以上に罫線があるセル
-        self.vertical: Set[Tuple[int, int]] = set()  # (行, 列): 列の左側に縦線がある
-        self.horizontal: Set[Tuple[int, int]] = set()  # (行, 列): 行の上側に横線がある
-        self.faces: Dict[Tuple[int, int], Area] = {}  # 四方を線で囲まれた、複数セルの長方形
-
-    def add(self, row: int, col: int, sides: Tuple[bool, bool, bool, bool]) -> None:
-        left, right, top, bottom = sides
-        if left:
-            self.vertical.add((row, col))
-        if right:
-            self.vertical.add((row, col + 1))
-        if top:
-            self.horizontal.add((row, col))
-        if bottom:
-            self.horizontal.add((row + 1, col))
-        if sum(sides) >= 2:
-            self.boxed.add((row, col))
-
-    def find_faces(self) -> None:
-        """四方を線で囲まれた長方形を探す。
-
-        方眼紙では、セルを結合せず、複数のセルの外周にだけ線を引いて表の升目を描くことが多い。
-        """
-        if not self.vertical or not self.horizontal:
-            return
-        rows = [row for row, _ in self.vertical]
-        cols = [col for _, col in self.horizontal]
-        top, bottom, left, right = min(rows), max(rows), min(cols), max(cols)
-        seen: Set[Tuple[int, int]] = set()
-        for start in sorted(self.vertical & self.horizontal):  # 長方形の左上には、左と上の線がある
-            if start in seen:
-                continue
-            seen.add(start)
-            face = [start]
-            closed = True
-            for row, col in face:  # 見つけたセルを face に足しながら進む
-                neighbors = []
-                if (row, col) not in self.vertical:
-                    neighbors.append((row, col - 1))
-                if (row, col + 1) not in self.vertical:
-                    neighbors.append((row, col + 1))
-                if (row, col) not in self.horizontal:
-                    neighbors.append((row - 1, col))
-                if (row + 1, col) not in self.horizontal:
-                    neighbors.append((row + 1, col))
-                for near in neighbors:
-                    if not (top <= near[0] <= bottom and left <= near[1] <= right):
-                        closed = False
-                    elif near not in seen:
-                        seen.add(near)
-                        face.append(near)
-            box = (
-                min(row for row, _ in face), min(col for _, col in face),
-                max(row for row, _ in face), max(col for _, col in face),
-            )
-            size = (box[2] - box[0] + 1) * (box[3] - box[1] + 1)
-            if closed and len(face) == size > 1:
-                self.faces.update(dict.fromkeys(face, box))
-        self.boxed.update(self.faces)
-
-
-def _sides(cell, cache: Dict[Any, Tuple[bool, bool, bool, bool]]) -> Tuple[bool, bool, bool, bool]:
-    key = getattr(getattr(cell, "_style", None), "borderId", None)
-    if key is None or key not in cache:
-        border = getattr(cell, "border", None)
-        sides = tuple(
-            getattr(getattr(border, name, None), "style", None) not in (None, "none")
-            for name in ("left", "right", "top", "bottom")
-        )
-        if key is None:
-            return sides  # type: ignore[return-value]
-        cache[key] = sides  # type: ignore[assignment]
-    return cache[key]
-
-
-def _fill_color(cell) -> str:
-    """塗りつぶしの色。塗りつぶしがないか白なら空文字列。"""
-    fill = getattr(cell, "fill", None)
-    if getattr(fill, "patternType", None) in (None, "none"):
-        return ""
-    color: Any = getattr(fill, "fgColor", None)
-    kind = getattr(color, "type", None)
-    if kind == "rgb":
-        rgb = str(color.rgb)[-6:].upper()
-        return "" if rgb == "FFFFFF" else rgb
-    if kind == "theme":
-        # テーマの 0 番は背景色 (通常は白)
-        return "" if color.theme == 0 and not color.tint else f"?theme{color.theme}:{color.tint:.2f}"
-    return "" if getattr(color, "indexed", None) in (1, 9, 64, 65) else f"?indexed{getattr(color, 'indexed', '')}"
-
-
-def _centered_spans(slots: Dict[Tuple[int, int], bool], right: int) -> Dict[Tuple[int, int], int]:
-    """「選択範囲内で中央」の文字が広がる右端の列。slots は、その配置のセル → 値があるか。"""
-    spans = {}
-    for (row, col), has_value in slots.items():
-        if not has_value:
-            continue
-        end = col
-        while end < right and slots.get((row, end + 1)) is False:
-            end += 1
-        if end > col:
-            spans[row, col] = end
-    return spans
-
-
-def _perimeter(top: int, left: int, bottom: int, right: int) -> Iterable[Tuple[int, int]]:
-    for col in range(left, right + 1):
-        yield top, col
-        yield bottom, col
-    for row in range(top + 1, bottom):
-        yield row, left
-        yield row, right
-
-
-def _iter_cells(ws, area: Area):
-    cells = getattr(ws, "_cells", None)
-    if cells is None:  # read_only
-        for row in ws.iter_rows(min_row=area[0], min_col=area[1], max_row=area[2], max_col=area[3]):
-            for cell in row:
-                if getattr(cell, "row", None):
-                    yield cell.row, cell.column, cell
-        return
-    for (row, col), cell in list(cells.items()):
-        if area[0] <= row <= area[2] and area[1] <= col <= area[3]:
-            yield row, col, cell
-
-
-def _read(ws, area: Area, opts) -> Tuple[List[Cell], _Borders, Fills]:
-    hidden_rows: Set[int] = set()
-    hidden_cols: Set[int] = set()
-    if opts.get("hidden_policy") == "exclude":
-        hidden_rows, hidden_cols = collect_hidden(ws)
-
-    merged = {}
-    for rng in getattr(getattr(ws, "merged_cells", None), "ranges", None) or []:
-        if area[0] <= rng.min_row <= area[2] and area[1] <= rng.min_col <= area[3]:
-            box = rng.min_row, rng.min_col, min(rng.max_row, area[2]), min(rng.max_col, area[3])
-            merged[box[:2]] = box
-
-    borders = _Borders()
-    cache: Dict[Any, Tuple[bool, bool, bool, bool]] = {}
-    contents = []
-    sides_of = {}
-    fills: Fills = {}
-    fill_cache: Dict[Any, str] = {}
-    centered_cache: Dict[Any, bool] = {}
-    centered: Dict[Tuple[int, int], bool] = {}
-    for row, col, cell in _iter_cells(ws, area):
-        sides = _sides(cell, cache)
-        if any(sides):
-            sides_of[row, col] = sides
-            borders.add(row, col, sides)
-        _, _, bottom, right = merged.get((row, col), (row, col, row, col))
-        # 結合セルは、一部でも表示されていれば残す
-        if hidden_rows and all(r in hidden_rows for r in range(row, bottom + 1)):
-            continue
-        if hidden_cols and all(c in hidden_cols for c in range(col, right + 1)):
-            continue
-        text = normalize_numeric_text(cell_display_value(cell, opts), opts)
-        key = getattr(getattr(cell, "_style", None), "alignmentId", None)
-        if key:
-            if key not in centered_cache:
-                centered_cache[key] = cell.alignment.horizontal == "centerContinuous"
-            if centered_cache[key]:
-                centered[row, col] = bool(text and text.strip())
-        if text and text.strip():
-            contents.append(Cell(row, col, bottom, right, text, cell))
-        else:
-            key = getattr(getattr(cell, "_style", None), "fillId", None)
-            if key is not None and key not in fill_cache:
-                fill_cache[key] = _fill_color(cell)
-            color = fill_cache.get(key, "")
-            if color:
-                fills[row, col] = color
-
-    spans = _centered_spans(centered, area[3])
-    for content in contents if spans else []:
-        content.right = max(content.right, spans.get((content.row, content.col), 0))
-
-    # 結合セルの罫線は外周のセルに分かれているため、範囲全体で判定する
-    for top, left, bottom, right in merged.values():
-        edge = set(_perimeter(top, left, bottom, right))
-        union = [any(sides_of.get(position, (False,) * 4)[i] for position in edge) for i in range(4)]
-        if sum(union) >= 2:
-            borders.boxed |= edge
-    borders.find_faces()
-    contents.sort(key=lambda cell: (cell.row, cell.col))
-    return contents, borders, fills
-
-
-# ----------------------------------------------------------------------
 # 罫線で囲まれた表
 # ----------------------------------------------------------------------
 
@@ -365,7 +127,7 @@ def _boxes(boxed: Set[Tuple[int, int]]) -> List[Area]:
     return sorted(boxes)
 
 
-def _exclude_page_frames(contents: List[Cell], borders: _Borders) -> None:
+def _exclude_page_frames(contents: List[Cell], borders: Borders) -> None:
     """ページ全体を囲む枠のように、表の升目ではない長方形を除く。
 
     表の下に続く本文の枠は、表と線を共有することが多い。左右に並ぶ升目がなく、3行以上の
@@ -678,22 +440,11 @@ def _table_end(rows: List[List[Cell]], start: int, grid_paper: bool) -> int:
 
 # ----------------------------------------------------------------------
 
-def analyze(
-    ws, area: Area, opts, images: Optional[Dict[Tuple[int, int], List[str]]] = None,
-    drawings: Sequence[DrawingBlock] = (),
-) -> List[Block]:
-    """area の内容をまとまりに分け、上から順に返す。
-
-    images は画像の左上のセル → 画像のパス。表の中の画像はその表に、ほかは独立した
-    まとまりになる。drawings は、左上の行に合わせてまとまりの間に入れる。
-    """
-    images = {
-        cell: paths for cell, paths in (images or {}).items()
-        if area[0] <= cell[0] <= area[2] and area[1] <= cell[1] <= area[3]
-    }
-    contents, borders, fills = _read(ws, area, opts)
-    repeat_merged = opts.get("merge_policy", "top_left_only") != "top_left_only"
-    blocks: List[Block] = []
+def _bordered_tables(
+    contents: List[Cell], borders: Borders, repeat_merged: bool, fills: Fills,
+) -> Tuple[List[TableBlock], List[Cell]]:
+    """罫線で囲まれた表と、どの表にも入らないセルを返す。"""
+    tables: List[TableBlock] = []
 
     def position(cell: Cell) -> Tuple[int, int]:
         return cell.row, cell.col
@@ -708,24 +459,45 @@ def analyze(
     ):
         if len(inside) < 2:
             continue
-        table = _bordered_table(inside, box, {col for _, col in vertical}, {row for row, _ in horizontal}, borders.faces, repeat_merged, fills)
+        table = _bordered_table(
+            inside, box, {col for _, col in vertical}, {row for row, _ in horizontal}, borders.faces, repeat_merged, fills,
+        )
         if table is not None:
-            blocks.append(table)
+            tables.append(table)
             taken.update(position(cell) for cell in inside)
     remaining = [cell for cell in contents if position(cell) not in taken]
-    remaining = _take_side_notes([block for block in blocks if isinstance(block, TableBlock)], remaining)
+    return tables, _take_side_notes(tables, remaining)
 
-    loose = {}
-    for anchor, paths in images.items():
-        for block in blocks:
-            if not isinstance(block, TableBlock):
-                continue
-            if block.top <= anchor[0] <= block.bottom and block.left <= anchor[1] <= block.right:
-                block.images.extend(paths)
-                break
+
+def _place_images(images: Dict[Tuple[int, int], List[str]], tables: List[TableBlock]) -> List[ImageBlock]:
+    """表の上にある画像はその表に加え、残りを独立したまとまりにする。"""
+    loose = []
+    for (row, col), paths in images.items():
+        table = next((t for t in tables if t.top <= row <= t.bottom and t.left <= col <= t.right), None)
+        if table is None:
+            loose.append(ImageBlock(row, col, paths))
         else:
-            loose[anchor] = paths
-    blocks += [ImageBlock(row, col, paths) for (row, col), paths in loose.items()]
+            table.images.extend(paths)
+    return loose
+
+
+def analyze(
+    ws, area: Area, opts, images: Optional[Dict[Tuple[int, int], List[str]]] = None,
+    drawings: Sequence[DrawingBlock] = (),
+) -> List[Block]:
+    """area の内容をまとまりに分け、上から順に返す。
+
+    images は画像の左上のセル → 画像のパス。表の中の画像はその表に、ほかは独立した
+    まとまりになる。drawings は、左上の行に合わせてまとまりの間に入れる。
+    """
+    images = {
+        cell: paths for cell, paths in (images or {}).items()
+        if area[0] <= cell[0] <= area[2] and area[1] <= cell[1] <= area[3]
+    }
+    contents, borders, fills = read_cells(ws, area, opts)
+    repeat_merged = opts.get("merge_policy", "top_left_only") != "top_left_only"
+    tables, remaining = _bordered_tables(contents, borders, repeat_merged, fills)
+    blocks: List[Block] = [*tables, *_place_images(images, tables)]
 
     grid_paper = is_grid_paper(ws, area)
     blocks += drawings

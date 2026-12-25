@@ -13,7 +13,8 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from .cell_marks import ColoredRuns
 from .cell_utils import hyperlink_info, md_escape
 from .colors import color_name, color_rgb
-from .layout import Block, Cell, TableBlock, TextBlock
+from .layout import Block, TableBlock, TextBlock
+from .sheet_cells import Cell
 
 _MAX_ITEMS = 10
 _MAX_LENGTH = 20

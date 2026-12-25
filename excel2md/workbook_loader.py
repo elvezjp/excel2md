@@ -8,7 +8,7 @@ import re
 import warnings
 import zipfile
 from io import BytesIO
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from openpyxl.cell.cell import MergedCell
 from openpyxl.reader.excel import ExcelReader
@@ -172,6 +172,28 @@ def visible_areas(ws) -> List[Tuple[int, int, int, int]]:
     return areas or [(1, 1, 1048576, 16384)]
 
 
+def _clip_print_area(part: str, title: str, last_row: int, last_col: int) -> Optional[Tuple[int, int, int, int]]:
+    """印刷領域1つを、値のある最後の行と列までに収める。使えない範囲なら警告して None。"""
+    try:
+        min_col, min_row, max_col, max_row = range_boundaries(part.rsplit("!", 1)[-1])
+        if min_row > max_row or min_col > max_col:
+            warn(f"Invalid print area range (min > max): {part} in sheet '{title}'")
+            return None
+        if min_row < 1 or min_col < 1:
+            warn(f"Invalid print area range (negative or zero): {part} in sheet '{title}'")
+            return None
+    except (TypeError, ValueError) as e:
+        warn(f"Failed to parse print area range '{part}' in sheet '{title}': {e}")
+        return None
+    for name, last, limit in (("row", max_row, last_row), ("col", max_col, last_col)):
+        if last > limit:
+            warn(f"Print area max_{name} ({last}) exceeds sheet max_{name} ({limit}), limiting to {limit} in sheet '{title}'")
+    if min_row > last_row or min_col > last_col:
+        warn(f"Print area min_row/min_col exceeds sheet maximum, skipping range {part} in sheet '{title}'")
+        return None
+    return min_row, min_col, min(max_row, last_row), min(max_col, last_col)
+
+
 def get_print_areas(ws, mode: str, image_cells=()):
     """Get print areas from worksheet, with validation.
 
@@ -184,48 +206,12 @@ def get_print_areas(ws, mode: str, image_cells=()):
             A print area set by the user is never expanded beyond itself.
     """
 
-    areas = []
     image_cells = list(image_cells)
     sheet_max_row = max([ws.max_row] + [r for r, _ in image_cells])
     sheet_max_col = max([ws.max_column] + [c for _, c in image_cells])
-
-    try:
-        pa = print_area_of(ws)
-        if pa:
-            if isinstance(pa, str):
-                rngs = _split_print_area(pa)
-            else:
-                try:
-                    rngs = [part for r in pa for part in _split_print_area(str(r))]
-                except TypeError:
-                    rngs = _split_print_area(str(pa))
-            for r in rngs:
-                try:
-                    range_str = r.rsplit("!", 1)[-1]
-                    (min_col, min_row, max_col, max_row) = range_boundaries(range_str)
-                    if min_row > max_row or min_col > max_col:
-                        warn(f"Invalid print area range (min > max): {r} in sheet '{ws.title}'")
-                        continue
-                    if min_row < 1 or min_col < 1 or max_row < 1 or max_col < 1:
-                        warn(f"Invalid print area range (negative or zero): {r} in sheet '{ws.title}'")
-                        continue
-                    if max_row > sheet_max_row:
-                        warn(f"Print area max_row ({max_row}) exceeds sheet max_row ({sheet_max_row}), limiting to {sheet_max_row} in sheet '{ws.title}'")
-                        max_row = sheet_max_row
-                    if max_col > sheet_max_col:
-                        warn(f"Print area max_col ({max_col}) exceeds sheet max_col ({sheet_max_col}), limiting to {sheet_max_col} in sheet '{ws.title}'")
-                        max_col = sheet_max_col
-                    if min_row > sheet_max_row or min_col > sheet_max_col:
-                        warn(f"Print area min_row/min_col exceeds sheet maximum, skipping range {r} in sheet '{ws.title}'")
-                        continue
-                    min_row = min(min_row, sheet_max_row)
-                    min_col = min(min_col, sheet_max_col)
-                    areas.append((min_row, min_col, max_row, max_col))
-                except Exception as e:
-                    warn(f"Failed to parse print area range '{r}' in sheet '{ws.title}': {e}")
-                    continue
-    except Exception as e:
-        warn(f"Failed to get print area from sheet '{ws.title}': {e}")
+    parts = _split_print_area(str(print_area_of(ws) or ""))
+    clipped = (_clip_print_area(part, ws.title, sheet_max_row, sheet_max_col) for part in parts)
+    areas = [area for area in clipped if area is not None]
 
     if areas:
         area_str = ", ".join([f"({r0},{c0},{r1},{c1})" for r0, c0, r1, c1 in areas])

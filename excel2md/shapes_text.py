@@ -11,7 +11,8 @@ from typing import List, Sequence, Tuple
 
 from .cell_links import cell_at
 from .cell_utils import md_escape
-from .drawing_shapes import Attachment, Drawing, DrawingItem, connections
+from .drawing_links import connections
+from .drawing_shapes import Attachment, Drawing, DrawingItem
 from .shape_groups import cluster_shapes, find_groups
 from .workbook_loader import a1_from_rc
 

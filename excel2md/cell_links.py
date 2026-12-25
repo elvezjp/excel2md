@@ -10,7 +10,8 @@ ER図や構成図では、罫線で囲んだセルを箱に見立て、その間
 from collections import deque
 from typing import Callable, Dict, Optional, Tuple
 
-from .drawing_shapes import Drawing, DrawingItem, distance_to_line
+from .drawing_links import distance_to_line
+from .drawing_shapes import Drawing, DrawingItem
 from .table_detection import build_merged_lookup
 
 _EMU_PER_PIXEL = 9525

@@ -19,7 +19,8 @@ from .colors import theme_colors
 from .config import ConversionConfig
 from .csv_export import extract_print_area_for_csv, render_csv_markdown
 from .drawing_index import WorkbookDrawingIndex
-from .drawing_shapes import Attachment, DrawingItem, connections, flowchart_shapes
+from .drawing_links import connections, flowchart_shapes
+from .drawing_shapes import Attachment, DrawingItem
 from .exceptions import OutputError
 from .form_controls import apply_controls
 from .formulas import apply_formulas

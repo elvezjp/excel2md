@@ -39,10 +39,12 @@ excel2md/
 ├── cell_utils.py         # セル値取得・テキスト正規化
 ├── workbook_loader.py    # Excelワークブック読み込み・座標変換
 ├── table_detection.py    # 結合セル・非表示の行と列・矩形の補助関数
+├── sheet_cells.py        # レイアウト解析のためのセルと罫線の読み取り
 ├── layout.py             # シートを文章・表・画像に分ける
 ├── plain_markdown.py     # 標準Markdownの生成
 ├── table_formatting.py   # GFMテーブルの生成・ソースコードの判定
 ├── drawing_shapes.py     # DrawingML（図形・画像等）の解析
+├── drawing_links.py      # 図形を結ぶ線の解釈
 ├── shapes_text.py        # 図形の文字とつながりの出力
 ├── attachments.py        # グラフ・SmartArt・コメントの出力
 ├── sheet_settings.py     # 入力規則とヘッダー・フッターの出力
@@ -55,7 +57,8 @@ excel2md/
 ├── cell_marks.py         # 取り消し線とHYPERLINK関数
 ├── number_format.py      # Excel表示形式の反映
 ├── formulas.py           # 数式の出力
-├── mermaid_generator.py  # Mermaidフローチャート生成
+├── mermaid_generator.py  # 図形からのMermaid生成
+├── mermaid_tables.py     # テーブルからのMermaid生成
 ├── image_extraction.py   # 画像抽出
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
 └── csv_export.py         # CSV Markdown出力
@@ -68,15 +71,17 @@ cli.py
   └─→ runner.py
         ├─→ workbook_loader.py
         ├─→ layout.py
-        │     └─→ table_detection.py
+        │     └─→ sheet_cells.py
+        │           └─→ table_detection.py
         ├─→ plain_markdown.py
-        │     ├─→ mermaid_generator.py
+        │     ├─→ mermaid_tables.py
         │     └─→ table_formatting.py
         ├─→ mermaid_generator.py
-        │     ├─→ table_formatting.py
+        │     ├─→ drawing_links.py
         │     └─→ drawing_index.py
         ├─→ shapes_text.py
-        │     └─→ drawing_shapes.py
+        │     └─→ drawing_links.py
+        │           └─→ drawing_shapes.py
         ├─→ image_extraction.py
         │     └─→ drawing_index.py
         ├─→ drawing_index.py
@@ -94,10 +99,14 @@ cli.py
 | cell_utils.py | セル値の取得、日付・数値・通貨のフォーマット、制御文字除去 |
 | workbook_loader.py | openpyxlによるワークブック読み込み、座標変換（A1形式⇔数値） |
 | table_detection.py | 結合セルの対応表、非表示の行と列、矩形の和集合 |
+| sheet_cells.py | 値のあるセル、罫線、塗りつぶしの読み取りと、方眼紙の判定 |
 | layout.py | 値と罫線の位置から、シートを文章・表・画像のまとまりに分ける |
 | plain_markdown.py | まとまりごとの標準Markdownの生成（見出し、段落、箇条書き、表、リンク、脚注） |
 | table_formatting.py | GFMテーブルの生成、ソースコードの判定 |
-| mermaid_generator.py | Mermaidコードの生成（図形検出、ヒューリスティック検出対応） |
+| drawing_shapes.py | 図形・線・画像などの、drawing XMLからの読み取り |
+| drawing_links.py | 線がどの図形を結ぶかと、線のラベルの判定 |
+| mermaid_generator.py | 図形からのMermaid（フローチャート、シーケンス図）の生成 |
+| mermaid_tables.py | テーブルからのMermaidの生成（column_headers、heuristic） |
 | shapes_text.py | フローチャートに含めない図形の文章化（文字、吹き出しの指す先、線でのつながり） |
 | image_extraction.py | DrawingML解析による画像抽出 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
@@ -176,7 +185,7 @@ cli.py
 |-----------|--------|------|
 | mermaid_enabled | false | Mermaid生成の有効化 |
 | mermaid_detect_mode | shapes | 検出モード（none / column_headers / heuristic / shapes） |
-| mermaid_diagram_type | flowchart | 図の種類（flowchart / sequence / state） |
+| mermaid_diagram_type | flowchart | 効果なし（以前の呼び出しのために受け付ける）。図の種類は図形の配置から決まる |
 | mermaid_direction | TD | フロー方向（TD / LR / BT / RL） |
 | mermaid_keep_source_table | true | 元テーブルも出力 |
 

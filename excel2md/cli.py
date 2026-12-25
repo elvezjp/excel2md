@@ -88,7 +88,6 @@ def build_argparser() -> argparse.ArgumentParser:
     add(g, "--header-detection", "use the first row as the table header; heuristic: only if it looks like one", choices=["none", "first_row", "heuristic"])
     add(g, "--align-detection", "right-align numeric columns", choices=["none", "numbers_right"])
     add(g, "--numbers-right-threshold", "ratio of numbers that makes a column numeric", type=float, metavar="RATIO")
-    add(g, "--escape-pipes", "escape | in cells")
     add(g, "--markdown-escape-level", "how much Markdown syntax in cells to escape", choices=["safe", "minimal", "aggressive"])
 
     g = p.add_argument_group("Mermaid flowcharts")
@@ -105,8 +104,8 @@ def build_argparser() -> argparse.ArgumentParser:
     add(g, "--mermaid-heuristic-len-median-ratio-min", "heuristic: minimum ratio of median text lengths", type=float, metavar="RATIO")
     add(g, "--mermaid-heuristic-len-median-ratio-max", "heuristic: maximum ratio of median text lengths", type=float, metavar="RATIO")
 
-    # ヘルプに載せないオプション。内部の動作を切り替えるものと、効果がないもの。
-    # 既存のスクリプトが失敗しないように受け付ける
+    # 効果のないオプション。既存のスクリプトが失敗しないように受け付け、ヘルプには載せない
+    p.add_argument("--escape-pipes", action=argparse.BooleanOptionalAction, default=defaults.escape_pipes, help=argparse.SUPPRESS)
     p.add_argument("--dispatch-skip-code-and-mermaid-on-fallback", action=argparse.BooleanOptionalAction, default=defaults.dispatch_skip_code_and_mermaid_on_fallback, help=argparse.SUPPRESS)
     p.add_argument("--mermaid-diagram-type", choices=["flowchart", "sequence", "state"], default=defaults.mermaid_diagram_type, help=argparse.SUPPRESS)
     p.add_argument("--sort-tables", choices=["document_order"], default=defaults.sort_tables, help=argparse.SUPPRESS)

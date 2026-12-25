@@ -25,11 +25,13 @@ from excel2md.cell_utils import (
 )
 from excel2md.workbook_loader import load_workbook_safe, a1_from_rc, parse_dimension, get_print_areas
 from excel2md.mermaid_generator import (
-    _normalize_header_name as _v14_normalize_header_name,
-    _sanitize_node_id as _v14_sanitize_node_id,
-    _resolve_columns_by_name as _v14_resolve_columns_by_name,
+    sanitize_node_id as _v14_sanitize_node_id,
     shapes_to_mermaid as _v14_extract_shapes_to_mermaid,
     _infer_edges as _v14_infer_edges,
+)
+from excel2md.mermaid_tables import (
+    _normalize_header_name as _v14_normalize_header_name,
+    _resolve_columns_by_name as _v14_resolve_columns_by_name,
     is_flow_table,
     build_mermaid,
 )
