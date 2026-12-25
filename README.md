@@ -157,13 +157,13 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | `--mermaid-detect-mode` | shapes | Detection mode: `shapes`, `column_headers`, `heuristic` |
 | `--mermaid-direction` | TD | Flowchart direction: `TD`, `LR`, `BT`, `RL` |
 | `--mermaid-keep-source-table` | true | Output original table along with Mermaid |
-| `--mermaid-shape-positions` | false | After the Mermaid block, describe each shape's cell range, enclosed shapes, callout target, and color (with `--mermaid-enabled` in `shapes` mode) |
+| `--mermaid-shape-positions` | false | After the Mermaid block, describe each shape's cell range, enclosed shapes, callout target, and color (with `--mermaid-enabled` in `shapes` mode; not available with `--read-only`) |
 
 ### Shape SVG for Review
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--shape-svg` | false | Write an SVG of the shapes and nearby cells to `<file name>_shapes/<sheet name>.svg`, for people to check the conversion against the original. The Markdown is unchanged |
+| `--shape-svg` | false | Write an SVG of the shapes and nearby cells to `<file name>_shapes/<sheet name>.svg`, for people to check the conversion against the original. The Markdown is unchanged. Not available with `--read-only` |
 
 ### Table Processing
 

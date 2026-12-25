@@ -66,6 +66,9 @@ class CellGrid:
     """シート上の座標 (EMU) とセルの対応。行と列の番号は0から始まる。"""
 
     def __init__(self, ws, shapes: List[Shape]):
+        if not hasattr(ws, "column_dimensions"):
+            # 列幅が分からないまま既定値で求めると、違うセルを指してしまう
+            raise ValueError("column widths are not available with --read-only")
         column_marks: Dict[int, float] = {}
         row_marks: Dict[int, float] = {}
         for shape in shapes:

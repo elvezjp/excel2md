@@ -164,3 +164,9 @@ def test_command_line_option():
     from excel2md.cli import build_argparser
     assert build_argparser().parse_args(["a.xlsx"]).shape_svg is False
     assert build_argparser().parse_args(["a.xlsx", "--shape-svg"]).shape_svg is True
+
+
+def test_read_only_warns_and_keeps_the_markdown(convert, tmp_path, capsys):
+    assert "見出し" in convert(shape(2, "A", 0, 0), read_only=True)["markdown"]
+    assert not (tmp_path / "out" / "book_shapes").exists()
+    assert "not available with --read-only" in capsys.readouterr().err
