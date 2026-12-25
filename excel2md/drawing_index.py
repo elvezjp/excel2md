@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 from typing import Dict, Optional
 
 from .output import warn
+from .workbook_source import workbook_file
 
 _NS_MAIN = {
     "main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
@@ -49,7 +50,7 @@ class WorkbookDrawingIndex:
         # sheet_name -> {"drawing_path": Optional[str], "image_rels": Dict[rId, media path]}
         self._sheets: Dict[str, dict] = {}
         try:
-            self._zip = zipfile.ZipFile(xlsx_path, "r")
+            self._zip = zipfile.ZipFile(workbook_file(xlsx_path), "r")
         except Exception as e:
             warn(f"Failed to open xlsx file as ZIP: {e}")
             return

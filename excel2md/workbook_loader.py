@@ -11,6 +11,7 @@ import zipfile
 
 from .exceptions import WorkbookOpenError
 from .output import warn, info
+from .workbook_source import workbook_file
 
 _MAX_ROW = 1048576
 _MAX_COL = 16384
@@ -27,7 +28,7 @@ def load_workbook_safe(path, read_only=False, data_only=True):
         with warnings.catch_warnings():
             # 列全体などの印刷領域は _restore_print_areas() で読む
             warnings.filterwarnings("ignore", message="Print area cannot be set")
-            wb = load_workbook(filename=path, read_only=read_only, data_only=data_only)
+            wb = load_workbook(filename=workbook_file(path), read_only=read_only, data_only=data_only)
     except Exception as e:
         # Issue #36: ライブラリ利用者のプロセスを sys.exit で落とさず、例外で伝播する。
         # CLI 経路では cli.main() がこの例外を catch して exit code 2 に翻訳する。
@@ -96,7 +97,7 @@ def print_area_ranges(print_area: str):
 
 def _restore_print_areas(wb, path):
     """openpyxl が読まない印刷領域を設定する (列全体と行全体、read_only のときはすべて)。"""
-    with zipfile.ZipFile(path) as archive:
+    with zipfile.ZipFile(workbook_file(path)) as archive:
         root = ET.fromstring(archive.read("xl/workbook.xml"))
     names = [sheet.get("name") for sheet in root.iterfind("{*}sheets/{*}sheet")]
     for defined in root.iterfind("{*}definedNames/{*}definedName"):

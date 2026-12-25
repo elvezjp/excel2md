@@ -5,16 +5,23 @@
 """
 
 import argparse
+import io
+import os
 import sys
+from pathlib import PurePath
 
 from .exceptions import ExcelConversionError
+from .output import info
 from .runner import run
+from .workbook_source import WorkbookBytes
 from . import __version__ as VERSION
 
 def build_argparser():
     p = argparse.ArgumentParser(description=f"Excel -> Markdown converter (Spec v{VERSION})")
-    p.add_argument("input", help="Path to .xlsx/.xlsm file")
-    p.add_argument("-o", "--output", help="Path to output .md file")
+    p.add_argument("input", help="Path to .xlsx/.xlsm file, or - to read it from standard input")
+    p.add_argument("--input-name", default=None,
+                   help="Original file name of the workbook read from standard input, used in the headings and output file names (default: stdin)")
+    p.add_argument("-o", "--output", help="Path to output .md file, or - to write the Markdown to standard output")
     # Spec defaults
     p.add_argument("--no-print-area-mode", choices=["used_range","entire_sheet_range","skip_sheet"], default="used_range")
     p.add_argument("--value-mode", choices=["display","formula","both"], default="display",
@@ -93,11 +100,61 @@ def build_argparser():
 
     return p
 
+def _check_standard_streams(parser, args):
+    """``-`` (標準入力と標準出力) と併用できない指定を、読み込みの前に確かめる。
+
+    仕様書参照: §3.1.3 標準入力と標準出力
+    """
+    if args.input_name is not None:
+        if args.input != "-":
+            parser.error("--input-name can only be used when the input is - (standard input)")
+        # クラウドストレージなどのパスをそのまま渡せるように、ファイル名の部分だけを使う
+        args.input_name = PurePath(args.input_name).name
+        if args.input_name in ("", ".."):
+            parser.error("--input-name must be a file name")
+    if args.output != "-":
+        return
+    if args.split_by_sheet:
+        parser.error("--split-by-sheet writes several files and cannot be used with -o -")
+    if args.csv_output_dir is None:
+        if args.shape_svg:
+            parser.error("--shape-svg with -o - needs --csv-output-dir")
+        if args.csv_markdown_enabled and args.image_extraction:
+            info("Images are not extracted when writing to standard output (use --csv-output-dir to extract them)")
+            args.image_extraction = False
+
+
+def _read_standard_input(name):
+    if sys.stdin is None or sys.stdin.isatty():
+        raise ExcelConversionError("No workbook on standard input (pipe an .xlsx/.xlsm file to it)")
+    return WorkbookBytes(sys.stdin.buffer.read(), name or "stdin")
+
+
+def _write_standard_output(text):
+    """ファイルに書くときと同じ UTF-8 で書く。Windows の文字コードと改行の変換は受けない。"""
+    try:
+        sys.stdout.buffer.write(text.encode("utf-8", "replace"))
+        sys.stdout.buffer.flush()
+    except BrokenPipeError:
+        # `| head` のように、受け取る側が先に終わった場合。終了時の flush でも同じエラーが出ることを防ぐ
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
+
+
 def main(argv=None):
     parser = build_argparser()
     args = parser.parse_args(argv)
+    _check_standard_streams(parser, args)
     try:
-        out = run(args.input, args.output, args)
+        source = _read_standard_input(args.input_name) if args.input == "-" else args.input
+        if args.output == "-":
+            text = io.StringIO()
+            run(source, text, args)
+            if not text.getvalue():
+                raise ExcelConversionError("Nothing to write to standard output")
+            _write_standard_output(text.getvalue())
+            return
+        out = run(source, args.output, args)
     except ExcelConversionError as e:
         # Issue #36: ライブラリ層は例外を上げるよう変更したが、CLI 利用者から見た
         # 終了コード (2) とエラーメッセージのフォーマットは従来挙動を維持する。

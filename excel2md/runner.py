@@ -5,7 +5,7 @@
 """
 
 from pathlib import Path
-from typing import List, Tuple, Optional
+from typing import List, Optional, TextIO, Tuple, Union
 
 from openpyxl.chartsheet import Chartsheet
 
@@ -22,6 +22,7 @@ from .image_extraction import extract_images_from_sheet, unique_file_names
 from .shape_svg import write_shape_svg
 from .strikethrough import StrikethroughReader
 from .formula_list import FormulaReader, formula_block, formula_lines
+from .workbook_source import WorkbookBytes, workbook_path
 from .csv_export import coords_to_excel_range, write_csv_markdown, extract_print_area_for_csv
 
 def _split_file_name(sheet_name: str) -> str:
@@ -29,15 +30,25 @@ def _split_file_name(sheet_name: str) -> str:
     return "".join(c if c.isalnum() or c in (' ', '-', '_') else '_' for c in sheet_name)
 
 
-def run(input_path: str, output_path: Optional[str], args):
+def run(input_path: Union[str, WorkbookBytes], output_path: Union[str, TextIO, None], args):
     """Excel→Markdown変換のメイン処理を実行する。
 
     ``args`` には argparse.Namespace (CLI 経由) または ConversionConfig
     (ライブラリ呼び出し / ExcelConverter 経由) のいずれも渡せる。両者は
     同じ属性インタフェースを持つが、内部処理は ConversionConfig に
     正規化して扱う (Issue #16 Phase 4)。
+
+    ``input_path`` には、パスの代わりに WorkbookBytes (メモリ上のブック) も渡せる。
+    ``output_path`` には、パスの代わりにテキストの書き込み先 (io.StringIO など) も渡せる。
+    その場合、Markdownをそこに書いて None を返す。split_by_sheet とは併用できない。
     """
     config = args if isinstance(args, ConversionConfig) else ConversionConfig.from_args(args)
+    input_file = workbook_path(input_path)
+    stream = None
+    if hasattr(output_path, "write"):
+        stream, output_path = output_path, None
+        if config.split_by_sheet:
+            raise ValueError("split_by_sheet cannot be used when writing to a stream")
 
     # ワークブック読み込み
     wb = load_workbook_safe(input_path, read_only=config.read_only, data_only=config.value_mode != "formula")
@@ -55,7 +66,7 @@ def run(input_path: str, output_path: Optional[str], args):
         sheet_footnotes_dict = {}
     else:
         md_lines = []
-        md_lines.append(f"# 変換結果: {Path(input_path).name}")
+        md_lines.append(f"# 変換結果: {input_file.name}")
         md_lines.append("")
         md_lines.append(f"- 仕様バージョン: {VERSION}")
         md_lines.append(f"- シート数: {len(sheets)}")
@@ -75,8 +86,8 @@ def run(input_path: str, output_path: Optional[str], args):
     opts = config.to_opts_dict()
 
     # CSV Markdown出力の準備
-    csv_output_dir = opts.get("csv_output_dir") or str(Path(input_path).parent)
-    csv_basename = Path(input_path).stem
+    csv_output_dir = opts.get("csv_output_dir") or str(input_file.parent)
+    csv_basename = input_file.stem
     csv_markdown_data = {}
     chart_sheets: List[str] = []  # グラフだけのため変換しないシート
     csv_areas = {}  # 出力するはずのシートと範囲（検証用）
@@ -127,7 +138,7 @@ def run(input_path: str, output_path: Optional[str], args):
                     current_md_lines.append(f"# {sname}")
                     current_md_lines.append("")
                     current_md_lines.append(f"- 仕様バージョン: {VERSION}")
-                    current_md_lines.append(f"- 元ファイル: {Path(input_path).name}")
+                    current_md_lines.append(f"- 元ファイル: {input_file.name}")
                     current_md_lines.append("\n---\n")
                     sheet_md_dict[sname] = current_md_lines
                     sheet_footnotes_dict[sname] = []
@@ -192,7 +203,7 @@ def run(input_path: str, output_path: Optional[str], args):
 
             # 人の確認用の図形のSVG（指定時のみ、Markdownとは別のファイル）
             if opts.get("shape_svg", False):
-                svg_parent = csv_output_dir if not emit_normal_md else Path(output_path or input_path).parent
+                svg_parent = csv_output_dir if not emit_normal_md or stream is not None else Path(output_path or input_file).parent
                 write_shape_svg(ws, areas, opts, drawing_index, Path(svg_parent) / f"{csv_basename}_shapes")
 
             # 通常Markdown用のテーブル検出・抽出・整形
@@ -350,8 +361,8 @@ def run(input_path: str, output_path: Optional[str], args):
             try:
                 if split_by_sheet:
                     # シートごと分割出力
-                    output_dir = Path(output_path).parent if output_path else Path(input_path).parent
-                    output_basename = Path(output_path).stem if output_path else Path(input_path).stem
+                    output_dir = Path(output_path).parent if output_path else input_file.parent
+                    output_basename = Path(output_path).stem if output_path else input_file.stem
                     output_files = []
 
                     for sname in sheets:
@@ -373,7 +384,10 @@ def run(input_path: str, output_path: Optional[str], args):
                     # 通常モード: 単一ファイルに全シート出力
                     csv_file = write_csv_markdown(wb, csv_markdown_data, csv_basename, opts, csv_output_dir,
                                                   source_path=input_path, expected_areas=csv_areas,
-                                                  chart_sheets=chart_sheets, not_converted=not_converted)
+                                                  chart_sheets=chart_sheets, not_converted=not_converted,
+                                                  stream=stream)
+                    if stream is not None:
+                        return None
                     return csv_file or "CSV markdown output completed"
             except Exception as e:
                 warn(f"CSV markdown output failed: {e}")
@@ -385,8 +399,8 @@ def run(input_path: str, output_path: Optional[str], args):
     # 通常Markdown出力モード
     if split_by_sheet:
         # シートごと分割出力
-        output_dir = Path(output_path).parent if output_path else Path(input_path).parent
-        output_basename = Path(output_path).stem if output_path else Path(input_path).stem
+        output_dir = Path(output_path).parent if output_path else input_file.parent
+        output_basename = Path(output_path).stem if output_path else input_file.stem
         output_files = []
 
         for sname in sheets:
@@ -398,8 +412,11 @@ def run(input_path: str, output_path: Optional[str], args):
 
         return "\n".join([f"シートごとに分割して出力しました:"] + output_files)
     else:
+        if stream is not None:
+            stream.write("\n".join(md_lines))
+            return None
         # 通常モード: 単一ファイルに出力
         if not output_path:
-            output_path = str(Path(input_path).with_suffix(".md"))
+            output_path = str(input_file.with_suffix(".md"))
         Path(output_path).write_text("\n".join(md_lines), encoding="utf-8")
         return output_path

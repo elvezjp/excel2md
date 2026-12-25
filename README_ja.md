@@ -134,6 +134,12 @@ excel2md input.xlsx --csv-output-dir ./output
 # 画像: ./output/input_images/
 ```
 
+**標準入力から読み、標準出力に書く:**
+```bash
+rclone cat remote:folder/book.xlsx | excel2md - --input-name book.xlsx -o -
+```
+変換の途中も含めて、ブックと変換結果をディスクに書きません。画像は標準出力に書けないため抽出せず、「出力していない情報」に記載します。画像も必要な場合は、`--csv-output-dir` で画像の出力先を指定してください。
+
 **標準Markdownのみ出力（CSV出力なし）:**
 ```bash
 excel2md input.xlsx -o output.md --no-csv-markdown-enabled
@@ -185,6 +191,7 @@ uv sync
 
 | オプション | デフォルト | 説明 |
 |--------|---------|-------------|
+| `--input-name` | stdin | 入力に `-`（標準入力）を指定したときの、元のファイル名。見出し、「元ファイル」、出力ファイルの名前に使う |
 | `--split-by-sheet` | false | シートごとに個別ファイルを生成 |
 | `--csv-markdown-enabled` | true | CSVマークダウン出力を有効化 |
 | `--csv-output-dir` | 入力ファイルと同じ | CSVマークダウンと画像の出力先ディレクトリ |
@@ -193,7 +200,7 @@ uv sync
 | `--csv-front-matter` | false | 元のファイルとハッシュ値、シートの範囲、変換した版と日時、照合の結果を、CSV出力の先頭にYAMLで書く |
 | `--image-extraction` | true | 画像抽出を有効化（CSVマークダウンのみ） |
 | `--hidden-policy` | ignore | 非表示の行と列の扱い。既定では値を出力する。`exclude` では、行と列を残し、値を空にする |
-| `-o`, `--output` | - | 標準Markdownの出力ファイルパス（`--no-csv-markdown-enabled` を付けたときに使う）。CSVマークダウンでは、`--split-by-sheet` で分けたファイルの名前の先頭にだけ使われる |
+| `-o`, `--output` | - | 標準Markdownの出力ファイルパス（`--no-csv-markdown-enabled` を付けたときに使う）。CSVマークダウンでは、`--split-by-sheet` で分けたファイルの名前の先頭にだけ使われる。`-` を指定すると、どちらの形式も標準出力に書く（`--split-by-sheet` とは併用できない） |
 
 ### ハイパーリンク形式
 

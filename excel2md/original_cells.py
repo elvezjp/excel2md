@@ -23,6 +23,7 @@ from .cell_utils import data_table_formula
 from .drawing_index import resolve_target
 from .drawing_shapes import iter_shapes
 from .number_format import JAPANESE_BUILTIN_FORMATS, serial_to_date
+from .workbook_source import workbook_file
 
 Cell = Tuple[int, int]
 _RAISED = {"superscript": "上付き", "subscript": "下付き"}
@@ -72,7 +73,7 @@ class OriginalWorkbook:
     """xlsx / xlsm を直接読む。シートは sheet() を呼んだときに読む。"""
 
     def __init__(self, source):
-        self._zip = zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source)
+        self._zip = zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else workbook_file(source))
         self._names = set(self._zip.namelist())
         # ブック、共有文字列、書式の場所は、決まった名前ではなく関連付けから求める
         book = next((path for _, kind, path in self._relationships("") if kind == "officeDocument"), None)
