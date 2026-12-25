@@ -24,7 +24,8 @@ from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_ISO8601, from
 from .cell_utils import format_as_excel, format_date, normalize_numeric_text, normalize_text, shorten_text
 from .config import ConversionConfig
 from .formula_list import LABEL as FORMULA_LABEL, formula_lines
-from .front_matter import file_hash, recorded_hash, set_verified, sheets_section, split_front_matter
+from .front_matter import (file_hash, recorded_hash, recorded_sheets, set_verified, sheets_section,
+                           split_front_matter)
 from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
 from .output import warn
 from .strikethrough import LABEL as STRIKETHROUGH_LABEL, strikethrough_note, struck_parts
@@ -347,7 +348,7 @@ def _compare(excel_path: str, csv_md_path: str, areas: Dict[str, Area], opts: Di
     errors = [f"シート「{s['name']}」 {error}" for s in sheets for error in s["errors"]]
     errors += [f"シート「{name}」 出力の対象ではないシートがCSVにある" for name in parsed if name not in areas]
     front = output["front_matter"]
-    if front and sheets_section({n: a for n, a in areas.items() if parsed.get(n) is not None}) not in front:
+    if front and recorded_sheets(front) != sheets_section({n: a for n, a in areas.items() if parsed.get(n) is not None}):
         errors.append("先頭のYAMLにあるシートの名前か範囲が違う")
     settings = {name: opts[name] for name in _SETTINGS if opts[name] != _default_opts()[name]}
     return {

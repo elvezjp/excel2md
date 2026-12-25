@@ -128,7 +128,13 @@ def test_a_changed_source_is_reported(path, tmp_path, monkeypatch, capsys):
         assert "- **原本の変更**: " in file.read()
 
 
-def test_wrong_ranges_are_found(path, tmp_path):
-    output, _ = convert(path, tmp_path)
-    edit(output, lambda text: text.replace('range: "B3:C4"', 'range: "A1:B2"'))
+@pytest.mark.parametrize("old, new", [
+    ('range: "B3:C4"', 'range: "A1:B2"'),
+    ('range: "A1:A1"\n', 'range: "A1:A1"\n  - name: "ないシート"\n    range: "A1:A1"\n'),
+    ('  - name: "条件"\n    range: "A1:A1"\n', ""),
+])
+def test_wrong_sheets_are_found(path, tmp_path, old, new):
+    output, markdown = convert(path, tmp_path)
+    assert old in markdown
+    edit(output, lambda text: text.replace(old, new))
     assert verify_csv_markdown(str(path), output)["validation"]["errors"] == ["先頭のYAMLにあるシートの名前か範囲が違う"]

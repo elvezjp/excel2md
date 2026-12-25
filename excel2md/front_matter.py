@@ -80,6 +80,12 @@ def set_verified(text: str, result: Dict[str, Any]) -> str:
             f"  sheets_with_omissions: {_list(names('notes'))}\n---\n\n")
 
 
+def recorded_sheets(text: str) -> str:
+    """書かれている sheets_section()。"""
+    match = re.search(r"^sheets:\n(?: .*\n)*", text, re.M)
+    return match[0] if match else ""
+
+
 def recorded_hash(text: str) -> str:
     """変換したときの原本のハッシュ値。"""
     match = re.search(r'^  sha256: "([0-9a-f]{64})"$', text, re.M)
