@@ -19,6 +19,7 @@ Point = Tuple[float, float]
 Transform = Callable[[Point], Point]
 
 _XDR = "{%s}" % _DRAWINGML_NS["xdr"]
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 
 _EMU_PER_PIXEL = 9525
 # 線の端が図形に「触れている」とみなす距離
@@ -31,9 +32,10 @@ _LABEL_AMBIGUITY_RATIO = 1.5
 
 @dataclass
 class Shape:
-    """線以外の図形。rect は (左, 上, 右, 下) で単位はEMU。"""
+    """線以外の図形。text は図形自身の文字、rect は (左, 上, 右, 下) で単位はEMU。"""
     element: ET.Element
     id: str
+    text: str
     rect: Optional[Tuple[float, float, float, float]]
 
 
@@ -71,6 +73,22 @@ def _walk(parent, anchor, transform, in_group):
             yield child, anchor, transform, in_group
         elif child.tag == _XDR + "grpSp":
             yield from _walk(child, anchor, _group_transform(child, transform), True)
+        elif child.tag == _MC + "AlternateContent":
+            # 同じ図形の新旧2通りの表現なので、片方だけを読む
+            content = child.find(_MC + "Choice")
+            if content is None:
+                content = child.find(_MC + "Fallback")
+            if content is not None:
+                yield from _walk(content, anchor, transform, in_group)
+
+
+def _number(value: Optional[str], default: float = 0.0) -> float:
+    """壊れた値があっても残りの図形を出力できるよう、読めない数値は既定値にする。"""
+    try:
+        number = float(value) if value is not None else default
+    except ValueError:
+        return default
+    return number if math.isfinite(number) else default
 
 
 def _xfrm_values(xfrm, off_tag="a:off", ext_tag="a:ext"):
@@ -78,15 +96,15 @@ def _xfrm_values(xfrm, off_tag="a:off", ext_tag="a:ext"):
     ext = xfrm.find(ext_tag, _DRAWINGML_NS)
     if off is None or ext is None:
         return None
-    return (float(off.get("x", 0)), float(off.get("y", 0)),
-            float(ext.get("cx", 0)), float(ext.get("cy", 0)))
+    return (_number(off.get("x")), _number(off.get("y")),
+            _number(ext.get("cx")), _number(ext.get("cy")))
 
 
 def _box_transform(xfrm, x, y, w, h) -> Transform:
     """反転してから回転する。どちらも枠の中心が基準。"""
     flip_h = xfrm.get("flipH") in ("1", "true")
     flip_v = xfrm.get("flipV") in ("1", "true")
-    angle = math.radians(float(xfrm.get("rot", 0)) / 60000)
+    angle = math.radians(_number(xfrm.get("rot")) / 60000)
     cx, cy = x + w / 2, y + h / 2
 
     def apply(p: Point) -> Point:
@@ -142,7 +160,7 @@ def _connector_unit_path(element) -> List[Point]:
     for guide in element.iterfind(".//a:gd", _DRAWINGML_NS):
         parts = guide.get("fmla", "").split()
         if len(parts) == 2 and parts[0] == "val":
-            adjust[guide.get("name")] = float(parts[1]) / 100000
+            adjust[guide.get("name")] = _number(parts[1], 50000) / 100000
     a1, a2, a3 = (adjust.get(name, 0.5) for name in ("adj1", "adj2", "adj3"))
     if kind.endswith("Connector2"):
         return [(0, 0), (1, 0), (1, 1)]
@@ -216,11 +234,12 @@ def _point_rect_distance(p: Point, rect, filled: bool) -> float:
 
 def _shape_at(point: Point, shapes: List[Shape]) -> Optional[str]:
     """端点が触れている図形。同じくらい近い図形が複数あれば None。"""
-    rects = [s.rect for s in shapes]
     touching = []
     for shape in shapes:
+        if _point_rect_distance(point, shape.rect, filled=True) > _ENDPOINT_TOLERANCE:
+            continue
         # 他の図形を囲む枠は、内側ではなく枠線に触れたときだけ対象にする
-        is_frame = any(_contains(shape.rect, r) for r in rects)
+        is_frame = any(_contains(shape.rect, other.rect) for other in shapes)
         distance = _point_rect_distance(point, shape.rect, filled=not is_frame)
         if distance <= _ENDPOINT_TOLERANCE:
             touching.append((is_frame, distance, shape.id))
@@ -267,16 +286,27 @@ def resolve_line_ends(lines: List[Line], shapes: List[Shape]) -> None:
         line.inferred = line.is_resolved
 
 
-def attach_labels(lines: List[Line], texts: List[Tuple[Shape, str]]) -> Tuple[Set[str], Dict[str, List[Line]]]:
+def attach_labels(
+    lines: List[Line], texts: List[Shape], node_ids: Set[str],
+) -> Tuple[List[Shape], List[Tuple[str, List[Line]]]]:
     """線のそばの文字を線に付ける。
 
+    Args:
+        lines: つながり先を解決済みの線
+        texts: 文字だけの図形
+        node_ids: ノードとして出力する図形のID。両端がこれに含まれる線だけが出力される
+
     Returns:
-        (線に付けた文字の図形ID, 1本に決められなかった文字の図形ID → 候補の線)
+        (線に付けた文字の図形, [(線に付けられなかった文字, 近くの線)])
     """
-    candidates = [line for line in lines if line.path and line.is_resolved]
-    attached: Set[str] = set()
-    ambiguous: Dict[str, List[Line]] = {}
-    for shape, text in texts:
+    def is_drawn(line):
+        return line.start_id in node_ids and line.end_id in node_ids
+
+    # 矢印のない線は、罫線や縦線にも使われるため、つながりが分かるものだけを対象にする
+    candidates = [line for line in lines if line.path and (line.has_arrow or is_drawn(line))]
+    attached: List[Shape] = []
+    unattached: List[Tuple[str, List[Line]]] = []
+    for shape in texts:
         left, top, right, bottom = shape.rect
         center = ((left + right) / 2, (top + bottom) / 2)
         half_w, half_h = (right - left) / 2, (bottom - top) / 2
@@ -291,11 +321,15 @@ def attach_labels(lines: List[Line], texts: List[Tuple[Shape, str]]) -> Tuple[Se
             continue
         if len(near) > 1 and near[1][0] <= near[0][0] * _LABEL_AMBIGUITY_RATIO:
             limit = near[0][0] * _LABEL_AMBIGUITY_RATIO
-            ambiguous[shape.id] = [candidates[i] for d, i in near if d <= limit]
+            unattached.append((shape.text, [candidates[i] for d, i in near if d <= limit]))
             continue
-        candidates[near[0][1]].labels.append(text)
-        attached.add(shape.id)
-    return attached, ambiguous
+        nearest = candidates[near[0][1]]
+        if is_drawn(nearest):
+            nearest.labels.append(shape.text)
+            attached.append(shape)
+        else:
+            unattached.append((shape.text, [nearest]))
+    return attached, unattached
 
 
 def _path_touches_rect(path: List[Point], center: Point, half_w: float, half_h: float) -> bool:

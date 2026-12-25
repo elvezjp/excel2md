@@ -3,6 +3,7 @@
 仕様書参照: spec_appendix.md §C.4
 座標はピクセルで書き、DrawingMLへ書き出すときにEMUへ変換する。
 """
+import time
 import zipfile
 
 import openpyxl
@@ -10,6 +11,7 @@ import pytest
 
 from excel2md.mermaid_generator import _v14_extract_shapes_to_mermaid
 
+MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 NS = ('xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
       'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"')
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -108,6 +110,34 @@ class TestGroups:
         assert 's2 -->|"推定"| s3' in out
 
 
+class TestRobustness:
+    def test_shape_in_alternate_content_is_read_once(self, to_mermaid):
+        wrapped = (f'<mc:AlternateContent xmlns:mc="{MC}"><mc:Choice Requires="a14">{B}</mc:Choice>'
+                   f'<mc:Fallback>{shape(3, "代替", 300, 0)}</mc:Fallback></mc:AlternateContent>')
+        out = to_mermaid(A, wrapped, line(4, 100, 20, 200, 0, 2, 3))
+        assert 's3["B"]' in out and "s2 --> s3" in out
+        assert "代替" not in out
+
+    def test_broken_position_does_not_lose_the_whole_drawing(self, to_mermaid):
+        broken = shape(5, "C", 0, 100).replace('<a:off x="0"', '<a:off x="不正"')
+        out = to_mermaid(A, B, broken, line(4, 100, 20, 200, 0, 2, 3))
+        assert 's5["C"]' in out and "s2 --> s3" in out
+
+    def test_shapes_sharing_an_id_are_all_kept(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 100, 20, 200, 0, 2, 3),
+                         label(7, "はい", 180, 0), shape(7, "C", 0, 200))
+        assert '|"はい"|' in out and '["C"]' in out
+
+    def test_large_drawing_finishes_quickly(self, to_mermaid):
+        rows = range(300)
+        boxes = [shape(1000 + 2 * r + c, f"{r}-{c}", c * 300, r * 60) for r in rows for c in (0, 1)]
+        arrows = [line(5000 + r, 100, r * 60 + 20, 200, 0) for r in rows]
+        start = time.perf_counter()
+        out = to_mermaid(*boxes, *arrows)
+        assert time.perf_counter() - start < 5
+        assert out.count("推定") == 300
+
+
 class TestUnconnectedLines:
     def test_ends_touching_shapes_are_resolved_and_marked(self, to_mermaid):
         out = to_mermaid(A, B, line(4, 105, 20, 190, 0))
@@ -184,3 +214,19 @@ class TestLineLabels:
     def test_connected_text_box_stays_a_node(self, to_mermaid):
         out = to_mermaid(A, label(3, "B", 300, 10), line(4, 100, 20, 200, 0, 2, 3))
         assert 's3["B"]' in out and "s2 --> s3" in out
+
+    def test_text_of_a_line_that_is_not_drawn_is_kept(self, to_mermaid):
+        # 接続先が画像などで、Mermaidのノードにならない線
+        out = to_mermaid(A, line(4, 100, 20, 200, 0, 2, 999), label(5, "はい", 180, 0))
+        assert 's5["はい"]' in out
+        assert "%% つながり先を特定できない線: 「A」 → 不明" in out
+
+    def test_text_nearest_to_an_unresolved_line_is_not_given_to_another(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 100, 12, 200, 0, 2, 3), line(6, 100, 38, 120, 0),
+                         label(5, "はい", 140, 24, h=24))
+        assert "s2 --> s3" in out
+        assert 's5["はい"]' in out
+
+    def test_empty_text_box_does_not_label_a_line(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 100, 20, 200, 0, 2, 3), label(5, "", 180, 0))
+        assert "s2 --> s3" in out

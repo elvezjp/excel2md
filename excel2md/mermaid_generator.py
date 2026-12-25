@@ -180,7 +180,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                 name = cNvPr.get("name") if cNvPr is not None else None
 
                 # テキスト取得（優先順位1: txBody、優先順位2: bbox近傍、優先順位3: 名前）
-                text = get_text_from_txBody(sp)
+                text = own_text = get_text_from_txBody(sp)
                 if not text:
                     text = text_from_bbox(bbox)
                 if not text:
@@ -207,7 +207,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                         shape_type = "connector"
 
                 nodes.append({"id": _id, "name": name, "text": text, "bbox": bbox, "type": shape_type})
-                shapes.append(Shape(sp, _id, shape_rect(sp, transform)))
+                shapes.append(Shape(sp, _id, own_text, shape_rect(sp, transform)))
             else:
                 lines_found.append(read_line(element, transform))
 
@@ -217,12 +217,13 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
         connected = {i for line in lines_found for i in (line.start_id, line.end_id) if i}
         text_of = {n["id"]: n["text"] for n in nodes}
         plain_texts = [s for s in shapes
-                       if s.id not in connected and s.rect and is_plain_text(s.element)]
-        plain_ids = {s.id for s in plain_texts}
-        resolve_line_ends(lines_found, [s for s in shapes if s.id not in plain_ids])
-        attached, ambiguous = attach_labels(
-            lines_found, [(s, text_of[s.id]) for s in plain_texts if text_of[s.id]])
-        nodes = [n for n in nodes if n["id"] not in attached]
+                       if s.id not in connected and s.rect and s.text and is_plain_text(s.element)]
+        # IDが重複したブックもあるため、IDではなく図形そのもので見分ける
+        plain_keys = {id(s) for s in plain_texts}
+        resolve_line_ends(lines_found, [s for s in shapes if id(s) not in plain_keys])
+        attached, unattached = attach_labels(lines_found, plain_texts, set(text_of))
+        attached_keys = {id(s) for s in attached}
+        nodes = [n for n, s in zip(nodes, shapes) if id(s) not in attached_keys]
 
         # Build Mermaid code
         direction = opts.get("mermaid_direction", "TD")
@@ -318,9 +319,9 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
 
         if attached:
             comments.insert(0, "  %% 線の文字は、図形の位置から対応付けたもの（推定）")
-        for shape_id, candidates in ambiguous.items():
+        for text, candidates in unattached:
             near = "、".join(describe(line) for line in candidates)
-            comments.append(f"  %% どの線の文字か特定できない: 「{one_line(text_of[shape_id])}」（近くの線: {near}）")
+            comments.append(f"  %% どの線の文字か特定できない: 「{one_line(text)}」（近くの線: {near}）")
         lines.extend(comments)
 
         lines.append("```")
