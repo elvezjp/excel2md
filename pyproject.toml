@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "excel2md"
-version = "2.3.0"
+version = "3.0.0"
 description = "Excel to Markdown converter with CSV markdown output support"
 readme = "README.md"
 requires-python = ">=3.11"

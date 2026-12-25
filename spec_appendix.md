@@ -620,14 +620,14 @@ source:
   file: "受注登録_設計書.xlsx"
   sha256: "09132e18…（64文字）"
 generated:
-  by: "excel2md/2.3.0"
+  by: "excel2md/3.0.0"
   at: "2026-04-01T09:30:00+09:00"
 sheets:
   - name: "画面項目"
     range: "B2:I15"
 sheets_not_converted: ["受注件数の推移"]
 verified:
-  by: "excel2md-verify/2.3.0"
+  by: "excel2md-verify/3.0.0"
   at: "2026-04-01T09:30:00+09:00"
   status: "OK"
   sheets_with_errors: []
