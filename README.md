@@ -66,6 +66,13 @@ This generates:
 
 ### Common Examples
 
+**Show all options and the version:**
+```bash
+excel2md --help
+excel2md --version
+```
+If the `excel2md` command is not on your PATH, use `python -m excel2md`.
+
 **Convert with Mermaid flowchart support:**
 ```bash
 excel2md input.xlsx --mermaid-enabled
@@ -182,7 +189,9 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--header-detection` | first_row | Treat first row as header |
+| `--header-detection` | first_row | How to choose the header row (none / first_row / heuristic) |
+| `--value-mode` | display | Output displayed values, formulas, or both (display / formula / both) |
+| `-q`, `--quiet` | off | Show only warnings and errors, not progress |
 | `--align-detection` | numbers_right | Right-align numeric columns |
 | `--max-cells-per-table` | 200000 | Maximum cells per table |
 | `--no-print-area-mode` | used_range | Behavior when print area not set |

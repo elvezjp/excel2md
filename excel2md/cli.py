@@ -19,90 +19,108 @@ from .runner import convert_and_write, convert_workbook, summarize_paths, write_
 from . import __version__ as VERSION
 
 
-def build_argparser():
-    p = argparse.ArgumentParser(description=f"Excel -> Markdown converter (Spec v{VERSION})")
-    p.add_argument("input", help="Path to .xlsx/.xlsm file, or - to read it from standard input")
-    p.add_argument("-o", "--output", help="Path to output .md file, or - for standard output (default: next to the input file)")
-    p.add_argument("--input-name", default="stdin.xlsx", metavar="NAME", help="File name to record when reading from standard input (default: stdin.xlsx)")
-    # Spec defaults
-    p.add_argument("--no-print-area-mode", choices=["used_range","entire_sheet_range","skip_sheet"], default="used_range")
-    p.add_argument("--value-mode", choices=["display","formula","both"], default="display")
-    p.add_argument("--merge-policy", choices=["expand","repeat","warn","top_left_only"], default="top_left_only")
-    p.add_argument("--hyperlink-mode", choices=["inline","inline_plain","footnote","both","text_only"], default="footnote")
-    p.add_argument("--header-detection", choices=["none","first_row","heuristic"], default="first_row")
-    p.add_argument("--mermaid-enabled", action="store_true", default=False)
-    p.add_argument("--mermaid-detect-mode", choices=["none","column_headers","heuristic","shapes"], default="shapes")
-    p.add_argument("--mermaid-diagram-type", choices=["flowchart","sequence","state"], default="flowchart")
-    p.add_argument("--mermaid-direction", choices=["TD","LR","BT","RL"], default="TD")
-    p.add_argument("--mermaid-keep-source-table", action="store_true", default=True)
-    p.add_argument("--no-mermaid-keep-source-table", dest="mermaid_keep_source_table", action="store_false")
-    p.add_argument("--mermaid-dedupe-edges", action="store_true", default=True)
-    p.add_argument("--no-mermaid-dedupe-edges", dest="mermaid_dedupe_edges", action="store_false")
-    p.add_argument("--mermaid-node-id-policy", choices=["auto","shape_id","explicit"], default="auto")
-    p.add_argument("--mermaid-group-column-behavior", choices=["subgraph","ignore"], default="subgraph")
-    p.add_argument("--mermaid-columns", default="From,To,Label,Group,Note")
-    p.add_argument("--mermaid-heuristic-min-rows", type=int, default=3)
-    p.add_argument("--mermaid-heuristic-arrow-ratio", type=float, default=0.3)
-    p.add_argument("--mermaid-heuristic-len-median-ratio-min", type=float, default=0.4)
-    p.add_argument("--mermaid-heuristic-len-median-ratio-max", type=float, default=2.5)
-    p.add_argument("--dispatch-skip-code-and-mermaid-on-fallback", action="store_true", default=True)
-    p.add_argument("--no-dispatch-skip-code-and-mermaid-on-fallback", dest="dispatch_skip_code_and_mermaid_on_fallback", action="store_false")
+def build_argparser() -> argparse.ArgumentParser:
+    """引数の定義。変換設定の既定値は ConversionConfig から取り、二重に持たない。"""
+    defaults = ConversionConfig()
+    p = argparse.ArgumentParser(
+        prog="excel2md",
+        usage="%(prog)s [options] input",
+        description="Convert Excel workbooks (.xlsx / .xlsm) to Markdown.",
+        epilog=(
+            "examples:\n"
+            "  excel2md book.xlsx                     write book_csv.md and book_images/ next to the input\n"
+            "  excel2md book.xlsx -o out/spec.md      choose the output file\n"
+            "  excel2md book.xlsx --mermaid-enabled   also convert shapes to Mermaid flowcharts\n"
+            "  excel2md - -o - < book.xlsx            read standard input, write standard output"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
 
-    p.add_argument("--hidden-policy", choices=["ignore","include","exclude"], default="ignore")
-    p.add_argument("--strip-whitespace", action="store_true", default=True)
-    p.add_argument("--no-strip-whitespace", dest="strip_whitespace", action="store_false")
-    p.add_argument("--escape-pipes", action="store_true", default=True)
-    p.add_argument("--no-escape-pipes", dest="escape_pipes", action="store_false")
-    p.add_argument("--date-format-override", default=None)
-    p.add_argument("--date-default-format", default="YYYY-MM-DD")
-    p.add_argument("--numeric-thousand-sep", choices=["keep","remove"], default="keep")
-    p.add_argument("--percent-format", choices=["keep","numeric"], default="keep")
-    p.add_argument("--percent-divide-100", action="store_true", help="When percent-format=numeric, divide by 100 (e.g., 12%% -> 0.12)")
-    p.add_argument("--currency-symbol", choices=["keep","strip"], default="keep")
-    p.add_argument("--align-detection", choices=["none","numbers_right"], default="numbers_right")
-    p.add_argument("--numbers-right-threshold", type=float, default=0.8)
-    p.add_argument("--max-sheet-count", type=int, default=0)
-    p.add_argument("--max-cells-per-table", type=int, default=200000)
-    p.add_argument("--max-cells-per-sheet", type=int, default=2000000, help="Drop rows beyond this many cells per sheet (default: 2000000, 0: no limit)")
-    p.add_argument("--max-uncompressed-mb", type=int, default=1024, help="Refuse workbooks that unzip to more than this size (default: 1024, 0: no limit)")
-    p.add_argument("--sort-tables", choices=["document_order"], default="document_order")
-    p.add_argument("--footnote-scope", choices=["book","sheet"], default="book")
-    p.add_argument("--locale", default="ja-JP")
-    p.add_argument("--markdown-escape-level", choices=["safe","minimal","aggressive"], default="safe")
-    p.add_argument("--read-only", action="store_true", help="Use openpyxl read_only=True (styles may be limited)")
-    p.add_argument("--prefer-excel-display", action="store_true", default=True, help="Format numbers and times as Excel displays them (default: True)")
-    p.add_argument("--no-prefer-excel-display", dest="prefer_excel_display", action="store_false", help="Output raw stored values instead of Excel's displayed values")
+    def add(group, name, help, **kwargs):
+        default = getattr(defaults, name[2:].replace("-", "_"))
+        shown = "none" if default is None else f"'{default}'" if default == "" else default
+        if isinstance(default, bool):
+            kwargs["action"] = argparse.BooleanOptionalAction
+            shown = "on" if default else "off"
+        group.add_argument(name, default=default, help=f"{help} (default: {shown})".replace("%", "%%"), **kwargs)
 
-    # CSV Markdown output options
-    p.add_argument("--csv-output-dir", default=None, help="CSV markdown output directory (default: same as input file)")
-    p.add_argument("--csv-apply-merge-policy", action="store_true", default=True, help="Apply merge_policy to CSV data extraction")
-    p.add_argument("--no-csv-apply-merge-policy", dest="csv_apply_merge_policy", action="store_false")
-    p.add_argument("--csv-normalize-values", action="store_true", default=True, help="Apply numeric normalization to CSV values")
-    p.add_argument("--no-csv-normalize-values", dest="csv_normalize_values", action="store_false")
-    p.add_argument("--csv-markdown-enabled", action="store_true", default=True, help="Enable CSV markdown output (default: True)")
-    p.add_argument("--no-csv-markdown-enabled", dest="csv_markdown_enabled", action="store_false")
-    p.add_argument("--csv-include-metadata", action="store_true", default=True, help="Include validation metadata in CSV markdown output (default: True)")
-    p.add_argument("--no-csv-include-metadata", dest="csv_include_metadata", action="store_false")
-    p.add_argument("--csv-include-description", action="store_true", default=True, help="Include description section in CSV markdown output (default: True)")
-    p.add_argument("--no-csv-include-description", dest="csv_include_description", action="store_false")
+    p.add_argument("input", help="path to an .xlsx/.xlsm file, or - to read it from standard input")
+    p.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
+    p.add_argument("-q", "--quiet", action="store_true", help="show only warnings and errors, not progress")
 
-    # Image extraction options
-    p.add_argument("--image-extraction", action="store_true", default=True, help="Enable image extraction from Excel (default: True)")
-    p.add_argument("--no-image-extraction", dest="image_extraction", action="store_false")
+    g = p.add_argument_group("output")
+    g.add_argument("-o", "--output", help="output .md file, or - for standard output (default: next to the input file)")
+    g.add_argument("--input-name", default="stdin.xlsx", metavar="NAME", help="file name to record when reading from standard input (default: stdin.xlsx)")
+    add(g, "--csv-output-dir", "directory for CSV Markdown and images when -o is not given", metavar="DIR")
+    add(g, "--csv-markdown-enabled", "write each sheet as one CSV block; use --no-csv-markdown-enabled for Markdown tables")
+    add(g, "--split-by-sheet", "write one file per sheet")
+    add(g, "--image-extraction", "extract images (CSV Markdown only)")
+    add(g, "--csv-include-description", "include the section that explains the CSV format to AI")
+    add(g, "--csv-include-metadata", "include the validation metadata section")
 
-    # Sheet output options
-    p.add_argument("--split-by-sheet", action="store_true", default=False, help="Split output by sheet (generate separate file for each sheet)")
+    g = p.add_argument_group("what to convert")
+    add(g, "--no-print-area-mode", "range to convert when a sheet has no print area", choices=["used_range", "entire_sheet_range", "skip_sheet"])
+    add(g, "--hidden-policy", "exclude: leave out hidden sheets, rows and columns; ignore / include: convert them as well", choices=["ignore", "include", "exclude"])
+    add(g, "--max-sheet-count", "convert only the first N sheets (0: all)", type=int, metavar="N")
+    add(g, "--max-cells-per-sheet", "drop the rows beyond this many cells per sheet (0: no limit)", type=int, metavar="N")
+    add(g, "--max-cells-per-table", "cut off each Markdown table at this many cells", type=int, metavar="N")
+    add(g, "--max-uncompressed-mb", "refuse workbooks that unzip to more than this size (0: no limit)", type=int, metavar="MB")
+    add(g, "--read-only", "load with less memory; formulas, images without DrawingML and some styles are not available")
 
+    g = p.add_argument_group("cell values")
+    add(g, "--value-mode", "output displayed values, formulas, or both", choices=["display", "formula", "both"])
+    add(g, "--prefer-excel-display", "format numbers and times as Excel displays them instead of the stored values")
+    add(g, "--merge-policy", "top_left_only: value in the top-left cell of a merged range; others: value in every cell", choices=["expand", "repeat", "warn", "top_left_only"])
+    add(g, "--csv-apply-merge-policy", "apply --merge-policy to CSV Markdown")
+    add(g, "--csv-normalize-values", "apply the number options below to CSV Markdown")
+    add(g, "--strip-whitespace", "strip spaces around cell values")
+    add(g, "--date-default-format", "date format; the time is appended when the cell shows one", metavar="FORMAT")
+    add(g, "--date-format-override", "date format used as is for every date", metavar="FORMAT")
+    add(g, "--numeric-thousand-sep", "thousands separators in numbers", choices=["keep", "remove"])
+    add(g, "--percent-format", "numeric: remove the percent sign", choices=["keep", "numeric"])
+    add(g, "--percent-divide-100", "with --percent-format numeric, divide by 100 (12% -> 0.12)")
+    add(g, "--currency-symbol", "currency symbols in numbers", choices=["keep", "strip"])
+
+    g = p.add_argument_group("links and Markdown tables")
+    add(g, "--hyperlink-mode", "how to write links; CSV Markdown writes footnote and both as inline_plain", choices=["inline", "inline_plain", "footnote", "both", "text_only"])
+    add(g, "--footnote-scope", "number footnotes through the workbook or per sheet", choices=["book", "sheet"])
+    add(g, "--header-detection", "use the first row as the table header; heuristic: only if it looks like one", choices=["none", "first_row", "heuristic"])
+    add(g, "--align-detection", "right-align numeric columns", choices=["none", "numbers_right"])
+    add(g, "--numbers-right-threshold", "ratio of numbers that makes a column numeric", type=float, metavar="RATIO")
+    add(g, "--escape-pipes", "escape | in cells")
+    add(g, "--markdown-escape-level", "how much Markdown syntax in cells to escape", choices=["safe", "minimal", "aggressive"])
+
+    g = p.add_argument_group("Mermaid flowcharts")
+    add(g, "--mermaid-enabled", "generate Mermaid flowcharts")
+    add(g, "--mermaid-detect-mode", "shapes: from drawings; column_headers / heuristic: from tables (Markdown tables only)", choices=["none", "column_headers", "heuristic", "shapes"])
+    add(g, "--mermaid-direction", "direction of the flowchart", choices=["TD", "LR", "BT", "RL"])
+    add(g, "--mermaid-columns", "column names used by column_headers, in this order", metavar="NAMES")
+    add(g, "--mermaid-keep-source-table", "also output the table the flowchart was made from")
+    add(g, "--mermaid-dedupe-edges", "merge duplicate edges")
+    add(g, "--mermaid-node-id-policy", "how node ids are made", choices=["auto", "shape_id", "explicit"])
+    add(g, "--mermaid-group-column-behavior", "how the group column is used", choices=["subgraph", "ignore"])
+    add(g, "--mermaid-heuristic-min-rows", "heuristic: minimum number of rows", type=int, metavar="N")
+    add(g, "--mermaid-heuristic-arrow-ratio", "heuristic: minimum ratio of rows with an arrow", type=float, metavar="RATIO")
+    add(g, "--mermaid-heuristic-len-median-ratio-min", "heuristic: minimum ratio of median text lengths", type=float, metavar="RATIO")
+    add(g, "--mermaid-heuristic-len-median-ratio-max", "heuristic: maximum ratio of median text lengths", type=float, metavar="RATIO")
+
+    # ヘルプに載せないオプション。内部の動作を切り替えるものと、効果がないもの。
+    # 既存のスクリプトが失敗しないように受け付ける
+    p.add_argument("--dispatch-skip-code-and-mermaid-on-fallback", action=argparse.BooleanOptionalAction, default=defaults.dispatch_skip_code_and_mermaid_on_fallback, help=argparse.SUPPRESS)
+    p.add_argument("--mermaid-diagram-type", choices=["flowchart", "sequence", "state"], default=defaults.mermaid_diagram_type, help=argparse.SUPPRESS)
+    p.add_argument("--sort-tables", choices=["document_order"], default=defaults.sort_tables, help=argparse.SUPPRESS)
+    p.add_argument("--locale", default=defaults.locale, help=argparse.SUPPRESS)
     return p
 
+
 @contextmanager
-def _messages_on_stderr():
+def _messages_on_stderr(quiet: bool):
     """変換中の警告と経過を標準エラー出力へ表示する。"""
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(_LevelTagFormatter())
     level = logger.level
     logger.addHandler(handler)
-    logger.setLevel(logging.INFO)
+    logger.setLevel(logging.WARNING if quiet else logging.INFO)
     try:
         yield
     finally:
@@ -161,7 +179,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.output == "-" and args.split_by_sheet:
         parser.error("--split-by-sheet cannot be combined with -o - (standard output)")
-    with _messages_on_stderr():
+    with _messages_on_stderr(args.quiet):
         try:
             _convert(args)
         except ExcelConversionError as e:

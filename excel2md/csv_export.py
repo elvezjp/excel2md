@@ -295,11 +295,8 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
                 disp = text if text else (hl.get("display") or "")
                 hyperlink_mode = opts.get("hyperlink_mode", "inline_plain")
 
-                # Handle footnote/both modes -> fallback to inline_plain with warning
+                # CSV のセルには脚注を書けないため、平文形式で出力する
                 if hyperlink_mode in ("footnote", "both"):
-                    if not hasattr(extract_print_area_for_csv, '_csv_hyperlink_warning_shown'):
-                        warn("CSV markdown does not support footnote mode. Falling back to inline_plain for hyperlinks.")
-                        extract_print_area_for_csv._csv_hyperlink_warning_shown = True
                     hyperlink_mode = "inline_plain"
 
                 if hl.get("target"):

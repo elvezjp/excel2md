@@ -64,6 +64,13 @@ excel2md input.xlsx
 
 ### よく使う例
 
+**すべてのオプションとバージョンを表示:**
+```bash
+excel2md --help
+excel2md --version
+```
+`excel2md` コマンドが見つからない環境では、`python -m excel2md` でも実行できます。
+
 **Mermaidフローチャート対応で変換:**
 ```bash
 excel2md input.xlsx --mermaid-enabled
@@ -180,7 +187,9 @@ uv sync
 
 | オプション | デフォルト | 説明 |
 |--------|---------|-------------|
-| `--header-detection` | first_row | 先頭行をヘッダとして扱う |
+| `--header-detection` | first_row | ヘッダー行の決め方（none / first_row / heuristic） |
+| `--value-mode` | display | 表示値・数式・両方のどれを出力するか（display / formula / both） |
+| `-q`, `--quiet` | off | 経過を表示せず、警告とエラーだけを表示 |
 | `--align-detection` | numbers_right | 数値列を右寄せ |
 | `--max-cells-per-table` | 200000 | テーブルあたりの最大セル数 |
 | `--no-print-area-mode` | used_range | 印刷領域未設定時の動作 |

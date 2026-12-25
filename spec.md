@@ -31,6 +31,7 @@
 ```
 excel2md/
 ├── __init__.py           # パッケージ初期化・バージョン定義
+├── __main__.py           # python -m excel2md
 ├── cli.py                # CLIエントリーポイント・引数解析
 ├── converter.py          # ライブラリAPI
 ├── runner.py             # 変換と書き出しのオーケストレーション
@@ -172,6 +173,7 @@ cli.py
 | input | （必須） | 入力ファイル。`-` で標準入力から読み込む |
 | input_name | stdin.xlsx | 標準入力から読み込むときに元ファイル名として扱う名前 |
 | output | なし | 出力ファイル。`-` で標準出力へ書き出す（§3.2.3） |
+| quiet | false | 情報メッセージを表示しない（CLIのみ） |
 
 **CSV Markdown関連**
 

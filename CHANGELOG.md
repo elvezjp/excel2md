@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-o` now also works for CSV Markdown and writes to exactly that path. Output directories are created automatically
 - Standard input and output (`excel2md - -o -`, `--input-name`) ([#55](https://github.com/elvezjp/excel2md/issues/55))
 - Library: file objects as input, the `source_name` argument, and `documents` / `files` / `warnings` in the result
+- `--version`, `--quiet` and `python -m excel2md`. `--help` now groups options by purpose and describes every one
+- Ships type information (`py.typed`)
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
@@ -41,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`
 - The library no longer creates files unless an output location is given. `output_path` and `result` are then `None` and images are in `files`. Previously they were written to a temporary folder
 - The library sends warnings and progress to the `excel2md` logger instead of standard error
+- Removed the footnote warning shown for the default link style in CSV Markdown (the output is unchanged)
 
 ## [2.3.0] - 2026-07-02
 
