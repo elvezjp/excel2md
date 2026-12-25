@@ -42,7 +42,8 @@ ALL = [",".join(f"{c}{r}" for c in "ABCDEF") for r in range(1, 5)]
 def test_hidden_cells_are_output_unless_excluded(convert, options):
     markdown = convert(None, **options)
     assert rows(markdown) == ALL
-    assert "非表示" not in markdown
+    assert "- **非表示の行と列**" not in markdown
+    assert "- **出力していない情報**: 行と列が非表示に設定されていること（値15個は出力している）: C1、D1、E1、C2、" in markdown
 
 
 def test_excluded_values_are_empty_and_reported(convert):

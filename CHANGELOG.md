@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Verification metadata now checks the output against the original Excel file**
   - It used to compare the row and column counts of the output with themselves, so the status was always `OK` even when values were missing
   - Every CSV cell is compared with the original value. Differences are reported as `FAILED` with the cell address and both values. Files that used to be `OK` may become `FAILED` (for example, formulas without a stored result)
-  - Information left out of the output, such as times of day, shapes, charts and comments, is listed
+  - Information left out of the output, such as times of day, shapes, charts and comments, is listed. So are superscripts and subscripts (`10⁵` is output as `105`), printed headers and footers, and the hidden state of sheets, rows and columns
   - The "検証フェーズ" line is now "検証方法", and "照合した値" and "エラー数" were added
   - Removed the internal functions `parse_excel_metadata`, `validate_metadata` and `append_verification_metadata_from_data` of `excel2md.verify_csv_markdown`
   - `excel2md-verify` performs the same check, and can now read single-sheet files with a description and files with Mermaid

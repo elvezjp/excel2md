@@ -124,8 +124,8 @@ def _expected_text(value: OriginalValue, opts: Dict[str, Any], date1904: bool) -
     stored = _stored_value(value, date1904)
     omitted = None
     shown = None
-    if opts["excel_number_format"] and value.kind in ("number", "date", "string"):
-        shown = format_as_excel(stored, value.number_format, opts, MAC_EPOCH if date1904 else WINDOWS_EPOCH)
+    if opts["excel_number_format"] and value.kind in ("number", "date", "string", "boolean"):
+        shown = format_as_excel(stored == "True" if value.kind == "boolean" else stored, value.number_format, opts, MAC_EPOCH if date1904 else WINDOWS_EPOCH)
     if shown is not None:
         text = shown.text
         omitted = None if shown.is_exact else _ROUNDED
@@ -209,7 +209,8 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
         if outside:
             errors.append(f"出力範囲に入っていない値がある: {_list(outside)}")
 
-    hidden = _hidden_cells(original, area) if opts["hidden_policy"] == "exclude" else set()
+    hidden = _hidden_cells(original, area)
+    is_excluded = opts["hidden_policy"] == "exclude"
     hidden_values: List[Tuple[int, int]] = []
     struck: Dict[Tuple[int, int], List[str]] = {}
     spread = opts["csv_apply_merge_policy"] and opts["merge_policy"] != "top_left_only"
@@ -227,7 +228,8 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
             if cell in hidden:
                 if value is not None and value.text.strip() and corner in (None, cell):
                     hidden_values.append(cell)
-                value, linked = None, False
+                if is_excluded:
+                    value, linked = None, False
             expected, omitted = "", None
             if value is not None and value.kind != "missing":
                 try:
@@ -274,13 +276,24 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
 
     expected_formulas = {} if opts["value_mode"] != "both" else {
         cell: v.formula for cell, v in inside.items()
-        if v.formula and cell not in hidden and original.merged.get(cell, cell) == cell}
+        if v.formula and not (is_excluded and cell in hidden) and original.merged.get(cell, cell) == cell}
     if rows is not None:
         errors += _formula_errors(formula_lines(expected_formulas, area), list(formulas))
 
     notes += [text.format(len(cells), _list(cells)) for text, cells in omissions.items()]
     if hidden_values:
-        notes.append(f"非表示の行と列にある値{len(hidden_values)}個: {_list(hidden_values)}")
+        notes.append(f"非表示の行と列にある値{len(hidden_values)}個: {_list(hidden_values)}" if is_excluded else
+                     f"行と列が非表示に設定されていること（値{len(hidden_values)}個は出力している）: {_list(hidden_values)}")
+    if original.is_hidden:
+        notes.append("シートが非表示に設定されていること（値は出力している）")
+    raised = [f"{a1_from_rc(*cell)}の" + "".join(f"「{shorten_text(text)}」（{kind}）" for text, kind in v.raised)
+              for cell, v in sorted(inside.items()) if v.raised and not (is_excluded and cell in hidden)]
+    if raised:
+        rest = len(raised) - _MAX_LISTED
+        notes.append(f"上付きと下付きの書式{len(raised)}個（値は普通の文字で出力している）: {'、'.join(raised[:_MAX_LISTED])}"
+                     + (f" ほか{rest}個" if rest > 0 else ""))
+    if original.headers:
+        notes.append(f"印刷するヘッダーとフッター: {'、'.join(f'「{shorten_text(text, 100)}」' for text in original.headers)}")
     if original.shape_count and not (opts["mermaid_enabled"] and opts["mermaid_detect_mode"] == "shapes"):
         notes.append(f"図形と線{original.shape_count}個（`--mermaid-enabled` を付けると出力する）")
     if original.chart_count:

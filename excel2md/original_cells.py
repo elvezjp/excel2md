@@ -25,6 +25,12 @@ from .drawing_shapes import iter_shapes
 from .number_format import JAPANESE_BUILTIN_FORMATS, serial_to_date
 
 Cell = Tuple[int, int]
+_RAISED = {"superscript": "上付き", "subscript": "下付き"}
+# ヘッダーとフッターの指定。&L、&C、&R は左、中央、右の始まり
+_HEADER_PART = re.compile(r"&[LCR]", re.I)
+_HEADER_CODE = re.compile(r'&"[^"]*"|&K(?:[0-9A-F]{6}|\d\d[+-]\d{3})|&P(?:[+-]\d+)?|&\d+|&[A-Z]', re.I)
+_HEADER_FIELDS = {"&P": "（ページ番号）", "&N": "（ページ数）", "&D": "（日付）", "&T": "（時刻）", "&F": "（ファイル名）",
+                  "&A": "（シート名）", "&Z": "（フォルダー）", "&G": "（画像）"}
 _R_ID = re.compile(r"\{[^}]*\}id$")
 
 
@@ -40,6 +46,7 @@ class OriginalValue:
     is_iso: bool = False  # 日時が通し番号ではなく ISO 8601 の文字で保存されているか
     formula: Optional[str] = None
     pieces: List[Tuple[str, bool]] = field(default_factory=list)  # 書式の変わり目で分けた文字と、取り消し線の有無
+    raised: List[Tuple[str, str]] = field(default_factory=list)  # 上付きか下付きの文字と、その種類
 
 
 @dataclass
@@ -55,6 +62,8 @@ class OriginalSheet:
     chart_count: int = 0
     comment_count: int = 0
     print_area: Optional[str] = None
+    is_hidden: bool = False
+    headers: List[str] = field(default_factory=list)  # 印刷するヘッダーとフッターの文字
 
 
 class OriginalWorkbook:
@@ -71,6 +80,8 @@ class OriginalWorkbook:
         all_names = [sheet.get("name") for sheet in _find(root, "sheet")]
         self._paths = {sheet.get("name"): targets[_relation_id(sheet)] for sheet in _find(root, "sheet")
                        if _relation_id(sheet) in targets}
+        self._hidden_sheets = {sheet.get("name") for sheet in _find(root, "sheet")
+                               if sheet.get("state") in ("hidden", "veryHidden")}
         self._print_areas = {all_names[int(d.get("localSheetId"))]: d.text for d in _find(root, "definedName")
                              if d.get("name") == "_xlnm.Print_Area" and d.get("localSheetId", "").isdigit()
                              and int(d.get("localSheetId")) < len(all_names)}
@@ -92,7 +103,7 @@ class OriginalWorkbook:
         return list(self._paths)
 
     def sheet(self, name: str) -> OriginalSheet:
-        sheet = OriginalSheet(name, print_area=self._print_areas.get(name))
+        sheet = OriginalSheet(name, print_area=self._print_areas.get(name), is_hidden=name in self._hidden_sheets)
         path = self._paths[name]
         relations = {i: (kind, target) for i, kind, target in self._relationships(path)}
         self._shared_formulas: Dict[str, Translator] = {}
@@ -113,6 +124,8 @@ class OriginalWorkbook:
                     sheet.merged.update((cell, cells[0]) for cell in cells)
                 elif tag == "hyperlink" and (element.get("location") or relations.get(_relation_id(element))):
                     sheet.links.update(_cells_in(element.get("ref", "")))
+                elif tag == "headerFooter":
+                    sheet.headers = _header_texts(element)
         for kind, target in relations.values():
             if kind == "drawing" and target in self._names:
                 self._read_drawing(target, sheet)
@@ -169,26 +182,31 @@ class OriginalWorkbook:
                 value = value or OriginalValue("string", "")
                 value.formula = formula
             if value is not None:
-                value.pieces = self._read_pieces(cell, value)
+                runs = self._read_runs(cell, value)
+                value.pieces = self._read_pieces(cell, value, runs)
+                value.raised = [(_run_text(run), _RAISED[kind]) for run in runs for kind in [_vertical_align(run)]
+                                if kind in _RAISED and _run_text(run).strip()]
                 values[row_number, column] = value
 
-    def _read_pieces(self, cell: ET.Element, value: OriginalValue) -> List[Tuple[str, bool]]:
-        """取り消し線のないセルは空のリスト。"""
-        struck = int(cell.get("s", "0")) in self._struck_styles
+    def _read_runs(self, cell: ET.Element, value: OriginalValue) -> List[ET.Element]:
+        """文字の書式ごとに分かれた要素。分かれていなければ空のリスト。"""
         item = None
         if cell.get("t") == "s" and value.text:
             item = self._rich_strings.get(int(next(c.text for c in cell if _local(c.tag) == "v")))
         elif cell.get("t") == "inlineStr":
             item = next((c for c in cell if _local(c.tag) == "is"), None)
-        runs = [r for r in item if _local(r.tag) == "r"] if item is not None else []
+        return [r for r in item if _local(r.tag) == "r"] if item is not None else []
+
+    def _read_pieces(self, cell: ET.Element, value: OriginalValue, runs: List[ET.Element]) -> List[Tuple[str, bool]]:
+        """取り消し線のないセルは空のリスト。"""
+        struck = int(cell.get("s", "0")) in self._struck_styles
         if not runs:
             return [(value.text, True)] if struck else []
         pieces = []
         for run in runs:
             # 文字の書式がない部分は、セルの書式に従う
             font = next((c for c in run if _local(c.tag) == "rPr"), None)
-            text = "".join(c.text or "" for c in run if _local(c.tag) == "t").replace("x005F_", "")
-            pieces.append((text, struck if font is None else _is_struck(font)))
+            pieces.append((_run_text(run), struck if font is None else _is_struck(font)))
         return pieces if any(s for _, s in pieces) else []
 
     def _read_formula(self, cell: ET.Element, address: str) -> Optional[str]:
@@ -271,6 +289,30 @@ def _relation_id(element: ET.Element) -> Optional[str]:
 def _is_struck(font: ET.Element) -> bool:
     strike = next((c for c in font if _local(c.tag) == "strike"), None)
     return strike is not None and strike.get("val", "1") in ("1", "true")
+
+
+def _run_text(run: ET.Element) -> str:
+    return "".join(c.text or "" for c in run if _local(c.tag) == "t").replace("x005F_", "")
+
+
+def _vertical_align(run: ET.Element) -> Optional[str]:
+    return next((e.get("val") for e in _find(run, "vertAlign")), None)
+
+
+def _header_texts(element: ET.Element) -> List[str]:
+    """ヘッダーとフッターの、左、中央、右ごとの文字。ページ番号や日付だけのものは除く。"""
+    unused = {name for name, option in (("first", "differentFirst"), ("even", "differentOddEven"))
+              if element.get(option) not in ("1", "true")}
+    texts = []
+    for child in element:
+        if any(_local(child.tag).startswith(name) for name in unused):
+            continue
+        for part in _HEADER_PART.split((child.text or "").replace("&&", "\0")):  # && は文字の &
+            text = _HEADER_CODE.sub(lambda m: _HEADER_FIELDS.get(m[0][:2].upper(), ""), part)
+            text = " ".join(text.replace("\0", "&").split())
+            if re.search(r"\w", re.sub(r"（[^）]*）|page|of|ページ|頁", "", text, flags=re.I)) and text not in texts:
+                texts.append(text)
+    return texts
 
 
 def _rich_text(item: ET.Element) -> str:

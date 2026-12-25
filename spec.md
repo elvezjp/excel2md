@@ -783,6 +783,7 @@ excel2md/
     ├── test_strikethrough.py    # 取り消し線の注記関連
     ├── test_value_mode.py       # 数式の出力関連
     ├── test_front_matter.py     # 先頭のYAML関連
+    ├── test_screen_comparison.py # 画面で見えるものとの違いの記載関連
     ├── test_hidden_policy.py    # 非表示の行と列関連
     ├── test_sheet_file_names.py # シートごとのファイル名関連
     ├── test_print_areas_and_images.py     # 印刷領域の統合、画像リンク関連

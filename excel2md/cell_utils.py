@@ -7,6 +7,7 @@
 import datetime
 import re
 import unicodedata
+from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from openpyxl.utils.datetime import WINDOWS_EPOCH
@@ -200,6 +201,8 @@ def normalize_text(text: str, opts) -> str:
 
 def format_as_excel(value: Any, number_format: str, opts: Dict[str, Any], epoch=WINDOWS_EPOCH) -> Optional[DisplayText]:
     """Text of the value as Excel displays it. None means the value is written as usual."""
+    if isinstance(value, bool):
+        return DisplayText(str(value).upper(), True)
     japanese = str(opts.get("locale", "ja-JP")).lower().startswith("ja")
     shown = display_text(value, number_format, epoch, japanese)
     if shown is None and isinstance(value, datetime.datetime) and value.time() != datetime.time():
@@ -207,6 +210,11 @@ def format_as_excel(value: Any, number_format: str, opts: Dict[str, Any], epoch=
         date = format_date(datetime.datetime.combine(value, datetime.time()), opts)
         if format_date(value, opts) == date:
             return DisplayText(f"{date} {value:%H:%M:%S}", True)
+    if shown is None and isinstance(value, float) and "e-" in str(value):
+        # Excel writes small numbers without an exponent when they fit in 11 characters
+        text = format(Decimal(str(value)), "f")
+        if len(text.lstrip("-")) <= 11:
+            return DisplayText(text, True)
     return shown
 
 

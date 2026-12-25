@@ -179,3 +179,10 @@ def test_failure_in_one_sheet_keeps_its_values(convert, monkeypatch, capsys):
     monkeypatch.setattr("excel2md.runner.StrikethroughReader.note", broken)
     assert "```csv\na\n```" in convert({"A1": "a"}, struck=["A1"], status="FAILED")
     assert "Failed to read strikethrough formatting of sheet '表': 想定外" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", ["\t", CellRichText(old(" "))])
+def test_text_added_by_the_number_format_is_not_the_text_of_the_cell(convert, value):
+    def edit(sheet):
+        sheet["A1"].number_format = '@"様"'
+    assert note(convert({"A1": value}, struck=["A1"], edit=edit, excel_number_format=True)) is None

@@ -133,6 +133,8 @@ class StrikethroughReader:
                 text = cell_display_value(cell, opts)
                 if not text.strip():
                     continue
+                if isinstance(cell.value, str):
+                    text = cell.value  # 表示形式で加わる文字は、セルの文字ではない
                 pieces = [(t, struck if s is None else s) for t, s in rich] if rich else [(text, struck)]
                 parts = struck_parts(pieces, opts)
                 if parts is not None:
