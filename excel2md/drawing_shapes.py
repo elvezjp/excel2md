@@ -32,6 +32,9 @@ _SNAP_EMU = 150000  # 約4mm
 # 線のラベルとみなすテキストの最大文字数
 _MAX_LABEL_LENGTH = 20
 
+# 線のラベルとみなすテキストボックスの、線からの距離の上限
+_LABEL_DISTANCE_EMU = 300000  # 約8mm
+
 Rect = Tuple[float, float, float, float]  # x0, y0, x1, y1
 
 
@@ -72,6 +75,22 @@ class Drawing:
 
     def of(self, *kinds: str) -> List[DrawingItem]:
         return [item for item in self.items if item.kind in kinds]
+
+
+@dataclass
+class Attachment:
+    """セルの外にある内容から作った Markdown。"""
+
+    title: str  # Markdown として安全な文字列。空なら見出しを付けない
+    body: str
+    cell: Optional[Tuple[int, int]] = None  # 左上のセル。シート全体に関わるものは None
+
+    def as_section(self) -> str:
+        return "\n\n".join(part for part in (f"### {self.title}" if self.title else "", self.body) if part)
+
+    def as_paragraph(self) -> str:
+        """本文の途中に入れる形。続く本文がこの見出しに属して見えないよう、太字にする。"""
+        return "\n\n".join(part for part in (f"**{self.title}**" if self.title else "", self.body) if part)
 
 
 @dataclass
@@ -455,7 +474,7 @@ def attach_labels(drawing: Drawing) -> Dict[int, List[DrawingItem]]:
         center = ((box.rect[0] + box.rect[2]) / 2, (box.rect[1] + box.rect[3]) / 2)
         near = [
             (min((center[0] - x) ** 2 + (center[1] - y) ** 2 for x, y in points), n)
-            for n, points in lines if min(_distance(p, box.rect) for p in points) <= _SNAP_EMU
+            for n, points in lines if min(_distance(p, box.rect) for p in points) <= _LABEL_DISTANCE_EMU
         ]
         if near:
             labels.setdefault(min(near)[1], []).append(box)

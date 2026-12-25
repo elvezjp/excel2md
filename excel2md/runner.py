@@ -15,11 +15,11 @@ from .attachments import convert_attachments
 from .config import ConversionConfig
 from .csv_export import extract_print_area_for_csv, render_csv_markdown
 from .drawing_index import WorkbookDrawingIndex
-from .drawing_shapes import DrawingItem, connections, flowchart_shapes
+from .drawing_shapes import Attachment, DrawingItem, connections, flowchart_shapes
 from .exceptions import OutputError
 from .formulas import apply_formulas
 from .image_extraction import find_image_cells, load_images, sanitize_sheet_name
-from .layout import analyze
+from .layout import DrawingBlock, analyze
 from .mermaid_generator import _v14_extract_shapes_to_mermaid
 from .output import info, warn
 from .plain_markdown import Footnotes, SheetRenderer
@@ -109,8 +109,10 @@ class _WorkbookConverter:
             return None
         return _v14_extract_shapes_to_mermaid("", ws, self.opts, drawing_index=self.index)
 
-    def _outside_cells(self, ws, areas: List[Area], shapes_converted: bool) -> Tuple[List[str], List[str]]:
-        """グラフなどセルの外にある内容の Markdown と、変換できなかった要素の報告 (Issue #53) を返す。"""
+    def _outside_cells(
+        self, ws, areas: List[Area], shapes_converted: bool = False, split_shapes: bool = False,
+    ) -> Tuple[List[Attachment], List[str]]:
+        """図形・グラフなどセルの外にある内容の Markdown と、変換できなかった要素の報告 (Issue #53) を返す。"""
         drawing = self.index.drawing(ws.title)
         parts, converted = convert_attachments(self.workbook, ws.title, self.index, self.opts, areas)
         in_flowchart: List[DrawingItem] = []
@@ -118,9 +120,8 @@ class _WorkbookConverter:
             in_flowchart = flowchart_shapes(drawing)
             for link in connections(drawing):
                 in_flowchart += [link.line, *link.labels]
-        shapes, written = shapes_to_text(ws, drawing, in_flowchart)
-        if shapes:
-            parts.insert(0, shapes)
+        shapes, written = shapes_to_text(ws, drawing, in_flowchart, split_shapes)
+        parts = shapes + parts
         report = describe_unconverted(
             drawing, images_converted=self.config.image_extraction, converted=converted + in_flowchart + written,
         )
@@ -174,8 +175,8 @@ class _WorkbookConverter:
 
     def _csv_sheet(self, ws, image_label: str, files: Dict[str, bytes]) -> Optional[Dict[str, Any]]:
         if self._is_chart_sheet(ws):
-            parts, report = self._outside_cells(ws, [], shapes_converted=False)
-            attachments = "\n\n".join(parts)
+            parts, report = self._outside_cells(ws, [])
+            attachments = "\n\n".join(part.as_section() for part in parts)
             return {"rows": None, "attachments": attachments, "unconverted": format_report(report)}
         mermaid = self._shapes_mermaid(ws)
 
@@ -211,7 +212,7 @@ class _WorkbookConverter:
             "range": coords_to_excel_range(*area),
             "area": area,
             "mermaid": mermaid,
-            "attachments": "\n\n".join(parts),
+            "attachments": "\n\n".join(part.as_section() for part in parts),
             "unconverted": format_report(unconverted + truncated),
         }
 
@@ -255,16 +256,17 @@ class _WorkbookConverter:
 
     def _plain_sheet(self, ws, image_label: str, footnotes: Footnotes, files: Dict[str, bytes]) -> List[str]:
         if self._is_chart_sheet(ws):
-            attachments, unconverted = self._outside_cells(ws, [], shapes_converted=False)
-            return attachments + [part for part in [format_report(unconverted)] if part]
+            attachments, unconverted = self._outside_cells(ws, [])
+            sections = [attachment.as_section() for attachment in attachments]
+            return sections + [part for part in [format_report(unconverted)] if part]
         mermaid = self._shapes_mermaid(ws)
-        parts = [mermaid] if mermaid else []
         with_images = self.config.image_extraction
         areas, truncated = self._areas(ws, find_image_cells(ws, self.index) if with_images else ())
-        attachments, unconverted = self._outside_cells(ws, areas, mermaid is not None)
+        attachments, unconverted = self._outside_cells(ws, areas, mermaid is not None, split_shapes=True)
+        if mermaid:
+            cells = [item.cell for item in flowchart_shapes(self.index.drawing(ws.title)) if item.cell]
+            attachments.insert(0, Attachment("", mermaid, min(cells, default=None)))
         report = format_report(unconverted + truncated)
-        if report:
-            parts.append(report)
 
         images: Dict[Tuple[int, int], Any] = {}
         if with_images and areas:
@@ -272,9 +274,19 @@ class _WorkbookConverter:
             files.update(image_files)
         images = {cell: paths if isinstance(paths, list) else [paths] for cell, paths in images.items()}
 
+        # 図形やグラフは、シートの上での位置に合わせて本文の間に入れる
+        rest = attachments
+        body: List[str] = []
         renderer = SheetRenderer(self.opts, footnotes)
-        body = [part for area in areas for part in renderer.render(analyze(ws, area, self.opts, images))]
-        return parts + (body or ([] if attachments else ["（内容なし）"])) + attachments
+        for area in areas:
+            inside = [part for part in rest if part.cell and part.cell[0] <= area[2]]
+            rest = [part for part in rest if part not in inside]
+            drawings = [DrawingBlock(*part.cell, part.as_paragraph()) for part in inside if part.cell]
+            body += renderer.render(analyze(ws, area, self.opts, images, drawings))
+        positioned = sorted((part for part in rest if part.cell), key=lambda part: part.cell or (0, 0))
+        body += [part.as_paragraph() for part in positioned]
+        body += [part.as_section() for part in rest if not part.cell]
+        return ([report] if report else []) + (body or ["（内容なし）"])
 
 
 def convert_workbook(

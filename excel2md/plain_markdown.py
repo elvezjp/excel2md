@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 from typing import Any, Dict, List, Optional, Tuple
 
 from .cell_utils import hyperlink_info, is_valid_url, md_escape, md_link_target, numeric_like
-from .layout import Block, Cell, ImageBlock, Line, TableBlock, TextBlock
+from .layout import Block, Cell, DrawingBlock, ImageBlock, Line, TableBlock, TextBlock
 from .mermaid_generator import build_mermaid, is_flow_table
 from .output import warn
 from .table_formatting import detect_code_language, is_source_code, make_markdown_table
@@ -77,6 +77,8 @@ class SheetRenderer:
         for i, block in enumerate(blocks):
             if isinstance(block, ImageBlock):
                 parts.append(self._images(block.paths))
+            elif isinstance(block, DrawingBlock):
+                parts.append(block.markdown)
             elif isinstance(block, TableBlock):
                 before = blocks[i - 1] if i else None
                 titled = isinstance(before, TextBlock) and block.top <= before.bottom + 2 and self._can_be_title(before.lines[-1])

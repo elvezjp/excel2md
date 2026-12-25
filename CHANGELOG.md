@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Charts (including chart sheets) are output as tables of their values, SmartArt as nested lists, and cell comments as a list
 - Text in shapes and the lines between them are written as text, so their content is kept without `--mermaid-enabled`. Callouts also show the cell or shape they point at
 - Mermaid: block arrows placed between two shapes are treated as lines
+- Sample design document `docs/examples/test_design.xlsx` and its converted output
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
@@ -56,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed the footnote warning shown for the default link style in CSV Markdown (the output is unchanged)
 - The `safe` escape level of standard Markdown now escapes only the characters that need it (e.g. `2024\-01\-01` → `2024-01-01`)
 - Mermaid: text boxes and callouts without lines are written as text instead of flowchart nodes. Flow is guessed for drawings without lines only when they mostly use flowchart shapes
+- Plain Markdown: flowcharts, shape text, charts and SmartArt are placed between the text at their position on the sheet
 
 ## [2.3.0] - 2026-07-02
 

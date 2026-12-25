@@ -15,7 +15,7 @@ from openpyxl.utils.datetime import from_excel
 
 from .cell_utils import cell_display_value, md_escape
 from .drawing_index import WorkbookDrawingIndex
-from .drawing_shapes import DrawingItem
+from .drawing_shapes import Attachment, DrawingItem
 from .number_format import format_general, format_number, has_time
 from .output import warn
 from .table_detection import collect_hidden
@@ -198,7 +198,7 @@ class _ChartReader:
         return _rich_text(title), ["", ""], series
 
 
-def _chart(root, reader: _ChartReader) -> Optional[str]:
+def _chart(root, reader: _ChartReader) -> Optional[Attachment]:
     title, axes, series = (
         reader.read_extended(root) if root.tag == _CX + "chartSpace" else reader.read(root)
     )
@@ -206,7 +206,7 @@ def _chart(root, reader: _ChartReader) -> Optional[str]:
     if not series:
         return None
     kinds = "・".join(dict.fromkeys(item.kind for item in series))
-    parts = [f"### グラフ: {md_escape(title)}（{kinds}）" if title else f"### グラフ（{kinds}）"]
+    parts = []
     notes = [f"{label}: {md_escape(text)}" for label, text in zip(("横軸", "縦軸"), axes) if text]
     if notes:
         parts.append("、".join(notes))
@@ -232,14 +232,14 @@ def _chart(root, reader: _ChartReader) -> Optional[str]:
             columns[0] = [str(i + 1) for i in range(length)]
         rows = [[column[i] if i < len(column) else "" for column in columns] for i in range(length)]
         parts.append(make_markdown_table([[md_escape(cell) for cell in row] for row in [header, *rows]]))
-    return "\n\n".join(parts)
+    return Attachment(f"グラフ: {md_escape(title)}（{kinds}）" if title else f"グラフ（{kinds}）", "\n\n".join(parts))
 
 
 # ----------------------------------------------------------------------
 # SmartArt
 # ----------------------------------------------------------------------
 
-def _smart_art(root, name: str) -> Optional[str]:
+def _smart_art(root, name: str) -> Optional[Attachment]:
     """SmartArt の文字を、親子関係に沿った箇条書きにする。"""
     texts: Dict[str, str] = {}
     top = ""
@@ -267,7 +267,7 @@ def _smart_art(root, name: str) -> Optional[str]:
         if texts[node]:
             lines.append("  " * depth + "- " + md_escape(texts[node]))
         stack += [(child, depth + bool(texts[node])) for _, child in sorted(children.get(node, []), reverse=True)]
-    return "\n".join([f"### SmartArt: {md_escape(name)}" if name else "### SmartArt", "", *lines]) if lines else None
+    return Attachment(f"SmartArt: {md_escape(name)}" if name else "SmartArt", "\n".join(lines)) if lines else None
 
 
 # ----------------------------------------------------------------------
@@ -278,7 +278,7 @@ def _smart_art(root, name: str) -> Optional[str]:
 _THREADED = re.compile(r"^\[[^\]]*\].*?\n(?:コメント|Comment):\s*\n", re.DOTALL)
 
 
-def _comments(ws, areas: Iterable[Tuple[int, int, int, int]], exclude_hidden: bool) -> Optional[str]:
+def _comments(ws, areas: Iterable[Tuple[int, int, int, int]], exclude_hidden: bool) -> Optional[Attachment]:
     # 印刷領域が未設定なら、値のある範囲の外にあるコメントも出力する
     areas = list(areas) if getattr(ws, "print_area", None) else [(1, 1, 1048576, 16384)]
     hidden_rows, hidden_cols = collect_hidden(ws) if exclude_hidden else (set(), set())
@@ -301,7 +301,7 @@ def _comments(ws, areas: Iterable[Tuple[int, int, int, int]], exclude_hidden: bo
         if text:
             by = f"（{md_escape(author)}）" if author else ""
             lines.append(f"- {a1_from_rc(row, col)}{by}: {md_escape(text)}")
-    return "\n".join(["### コメント", "", *lines]) if lines else None
+    return Attachment("コメント", "\n".join(lines)) if lines else None
 
 
 # ----------------------------------------------------------------------
@@ -314,26 +314,27 @@ def _read_part(index: WorkbookDrawingIndex, sheet: str, rel_id: str) -> Optional
 def convert_attachments(
     workbook, sheet: str, index: WorkbookDrawingIndex, opts: Dict[str, Any],
     areas: Iterable[Tuple[int, int, int, int]] = (),
-) -> Tuple[List[str], List[DrawingItem]]:
+) -> Tuple[List[Attachment], List[DrawingItem]]:
     """グラフ・SmartArt・コメントを Markdown にする。
 
     Returns:
         (Markdown のリスト, 変換できたグラフと SmartArt)
     """
-    parts: List[str] = []
+    parts: List[Attachment] = []
     converted: List[DrawingItem] = []
     reader = _ChartReader(workbook, opts)
     for item in index.drawing(sheet).of("chart", "diagram"):
         try:
             root = _read_part(index, sheet, item.rel_id)
-            text = None if root is None else (
+            attachment = None if root is None else (
                 _chart(root, reader) if item.kind == "chart" else _smart_art(root, item.name)
             )
         except (ET.ParseError, ValueError, KeyError) as e:
             warn(f"Failed to read '{item.name}' in sheet '{sheet}': {e}")
-            text = None
-        if text:
-            parts.append(text)
+            attachment = None
+        if attachment:
+            attachment.cell = item.cell
+            parts.append(attachment)
             converted.append(item)
     comments = _comments(workbook[sheet], areas, opts["hidden_policy"] == "exclude")
     if comments:

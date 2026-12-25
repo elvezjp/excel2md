@@ -14,7 +14,7 @@ import re
 import statistics
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 from .cell_utils import cell_display_value, normalize_numeric_text
 from .table_detection import collect_hidden
@@ -97,7 +97,20 @@ class ImageBlock:
         return self.top
 
 
-Block = Union[TextBlock, TableBlock, ImageBlock]
+@dataclass
+class DrawingBlock:
+    """図形やグラフから作った Markdown。"""
+
+    top: int
+    left: int
+    markdown: str
+
+    @property
+    def bottom(self) -> int:
+        return self.top
+
+
+Block = Union[TextBlock, TableBlock, ImageBlock, DrawingBlock]
 
 
 # ----------------------------------------------------------------------
@@ -516,11 +529,14 @@ def _table_end(rows: List[List[Cell]], start: int, grid_paper: bool) -> int:
 
 # ----------------------------------------------------------------------
 
-def analyze(ws, area: Area, opts, images: Optional[Dict[Tuple[int, int], List[str]]] = None) -> List[Block]:
+def analyze(
+    ws, area: Area, opts, images: Optional[Dict[Tuple[int, int], List[str]]] = None,
+    drawings: Sequence[DrawingBlock] = (),
+) -> List[Block]:
     """area の内容をまとまりに分け、上から順に返す。
 
     images は画像の左上のセル → 画像のパス。表の中の画像はその表に、ほかは独立した
-    まとまりになる。
+    まとまりになる。drawings は、その位置で文章を区切って間に入れる。
     """
     images = {
         cell: paths for cell, paths in (images or {}).items()
@@ -562,12 +578,13 @@ def analyze(ws, area: Area, opts, images: Optional[Dict[Tuple[int, int], List[st
     blocks += [ImageBlock(row, col, paths) for (row, col), paths in loose.items()]
 
     grid_paper = is_grid_paper(ws, area)
-    breaks = {row for row, _ in loose}
+    blocks += drawings
+    breaks = {row for row, _ in loose} | {block.top for block in drawings}
     for group in _split_rows(_rows_of(remaining), breaks) if remaining else []:
         for part in [group] if grid_paper else _split_columns(group):
             for region in _split_rows(part, set()):
                 blocks += _blocks_without_borders(region, grid_paper, repeat_merged)
 
-    # 同じ行では文章を画像より先に置く
-    blocks.sort(key=lambda block: (block.top, isinstance(block, ImageBlock), block.left))
+    # 同じ行では文章を画像や図形より先に置く
+    blocks.sort(key=lambda block: (block.top, isinstance(block, (ImageBlock, DrawingBlock)), block.left))
     return blocks
