@@ -8,7 +8,7 @@ import openpyxl
 import pytest
 
 from excel2md import convert_to_markdown
-from excel2md.number_format import display_text, is_date_code
+from excel2md.number_format import display_text, serial_to_date
 from excel2md.verify_csv_markdown import verify_csv_markdown
 
 MOMENT = datetime.datetime(2026, 4, 1, 9, 5, 7)
@@ -67,9 +67,10 @@ def test_loss_of_information_is_known(value, code, exact):
     assert display_text(value, code).is_exact is exact
 
 
-def test_date_codes():
-    assert is_date_code("[$-411]ge") and is_date_code("aaa") and is_date_code("[h]:mm")
-    assert not is_date_code('0"day"') and not is_date_code("#,##0_a") and not is_date_code("General")
+def test_the_format_used_for_the_value_decides_whether_it_is_a_date():
+    assert serial_to_date(46113, "[>=50000]aaa;0") is None
+    assert serial_to_date(50001, "[>=50000]aaa;0") is not None
+    assert serial_to_date(46113, '0"day"') is None and serial_to_date(46113, "#,##0_a") is None
 
 
 CELLS = [
@@ -167,6 +168,9 @@ def test_dates_counted_from_1904(tmp_path):
     path = make_book(tmp_path / "book.xlsx", [(44651, 31)], openpyxl.utils.datetime.MAC_EPOCH)
     markdown = convert_to_markdown(path, csv_output_dir=str(tmp_path))["markdown"]
     assert csv_line(markdown) == "2026-04-01" and "- **検証ステータス**: OK" in markdown
+    path = make_book(tmp_path / "book.xlsx", [(2958465, 31)], openpyxl.utils.datetime.MAC_EPOCH)
+    markdown = convert_to_markdown(path, csv_output_dir=str(tmp_path))["markdown"]
+    assert csv_line(markdown) == "2958465" and "- **検証ステータス**: OK" in markdown
 
 
 NUMBER_FORMATS = [

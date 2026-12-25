@@ -211,20 +211,22 @@ def display_text(value: Any, code: str, epoch=WINDOWS_EPOCH, japanese: bool = Tr
     return result if result is not None and result.text.strip() else None
 
 
-def is_date_code(code: str) -> bool:
-    """数値を日付や時刻として表示する形式か。和暦の年や曜日だけの形式も含む。"""
-    kinds = {t.kind for t in _parse(code)[0].tokens}
-    return "date" in kinds and not kinds & {"digit", "general"}
-
-
 def serial_to_date(value: Any, code: str, epoch=WINDOWS_EPOCH) -> Optional[Any]:
     """openpyxlが日付と判定しない形式 (日本語環境の番号だけの形式、曜日など) の数値を、日時にする。
 
     日付の形式でない場合と、Excelが日付として表示できない数値の場合は None を返す。
+    条件で形式を切り替える場合は、値に使われる形式で判断する。
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < _MAX_SERIAL:
         return None
-    return from_excel(value, epoch) if is_date_code(code) else None
+    section, _ = _choose(_parse(code), Decimal(value))
+    kinds = {t.kind for t in section.tokens} if section is not None else set()
+    if "date" not in kinds or kinds & {"digit", "general"}:
+        return None
+    try:
+        return from_excel(value, epoch)
+    except OverflowError:  # 1904年から数えるブックで、9999年を超える
+        return None
 
 
 def _format_text(value: str, sections: Tuple[_Section, ...]) -> Optional[DisplayText]:
