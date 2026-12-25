@@ -15,6 +15,7 @@ from .number_format import (
     format_number,
     format_text,
     has_time,
+    round_to_second,
 )
 
 MD_RESERVED_SAFE = r"\\|\||\*|_|~|#|>|\[|\]|\(|\)|\{|\}|\+|\-|\.|!|`"
@@ -88,6 +89,18 @@ def md_link_target(target: str) -> str:
     for ch, encoded in ((" ", "%20"), ("(", "%28"), (")", "%29"), ("<", "%3C"), (">", "%3E"), ("|", "%7C")):
         target = target.replace(ch, encoded)
     return target
+
+
+# 平文のリンク先で書式として解釈されうる文字。"." や "-" は、付けると URL の
+# 自動リンクが途切れるため対象外とする。"_" は単語の内側では強調にならない。
+_PLAIN_TARGET_RE = re.compile(r"[\\|*~`\[\]<]|(?<![^\W_])_|_(?![^\W_])")
+
+
+def md_plain_target(target: str, level: str = "safe") -> str:
+    """平文で出力するリンク先が、テーブルや強調として解釈されないようにする。"""
+    if level != "safe":
+        return md_escape(target, level)
+    return _PLAIN_TARGET_RE.sub(lambda m: "\\" + m.group(0), target)
 
 
 def no_fill(cell, readonly_fill_policy: str = "assume_no_fill") -> bool:
@@ -211,14 +224,18 @@ def format_value(cell, opts) -> str:
             pyfmt = fmt
             for k, f in fmt_map.items():
                 pyfmt = pyfmt.replace(k, f)
-            text = v.strftime(pyfmt)
             # セルが時刻を表示しているのに日付だけの書式で出すと時刻が失われるため補う
-            if (
+            append_time = (
                 isinstance(v, _dt.datetime)
                 and not opts.get("date_format_override")
                 and not any(token in fmt for token in ("HH", "mm", "ss"))
                 and has_time(_number_format(cell))
-            ):
+            )
+            if append_time:
+                # 日付をまたぐ丸めに備え、日付と時刻の両方に丸めた値を使う
+                v = round_to_second(v)
+            text = v.strftime(pyfmt)
+            if append_time:
                 text += " " + format_clock(v, _number_format(cell))
             return text
     if not opts.get("prefer_excel_display", True):

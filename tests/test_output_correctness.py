@@ -8,6 +8,7 @@ from pathlib import Path
 import openpyxl
 import pytest
 from openpyxl.chart import BarChart, Reference
+from openpyxl.worksheet.hyperlink import Hyperlink
 
 from excel2md.cell_utils import md_escape
 from excel2md.cli import main
@@ -85,6 +86,7 @@ class TestDisplayedValues:
         (dt.datetime(2026, 1, 5, 13, 30, 15), "yyyy/m/d h:mm:ss", "2026-01-05 13:30:15"),
         (dt.datetime(2026, 1, 5), "yyyy/m/d", "2026-01-05"),
         (dt.datetime(2026, 1, 5), 'yyyy"hs"m', "2026-01-05"),
+        (dt.datetime(2026, 1, 5, 23, 59, 59, 900000), "yyyy/m/d h:mm:ss", "2026-01-06 00:00:00"),
         (dt.time(9, 5), "h:mm", "09:05"),
         (dt.timedelta(hours=30), "[h]:mm", "30:00"),
         (0.125, "0.0%", "12.5%"),
@@ -143,6 +145,18 @@ class TestPlainMarkdownLinks:
         self._book(path)
         text = convert_plain(path, "--hyperlink-mode", "inline")
         assert r"[a\_b](https://example.com/a_b%281%29?q=x%7Cy)" in text
+
+    def test_inline_plain(self, tmp_path):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["外部", "内部"])
+        ws.append(["go", "go"])
+        ws["A2"].hyperlink = "https://example.com/a_b-c*d*"
+        ws["B2"].hyperlink = Hyperlink(ref="B2", location="'_a|b_'!A1")
+        path = tmp_path / "p.xlsx"
+        wb.save(path)
+        text = convert_plain(path, "--hyperlink-mode", "inline_plain")
+        assert r"| go (https://example.com/a_b-c\*d\*) | go (→'\_a\|b\_'!A1) |" in text
 
     def test_cells_stay_valid(self, tmp_path):
         path = tmp_path / "l.xlsx"

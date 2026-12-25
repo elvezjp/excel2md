@@ -6,7 +6,7 @@
 
 from typing import Dict, List, Set, Tuple
 
-from .cell_utils import md_escape, md_link_target, numeric_like, cell_display_value, cell_is_empty, hyperlink_info, is_valid_url, normalize_numeric_text, has_border
+from .cell_utils import md_escape, md_link_target, md_plain_target, numeric_like, cell_display_value, cell_is_empty, hyperlink_info, is_valid_url, normalize_numeric_text, has_border
 from .output import warn
 from .workbook_loader import a1_from_rc
 from .mermaid_generator import is_flow_table, build_mermaid
@@ -238,6 +238,9 @@ def extract_table(ws, table, opts, footnotes, footnote_index_start, merged_looku
             def escape(s):
                 return s if numeric_like(s) else md_escape(s, opts["markdown_escape_level"])
 
+            def plain_target(s):
+                return md_plain_target(s, opts["markdown_escape_level"])
+
             hl = hyperlink_info(cell)
             disp = escape(text if text else ((hl.get("display") or "") if hl else ""))
             text = escape(text)
@@ -249,7 +252,7 @@ def extract_table(ws, table, opts, footnotes, footnote_index_start, merged_looku
                     if opts["hyperlink_mode"] in ("inline", "both"):
                         text = f"[{disp}]({md_link_target(link)})"
                     elif opts["hyperlink_mode"] == "inline_plain":
-                        text = "{} ({})".format(disp, link.replace("|", r"\|"))
+                        text = f"{disp} ({plain_target(link)})"
                     if opts["hyperlink_mode"] in ("footnote", "both"):
                         n = footnote_index_start + len(note_refs)
                         note_refs.append((n, link))
@@ -259,7 +262,7 @@ def extract_table(ws, table, opts, footnotes, footnote_index_start, merged_looku
                     if opts["hyperlink_mode"] in ("inline", "both"):
                         text = f"[{disp}]({md_link_target(loc)})"
                     elif opts["hyperlink_mode"] == "inline_plain":
-                        text = f"{disp} (→{loc})"
+                        text = f"{disp} (→{plain_target(loc)})"
                     elif opts["hyperlink_mode"] in ("footnote", "both"):
                         n = footnote_index_start + len(note_refs)
                         note_refs.append((n, loc))

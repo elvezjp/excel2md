@@ -267,7 +267,8 @@ def has_time(fmt: str) -> bool:
     return "h" in tokens or "s" in tokens
 
 
-def _round_to_second(value):
+def round_to_second(value):
+    """Excel の日時に含まれる1秒未満の誤差を丸める。"""
     if value.microsecond >= 500000:
         value += _dt.timedelta(seconds=1)
     return value.replace(microsecond=0)
@@ -277,7 +278,7 @@ def format_clock(value, fmt: str) -> str:
     """time / datetime の時刻部分を HH:MM または HH:MM:SS にする。"""
     if isinstance(value, _dt.time):
         value = _dt.datetime.combine(_dt.date(2000, 1, 1), value)
-    value = _round_to_second(value)
+    value = round_to_second(value)
     return value.strftime("%H:%M:%S" if "s" in _time_tokens(fmt) else "%H:%M")
 
 
