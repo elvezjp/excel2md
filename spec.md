@@ -179,7 +179,7 @@ cli.py
 | header_detection | true | 先頭行をヘッダーとして検出 |
 | align_detection | true | 数値列の右寄せ検出 |
 | numbers_right_threshold | 0.8 | 右寄せ判定の数値比率閾値 |
-| hidden_policy | ignore | 隠れ行・列の処理（ignore / include / exclude） |
+| hidden_policy | ignore | 隠れ行・列の処理（ignore / include / exclude）。excludeは空のセルとして扱い、ignoreとincludeは表示されている行・列と同じく出力する。read_only=trueでは隠れ行・列を読めないため、excludeは警告を出して無効になる |
 
 **Mermaid関連**
 
@@ -249,6 +249,7 @@ csv_markdown_enabled=true（既定）時の出力形式。
 **出力範囲**
 - 印刷領域内のみを出力する。複数の印刷領域は、外接矩形として1つのCSVに統合する（領域の間にあるセルも含まれる）
 - 列全体（`$A:$C`）の印刷領域は使用範囲の最後の行まで、行全体（`$1:$5`）は最後の列までとする。数式の印刷領域は読めないため、警告を出し、未設定の場合と同じ範囲を出力する
+- `hidden_policy=exclude` では、非表示の行と列のセルの値を空にする。行と列は残し、セルの番地がずれないようにする。結合セルの値は、範囲の一部が見えていれば出力する。画像のリンクは出力する
 - 印刷領域が未設定で `no_print_area_mode=used_range` の場合は、値のあるセルと画像のあるセルを含む範囲を出力する
 
 **検証用メタデータ**
@@ -751,6 +752,7 @@ excel2md/
     ├── test_shape_positions.py  # 図形の位置の説明関連
     ├── test_shape_svg.py        # 図形の確認用SVG関連
     ├── test_chart_sheets.py     # グラフだけのシート関連
+    ├── test_hidden_policy.py    # 非表示の行と列関連
     ├── test_sheet_file_names.py # シートごとのファイル名関連
     ├── test_print_areas_and_images.py     # 印刷領域の統合、画像リンク関連
     ├── test_number_format.py    # Excelの表示形式関連

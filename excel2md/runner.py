@@ -138,6 +138,9 @@ def run(input_path: str, output_path: Optional[str], args):
                     current_md_lines.append("（グラフだけのシートのため、変換していません）\n\n---\n")
                 continue
 
+            if config.read_only and opts["hidden_policy"] == "exclude":
+                warn(f"Hidden rows and columns cannot be read with read_only; the values in sheet '{sname}' are not excluded")
+
             # 画像抽出（CSV Markdown用。画像だけがある範囲も使用範囲に含めるため、印刷領域より先に行う）
             cell_to_image = {}
             is_skipped = opts["no_print_area_mode"] == "skip_sheet" and not getattr(ws, "print_area", None)

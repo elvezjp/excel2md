@@ -21,6 +21,7 @@ from .drawing_shapes import (
 )
 from .image_extraction import _DRAWINGML_NS
 from .shape_positions import describe_positions
+from .table_detection import hidden_cell_checker
 from .table_formatting import is_code_block
 
 import re as _re
@@ -100,11 +101,12 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
 
         # Build cell grid {(row, col): value} (0-based)
         grid: Dict[Tuple[int, int], str] = {}
+        is_hidden = hidden_cell_checker(ws, opts.get("hidden_policy"))
         for row in ws.iter_rows():
             for cell in row:
                 # CSVと同じ文字を引用する (日付の形式など)
                 text = cell_display_value(cell, opts).strip() if cell.value is not None else ""
-                if text:
+                if text and not is_hidden(cell.row, cell.column):
                     grid[(cell.row - 1, cell.column - 1)] = text
 
         nodes: List[Dict[str, Any]] = []

@@ -10,6 +10,7 @@ from typing import Dict, Tuple, Optional
 
 from .cell_utils import cell_display_value, normalize_numeric_text, hyperlink_info
 from .output import warn, info
+from .table_detection import hidden_cell_checker
 from .workbook_loader import a1_from_rc
 from . import __version__ as VERSION
 
@@ -123,6 +124,8 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                 f.write(f"- **印刷領域の統合**: 複数の印刷領域がある場合は外接矩形として統合\n")
                 f.write(f"- **テーブル分割なし**: Markdown出力と異なり、空行・空列でテーブル分割せず印刷領域全体を1つのCSVとして出力\n")
                 f.write(f"- **結合セルの処理**: `{opts.get('merge_policy', 'top_left_only')}` 設定に従って処理\n")
+                if opts.get("hidden_policy") == "exclude":
+                    f.write("- **非表示の行と列**: 行と列を残し、セルの値を空にして出力\n")
                 f.write(f"- **数式の扱い**: `{opts.get('value_mode', 'display')}` 設定に従って表示値・数式・両方のいずれかを出力\n")
                 if opts.get("excel_number_format", False):
                     f.write("- **表示形式**: 数値と日時は、Excelの表示形式どおりに出力（四捨五入や省略で表示されていない桁や時刻は含まない）\n")
@@ -249,6 +252,7 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
     min_row, min_col, max_row, max_col = area
     if cell_to_image is None:
         cell_to_image = {}
+    is_hidden = hidden_cell_checker(ws, opts.get("hidden_policy"))
     rows = []
 
     for R in range(min_row, max_row + 1):
@@ -263,7 +267,7 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
 
                 # Get cell value for alt text (accessibility)
                 cell = ws.cell(row=R, column=C)
-                alt_text = cell_display_value(cell, opts).strip().replace('\r\n', ' ').replace('\n', ' ').replace('\r', ' ')
+                alt_text = "" if is_hidden(R, C) else cell_display_value(cell, opts).strip().replace('\r\n', ' ').replace('\n', ' ').replace('\r', ' ')
 
                 # Fallback to cell reference if no meaningful alt text
                 if not alt_text:
@@ -274,6 +278,10 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
                 encoded_paths = [p.replace('%', '%25').replace(' ', '%20').replace('(', '%28').replace(')', '%29').replace('#', '%23')
                                  for p in img_paths]
                 row_vals.append(" ".join(f"![{alt_text}]({p})" for p in encoded_paths))
+                continue
+
+            if is_hidden(R, C):
+                row_vals.append("")
                 continue
 
             cell = ws.cell(row=R, column=C)

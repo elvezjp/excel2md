@@ -10,16 +10,33 @@ from .cell_utils import cell_is_empty, cell_display_value, no_fill
 from .output import warn
 
 def collect_hidden(ws):
-    hidden_rows = set(i for i, d in ws.row_dimensions.items() if getattr(d, "hidden", False))
+    # read_only のシートには、行と列の設定がない
+    hidden_rows = set(i for i, d in getattr(ws, "row_dimensions", {}).items() if getattr(d, "hidden", False))
     hidden_cols_idx = set()
-    for key, d in ws.column_dimensions.items():
+    for d in getattr(ws, "column_dimensions", {}).values():
         if getattr(d, "hidden", False):
-            from openpyxl.utils import column_index_from_string
-            try:
-                hidden_cols_idx.add(column_index_from_string(key))
-            except Exception:
-                pass
+            # 続けて非表示にした列は、最初の列の設定にまとめて保存される
+            d.reindex()
+            hidden_cols_idx.update(range(d.min, d.max + 1))
     return hidden_rows, hidden_cols_idx
+
+def hidden_cell_checker(ws, hidden_policy):
+    """空として扱うセルかを (行, 列) で判定する関数。exclude 以外では、常に False を返す。
+
+    結合範囲の値は、範囲の一部が見えていればExcelに表示されるため、すべて隠れているときだけ空とする。
+    """
+    if hidden_policy != "exclude":
+        return lambda row, column: False
+    rows, columns = collect_hidden(ws)
+    merged = {(m.min_row, m.min_col): m for m in ws.merged_cells.ranges} if getattr(ws, "merged_cells", None) else {}
+
+    def is_hidden(row, column):
+        area = merged.get((row, column))
+        if area is None:
+            return row in rows or column in columns
+        return (all(r in rows for r in range(area.min_row, area.max_row + 1))
+                or all(c in columns for c in range(area.min_col, area.max_col + 1)))
+    return is_hidden
 
 def build_nonempty_grid(ws, area, hidden_policy="ignore", opts=None) -> Tuple[List[List[int]], int, int, int, int]:
     r0, c0, r1, c1 = area
@@ -37,13 +54,13 @@ def build_nonempty_grid(ws, area, hidden_policy="ignore", opts=None) -> Tuple[Li
         # Only include the part of merged cell that is within print area
         merged_coords.append((max(r0, min_row), max(c0, min_col), min(r1, max_row), min(c1, max_col)))
 
-    hidden_rows, hidden_cols_idx = collect_hidden(ws)
+    is_hidden = hidden_cell_checker(ws, hidden_policy)
 
     for rr in range(rows):
         for cc in range(cols):
             R = r0 + rr
             C = c0 + cc
-            if hidden_policy == "exclude" and (R in hidden_rows or C in hidden_cols_idx):
+            if is_hidden(R, C):
                 continue
             cell = ws.cell(row=R, column=C)
             empty = cell_is_empty(cell, opts)
@@ -51,6 +68,8 @@ def build_nonempty_grid(ws, area, hidden_policy="ignore", opts=None) -> Tuple[Li
 
     # merged influence
     for mr0, mc0, mr1, mc1 in merged_coords:
+        if is_hidden(mr0, mc0):
+            continue
         found_nonempty = False
         for R in range(mr0, mr1+1):
             for C in range(mc0, mc1+1):
@@ -65,7 +84,7 @@ def build_nonempty_grid(ws, area, hidden_policy="ignore", opts=None) -> Tuple[Li
         if found_nonempty:
             for R in range(mr0, mr1+1):
                 for C in range(mc0, mc1+1):
-                    if R < r0 or R > r1 or C < c0 or C > c1:
+                    if R < r0 or R > r1 or C < c0 or C > c1 or is_hidden(R, C):
                         continue
                     # Convert to grid coordinates
                     grid_r = R - r0

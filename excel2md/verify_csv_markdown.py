@@ -16,7 +16,7 @@ import math
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from openpyxl.styles.numbers import is_timedelta_format
 from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_ISO8601, from_excel
@@ -39,7 +39,7 @@ _SETTINGS = (
     "date_format_override", "date_default_format", "numeric_thousand_sep", "percent_format",
     "currency_symbol", "percent_divide_100", "max_sheet_count", "mermaid_enabled",
     "mermaid_detect_mode", "csv_apply_merge_policy", "csv_normalize_values", "image_extraction",
-    "excel_number_format", "locale",
+    "excel_number_format", "locale", "hidden_policy",
 )
 
 # 省かれる情報の種類と、その説明
@@ -184,6 +184,8 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
         if outside:
             errors.append(f"出力範囲に入っていない値がある: {_list(outside)}")
 
+    hidden = _hidden_cells(original, area) if opts["hidden_policy"] == "exclude" else set()
+    hidden_values: List[Tuple[int, int]] = []
     spread = opts["csv_apply_merge_policy"] and opts["merge_policy"] != "top_left_only"
     for r, row in enumerate(rows or []):
         for c, actual in enumerate(row):
@@ -196,6 +198,10 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                 value = inside.get(corner) if spread else None
                 linked = linked or (spread and corner in original.links
                                     and corner[0] >= top and corner[1] >= left)
+            if cell in hidden:
+                if value is not None and corner in (None, cell):
+                    hidden_values.append(cell)
+                value, linked = None, False
             expected, omitted = "", None
             if value is not None and value.kind != "missing":
                 try:
@@ -232,6 +238,8 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                 errors.append(f"{where}: 原本「{shorten_text(expected)}」、{shown}")
 
     notes += [text.format(len(cells), _list(cells)) for text, cells in omissions.items()]
+    if hidden_values:
+        notes.append(f"非表示の行と列にある値{len(hidden_values)}個: {_list(hidden_values)}")
     if original.shape_count and not (opts["mermaid_enabled"] and opts["mermaid_detect_mode"] == "shapes"):
         notes.append(f"図形と線{original.shape_count}個（`--mermaid-enabled` を付けると出力する）")
     if original.chart_count:
@@ -254,6 +262,20 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
         "errors": errors,
         "notes": notes,
     }
+
+
+def _hidden_cells(original: OriginalSheet, area: Area) -> Set[Tuple[int, int]]:
+    """空にして出力するセル。結合範囲の左上は、範囲がすべて隠れている場合だけ含む。"""
+    top, left, bottom, right = area
+    hidden = {(r, c) for r in range(top, bottom + 1) for c in range(left, right + 1)
+              if r in original.hidden_rows or c in original.hidden_columns}
+    merged: Dict[Tuple[int, int], List[Tuple[int, int]]] = {}
+    for cell, corner in original.merged.items():
+        merged.setdefault(corner, []).append(cell)
+    for corner, cells in merged.items():
+        if not ({r for r, _ in cells} <= original.hidden_rows or {c for _, c in cells} <= original.hidden_columns):
+            hidden.discard(corner)
+    return hidden
 
 
 def _list(cells) -> str:

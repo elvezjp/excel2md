@@ -43,6 +43,8 @@ class OriginalSheet:
     values: Dict[Cell, OriginalValue] = field(default_factory=dict)
     merged: Dict[Cell, Cell] = field(default_factory=dict)  # 結合範囲のセル → 左上のセル
     links: Set[Cell] = field(default_factory=set)
+    hidden_rows: Set[int] = field(default_factory=set)
+    hidden_columns: Set[int] = field(default_factory=set)
     images: Set[Cell] = field(default_factory=set)
     shape_count: int = 0
     chart_count: int = 0
@@ -93,7 +95,11 @@ class OriginalWorkbook:
                 if tag == "row":
                     row_number = int(element.get("r", row_number + 1))
                     self._read_row(element, row_number, sheet.values)
+                    if element.get("hidden") in ("1", "true"):
+                        sheet.hidden_rows.add(row_number)
                     element.clear()
+                elif tag == "col" and element.get("hidden") in ("1", "true"):
+                    sheet.hidden_columns.update(range(int(element.get("min")), int(element.get("max")) + 1))
                 elif tag == "mergeCell":
                     cells = list(_cells_in(element.get("ref", "")))
                     sheet.merged.update((cell, cells[0]) for cell in cells)
