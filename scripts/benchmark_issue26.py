@@ -75,23 +75,23 @@ def build_cases(work_dir: Path):
 
     p = work_dir / "bench_50k.xlsx"
     gen_table_workbook(p, rows=500, cols=100)
-    cases["50k_cells"] = (p, ConversionConfig(), 1)
+    cases["50k_cells"] = (p, ConversionConfig(csv_markdown_enabled=True), 1)
 
     p = work_dir / "bench_200k.xlsx"
     gen_table_workbook(p, rows=2000, cols=100)
-    cases["200k_cells"] = (p, ConversionConfig(), 1)
+    cases["200k_cells"] = (p, ConversionConfig(csv_markdown_enabled=True), 1)
 
     p = work_dir / "bench_merged.xlsx"
     gen_table_workbook(p, rows=500, cols=100, merged=True)
-    cases["merged_cells"] = (p, ConversionConfig(), 1)
+    cases["merged_cells"] = (p, ConversionConfig(csv_markdown_enabled=True), 1)
 
     p = work_dir / "bench_multisheet.xlsx"
     gen_table_workbook(p, rows=100, cols=100, sheets=10)
-    cases["multi_sheet_mermaid"] = (p, ConversionConfig(mermaid_enabled=True), 1)
+    cases["multi_sheet_mermaid"] = (p, ConversionConfig(csv_markdown_enabled=True, mermaid_enabled=True), 1)
 
     fixture = REPO_ROOT / "tests" / "fixtures" / "test_mermaid.xlsx"
     if fixture.exists():
-        cases["mermaid_fixture"] = (fixture, ConversionConfig(mermaid_enabled=True), 30)
+        cases["mermaid_fixture"] = (fixture, ConversionConfig(csv_markdown_enabled=True, mermaid_enabled=True), 30)
 
     return cases
 

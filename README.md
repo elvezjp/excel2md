@@ -16,8 +16,8 @@ Excel to Markdown converter. Reads Excel workbooks (.xlsx/.xlsm) and automatical
 ## Features
 
 - **Smart Table Detection**: Automatically detects Excel print areas and converts them to Markdown tables
-- **Grid-paper specifications**: Standard Markdown separates headings, text, lists, tables and images (`--no-csv-markdown-enabled`)
-- **CSV Markdown Output**: Exports entire sheets in CSV format with validation metadata
+- **Grid-paper specifications**: Sheets become headings, text, lists, tables, images and shapes, in their original order
+- **CSV Markdown Output**: Exports entire sheets in CSV format with validation metadata (`--csv-markdown-enabled`)
 - **Image Extraction**: Extracts images from Excel files and outputs them as Markdown image links
 - **Text in shapes**: Text boxes, callouts and the lines between shapes are written as text; callouts show the cell or shape they point at
 - **Charts, SmartArt and comments**: Charts become tables of their values, SmartArt becomes nested lists, and cell comments are listed
@@ -59,11 +59,11 @@ After installation, the `excel2md` command is available on your `PATH`.
 excel2md input.xlsx
 ```
 This generates:
-- `input_csv.md`: CSV markdown format (default)
+- `input.md`: standard Markdown
 - `input_images/`: Image directory (if images exist)
 
 **Note**
-- Output filenames and directories are based on input filename (e.g., `input.xlsx` → `input_csv.md`, `input_images/`)
+- Output filenames and directories are based on input filename (e.g., `input.xlsx` → `input.md`, `input_images/`)
 - Output is saved in the same directory as input file (use `-o` to choose the file, or `--csv-output-dir` to choose the directory)
 - The exit code is 2 when the output cannot be written or there is nothing to convert
 
@@ -98,16 +98,17 @@ cat input.xlsx | excel2md - -o - --input-name input.xlsx > output.md
 ```
 Only the Markdown goes to standard output; warnings go to standard error. Images are written only when `--csv-output-dir` is given.
 
-**Specify CSV markdown output directory:**
+**Specify the output directory:**
 ```bash
 excel2md input.xlsx --csv-output-dir ./output
-# CSV markdown: ./output/input_csv.md
+# Markdown: ./output/input.md
 # Images: ./output/input_images/
 ```
 
-**Output standard Markdown only (no CSV output):**
+**Output CSV markdown (the default format up to v2):**
 ```bash
-excel2md input.xlsx -o output.md --no-csv-markdown-enabled
+excel2md input.xlsx --csv-markdown-enabled
+# input_csv.md
 ```
 
 **Plain text hyperlinks (no Markdown syntax):**
@@ -115,9 +116,9 @@ excel2md input.xlsx -o output.md --no-csv-markdown-enabled
 excel2md input.xlsx --hyperlink-mode inline_plain
 ```
 
-**Reduce token count (exclude CSV summary section):**
+**Reduce the token count of CSV markdown (exclude the summary section):**
 ```bash
-excel2md input.xlsx --no-csv-include-description
+excel2md input.xlsx --csv-markdown-enabled --no-csv-include-description
 ```
 
 ## Use as a Library
@@ -162,8 +163,8 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--split-by-sheet` | false | Generate individual files per sheet |
-| `--csv-markdown-enabled` | true | Enable CSV markdown output |
-| `--csv-output-dir` | Same as input | Output directory for CSV markdown and images (`-o` takes precedence) |
+| `--csv-markdown-enabled` | false | Output CSV markdown instead of standard Markdown |
+| `--csv-output-dir` | Same as input | Output directory for the Markdown and images (`-o` takes precedence) |
 | `--csv-include-description` | true | Include summary section in CSV output |
 | `--csv-include-metadata` | true | Include validation metadata in CSV output |
 | `--image-extraction` | true | Enable image extraction |
@@ -222,8 +223,9 @@ Key advanced options:
 Real input / output samples (including images) live under [docs/examples/](https://github.com/elvezjp/excel2md/tree/main/docs/examples). It contains:
 
 - Input `.xlsx` files
-- `output-default/` — default mode (CSV markdown + image extraction)
-- `output-markdown/` — standard Markdown mode (`--no-csv-markdown-enabled`)
+- `output-markdown/` — default mode (standard Markdown + image extraction)
+- `output-csv/` — CSV markdown (`--csv-markdown-enabled`)
+- `output-design/` — a grid-paper specification
 - `output-mermaid/` — Mermaid flowchart enabled (`--mermaid-enabled`)
 
 The regeneration commands for each pattern are documented in [docs/examples/README.md](https://github.com/elvezjp/excel2md/blob/main/docs/examples/README.md).

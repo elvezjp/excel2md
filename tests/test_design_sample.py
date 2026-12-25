@@ -10,7 +10,7 @@ EXAMPLES = Path(__file__).resolve().parent.parent / "docs" / "examples"
 
 @pytest.fixture(scope="module")
 def markdown():
-    return convert_to_markdown(EXAMPLES / "test_design.xlsx", csv_markdown_enabled=False, mermaid_enabled=True)["markdown"]
+    return convert_to_markdown(EXAMPLES / "test_design.xlsx", mermaid_enabled=True)["markdown"]
 
 
 def test_matches_the_published_example(markdown):

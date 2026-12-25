@@ -27,7 +27,7 @@ def section(result, heading):
 
 def convert_frame(path, uri, reference, xml):
     save_with_drawing(path, anchor(graphic_frame(2, "図 1", uri, reference)), parts=[("xl/parts/part1.xml", xml)])
-    return convert_to_markdown(path)
+    return convert_to_markdown(path, csv_markdown_enabled=True)
 
 
 def convert_chart(path, body):
@@ -85,7 +85,7 @@ def test_chart_without_cache_reads_cells(tmp_path):
     chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=3))
     ws.add_chart(chart, "D2")
     wb.save(tmp_path / "o.xlsx")
-    result = convert_to_markdown(tmp_path / "o.xlsx")
+    result = convert_to_markdown(tmp_path / "o.xlsx", csv_markdown_enabled=True)
     assert section(result, "### グラフ") == "### グラフ（縦棒）\n\n| 項目 | 東 |\n| --- | ---: |\n| 4月 | 50% |\n| 5月 | 1 |"
 
 

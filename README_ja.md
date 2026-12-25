@@ -16,8 +16,8 @@ Excel → Markdown 変換ツール。Excelブック（.xlsx/.xlsm）を読み取
 ## 特徴
 
 - **スマートテーブル検出**: Excel印刷領域を自動検出してMarkdownテーブルに変換
-- **方眼紙の設計書に対応**: 標準Markdownでは、見出し・文章・箇条書き・表・画像に分けて出力（`--no-csv-markdown-enabled`）
-- **CSVマークダウン出力**: シート全体をCSV形式で出力（検証用メタデータ付き）
+- **方眼紙の設計書に対応**: 標準Markdownとして、見出し・文章・箇条書き・表・画像・図形に分け、元の並びで出力
+- **CSVマークダウン出力**: シート全体をCSV形式で出力（検証用メタデータ付き、`--csv-markdown-enabled`）
 - **画像抽出**: Excelファイル内の画像を外部ファイルとして抽出し、Markdownリンク形式で出力
 - **図形の文字**: テキストボックス、吹き出し、図形同士のつながりを文章として出力。吹き出しは指しているセルや図形も示す
 - **グラフ・SmartArt・コメント**: グラフは値の表、SmartArtは箇条書き、セルのコメントは一覧として出力
@@ -57,11 +57,11 @@ uv add excel2md
 excel2md input.xlsx
 ```
 これにより以下が生成されます:
-- `input_csv.md`: CSVマークダウン形式（デフォルト）
+- `input.md`: 標準Markdown
 - `input_images/`: 画像ディレクトリ（画像がある場合）
 
 **注意**
-- 出力ファイル名とディレクトリ名は入力ファイル名をベースに決定されます（例: `input.xlsx` → `input_csv.md`, `input_images/`）
+- 出力ファイル名とディレクトリ名は入力ファイル名をベースに決定されます（例: `input.xlsx` → `input.md`, `input_images/`）
 - 入力ファイルと同じディレクトリに出力されます（`-o` でファイルを、`--csv-output-dir` でディレクトリを変更可能）
 - 出力できなかった場合や、変換できる内容がなかった場合は、終了コード 2 で終了します
 
@@ -96,16 +96,17 @@ cat input.xlsx | excel2md - -o - --input-name input.xlsx > output.md
 ```
 標準出力にはMarkdownだけを書き出し、警告は標準エラー出力に表示します。画像は `--csv-output-dir` を指定した場合だけ書き出します。
 
-**CSVマークダウンの出力先ディレクトリを指定:**
+**出力先ディレクトリを指定:**
 ```bash
 excel2md input.xlsx --csv-output-dir ./output
-# CSVマークダウン: ./output/input_csv.md
+# Markdown: ./output/input.md
 # 画像: ./output/input_images/
 ```
 
-**標準Markdownのみ出力（CSV出力なし）:**
+**CSVマークダウンで出力（v2までの既定の形式）:**
 ```bash
-excel2md input.xlsx -o output.md --no-csv-markdown-enabled
+excel2md input.xlsx --csv-markdown-enabled
+# input_csv.md
 ```
 
 **平文ハイパーリンク（Markdown記法なし）:**
@@ -113,9 +114,9 @@ excel2md input.xlsx -o output.md --no-csv-markdown-enabled
 excel2md input.xlsx --hyperlink-mode inline_plain
 ```
 
-**トークン数削減（CSV概要セクション除外）:**
+**CSVマークダウンのトークン数を削減（概要セクション除外）:**
 ```bash
-excel2md input.xlsx --no-csv-include-description
+excel2md input.xlsx --csv-markdown-enabled --no-csv-include-description
 ```
 
 ## ライブラリとしての利用
@@ -160,8 +161,8 @@ uv sync
 | オプション | デフォルト | 説明 |
 |--------|---------|-------------|
 | `--split-by-sheet` | false | シートごとに個別ファイルを生成 |
-| `--csv-markdown-enabled` | true | CSVマークダウン出力を有効化 |
-| `--csv-output-dir` | 入力ファイルと同じ | CSVマークダウンと画像の出力先ディレクトリ（`-o` を優先） |
+| `--csv-markdown-enabled` | false | 標準Markdownの代わりに、CSVマークダウンで出力 |
+| `--csv-output-dir` | 入力ファイルと同じ | Markdownと画像の出力先ディレクトリ（`-o` を優先） |
 | `--csv-include-description` | true | CSV出力に概要セクションを含める |
 | `--csv-include-metadata` | true | CSV出力に検証メタデータを含める |
 | `--image-extraction` | true | 画像抽出を有効化 |
@@ -173,7 +174,7 @@ uv sync
 |------|-------------|----------------|
 | `inline` | Markdown形式 | `[テキスト](URL)` |
 | `inline_plain` | 平文形式 | `テキスト (URL)` |
-| `footnote` | 脚注形式 | `[テキスト][^1]` + `[^1]: URL` |
+| `footnote` | 脚注形式 | `テキスト[^1]` + `[^1]: URL` |
 | `text_only` | 表示テキストのみ | `テキスト` |
 | `both` | インライン+脚注 | 両方の形式 |
 
@@ -220,8 +221,9 @@ excel2md --help
 実際の入出力サンプル（画像含む）は [docs/examples/](https://github.com/elvezjp/excel2md/tree/main/docs/examples) 配下にあります。以下を含みます:
 
 - 入力 `.xlsx` ファイル
-- `output-default/` — デフォルト設定（CSV markdown + 画像抽出）
-- `output-markdown/` — 標準 Markdown モード (`--no-csv-markdown-enabled`)
+- `output-markdown/` — デフォルト設定（標準 Markdown + 画像抽出）
+- `output-csv/` — CSV マークダウン (`--csv-markdown-enabled`)
+- `output-design/` — 方眼紙の設計書
 - `output-mermaid/` — Mermaid フローチャート有効 (`--mermaid-enabled`)
 
 各パターンの再生成コマンドは [docs/examples/README.md](https://github.com/elvezjp/excel2md/blob/main/docs/examples/README.md) を参照してください。

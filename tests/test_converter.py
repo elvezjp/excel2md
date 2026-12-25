@@ -51,7 +51,7 @@ class TestConstruction:
         c = ExcelConverter()
         assert isinstance(c.config, ConversionConfig)
         # 既定では CLI 既定と同じ
-        assert c.config.csv_markdown_enabled is True
+        assert c.config.csv_markdown_enabled is False
         assert c.config.hyperlink_mode == "footnote"
 
     def test_custom_config(self):

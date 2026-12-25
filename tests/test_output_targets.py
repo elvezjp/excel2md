@@ -43,7 +43,7 @@ def files_in(directory):
 
 
 class TestOutputOption:
-    def test_csv_markdown_is_written_to_the_given_path(self, book, tmp_path, capsys):
+    def test_markdown_is_written_to_the_given_path(self, book, tmp_path, capsys):
         out = tmp_path / "new" / "dir" / "out.md"
         main([str(book), "-o", str(out)])
         assert files_in(tmp_path / "new") == ["dir/out.md", "dir/out_images/Sheet_img_1.png"]
@@ -57,8 +57,8 @@ class TestOutputOption:
         assert not (tmp_path / "csv").exists()
 
     @pytest.mark.parametrize("extra, names", [
-        ([], ["r_Second_csv.md", "r_Sheet_csv.md"]),
-        (["--no-csv-markdown-enabled"], ["r_Second.md", "r_Sheet.md"]),
+        ([], ["r_Second.md", "r_Sheet.md"]),
+        (["--csv-markdown-enabled"], ["r_Second_csv.md", "r_Sheet_csv.md"]),
     ])
     def test_split_uses_output_name_as_prefix(self, two_sheets, tmp_path, extra, names):
         main([str(two_sheets), "-o", str(tmp_path / "o" / "r.md"), "--split-by-sheet", *extra])
@@ -72,7 +72,7 @@ class TestOutputOption:
         assert two_sheets.read_bytes() == before
         assert "[ERROR]" in capsys.readouterr().err
 
-    @pytest.mark.parametrize("extra", [[], ["--no-csv-markdown-enabled"]])
+    @pytest.mark.parametrize("extra", [[], ["--csv-markdown-enabled"]])
     def test_write_failure_is_an_error(self, two_sheets, tmp_path, capsys, extra):
         (tmp_path / "file").write_text("x")
         with pytest.raises(SystemExit) as e:
@@ -82,9 +82,15 @@ class TestOutputOption:
         with pytest.raises(OutputError):
             convert_to_markdown(two_sheets, output_path=tmp_path / "file" / "out.md")
 
-    def test_nothing_to_output_is_an_error(self, two_sheets, capsys):
+    def test_csv_output_dir_applies_to_both_formats(self, two_sheets, tmp_path):
+        for extra in ([], ["--csv-markdown-enabled"]):
+            main([str(two_sheets), "--csv-output-dir", str(tmp_path / "d"), *extra])
+        assert files_in(tmp_path / "d") == [f"{two_sheets.stem}.md", f"{two_sheets.stem}_csv.md"]
+
+    @pytest.mark.parametrize("extra", [[], ["--csv-markdown-enabled"]])
+    def test_nothing_to_output_is_an_error(self, two_sheets, capsys, extra):
         with pytest.raises(SystemExit) as e:
-            main([str(two_sheets), "--no-print-area-mode", "skip_sheet"])
+            main([str(two_sheets), "--no-print-area-mode", "skip_sheet", *extra])
         assert e.value.code == 2
         captured = capsys.readouterr()
         assert captured.out == ""
@@ -97,7 +103,7 @@ class TestStandardStreams:
         code = "from excel2md.cli import main; main()"
         return subprocess.run([sys.executable, "-c", code, *args], cwd=cwd, input=stdin, capture_output=True)
 
-    @pytest.mark.parametrize("extra", [[], ["--no-csv-markdown-enabled"]])
+    @pytest.mark.parametrize("extra", [[], ["--csv-markdown-enabled"]])
     def test_pipe(self, book, tmp_path, extra):
         cwd = tmp_path / "cwd"
         cwd.mkdir()
@@ -121,7 +127,7 @@ class TestStandardStreams:
         cwd = tmp_path / "cwd"
         cwd.mkdir()
         assert self.run("-", cwd=cwd, stdin=two_sheets.read_bytes()).returncode == 0
-        assert files_in(cwd) == ["stdin_csv.md"]
+        assert files_in(cwd) == ["stdin.md"]
 
     @pytest.mark.parametrize("stdin", [b"", b"not a workbook"])
     def test_invalid_stdin(self, tmp_path, stdin):
@@ -151,13 +157,13 @@ class TestInMemory:
         with open(book, "rb") as f:
             result = convert_to_markdown(f)
         assert result["files"] == {"設計書_images/Sheet_img_1.png": PNG}
-        assert list(result["documents"]) == ["設計書_csv.md"]
+        assert list(result["documents"]) == ["設計書.md"]
         assert "a.xlsm" in convert_to_markdown(book, source_name="a.xlsm")["markdown"]
 
     def test_split_returns_every_document(self, two_sheets):
         result = convert_to_markdown(two_sheets, split_by_sheet=True)
-        assert list(result["documents"]) == ["two_Sheet_csv.md", "two_Second_csv.md"]
-        assert result["markdown"] == result["documents"]["two_Sheet_csv.md"]
+        assert list(result["documents"]) == ["two_Sheet.md", "two_Second.md"]
+        assert result["markdown"] == result["documents"]["two_Sheet.md"]
 
     def test_warnings_belong_to_each_conversion(self, book, two_sheets):
         converter = ExcelConverter()

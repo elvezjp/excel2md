@@ -84,7 +84,7 @@ class ConversionConfig:
     csv_output_dir: Optional[str] = None
     csv_apply_merge_policy: bool = True
     csv_normalize_values: bool = True
-    csv_markdown_enabled: bool = True
+    csv_markdown_enabled: bool = False
     csv_include_metadata: bool = True
     csv_include_description: bool = True
 

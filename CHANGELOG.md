@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking Changes
+- The default output is now standard Markdown instead of CSV markdown, so that headings, text, tables and shapes in specifications keep their original order
+  - The output file is named `book.md` instead of `book_csv.md`
+  - To keep the previous format, use `--csv-markdown-enabled` on the command line or `csv_markdown_enabled=True` in the library. This is also needed for output checked with `excel2md-verify`
+  - Nothing changes if you already use `--no-csv-markdown-enabled` or `csv_markdown_enabled=False`
+- `--csv-output-dir` also applies to standard Markdown (it was ignored before)
+- Standard Markdown also writes no file and exits with code 2 when there is nothing to convert
+
 ### Added
 - Shapes, lines, charts, SmartArt and other objects that could not be converted are now reported both as warnings and in the output ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - Mermaid: line ends not attached to a shape are connected to a nearby shape, and short text boxes next to a line become its label

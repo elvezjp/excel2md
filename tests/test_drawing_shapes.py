@@ -13,7 +13,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 
 def convert(path, *options):
-    main([str(path), "--csv-output-dir", str(path.parent), "--no-csv-include-description", *options])
+    main([str(path), "--csv-output-dir", str(path.parent), "--csv-markdown-enabled", "--no-csv-include-description", *options])
     return (path.parent / f"{path.stem}_csv.md").read_text(encoding="utf-8")
 
 

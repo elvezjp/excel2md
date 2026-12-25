@@ -84,5 +84,5 @@ class TestCellLimit:
 
 def test_invalid_image_position_is_clamped(tmp_path):
     path = save_with_drawing(tmp_path / "i.xlsx", anchor(picture(2, "rId1"), x=10**12, y=10**12), images=[b"\x89PNG"])
-    text = convert_to_markdown(str(path), max_cells_per_sheet=100_000)["markdown"]
+    text = convert_to_markdown(str(path), max_cells_per_sheet=100_000, csv_markdown_enabled=True)["markdown"]
     assert "x," in text

@@ -40,7 +40,7 @@ class ExcelConverter:
         Args:
             source: ブックのパス、内容 (bytes)、またはバイナリーモードのファイルオブジェクト。
             output_path: Markdown の書き出し先。省略すると、config.csv_output_dir が
-                あれば (CSV Markdown のみ) そこへ書き出し、なければ書き出さない。
+                あればそこへ書き出し、なければ書き出さない。
             source_name: Markdown に元のファイル名として書く名前。省略時はパスの
                 ファイル名で、パスがなければ ``input.xlsx``。
 
@@ -65,10 +65,9 @@ class ExcelConverter:
             source_name = source_name or source.name
 
         config = self.config
-        writes_csv_dir = config.csv_markdown_enabled and config.csv_output_dir
         paths: List[str] = []
         with collect_warnings() as warnings:
-            if output_path is not None or writes_csv_dir:
+            if output_path is not None or config.csv_output_dir:
                 conversion, paths = convert_and_write(source, config, source_name, output_path, ".")
             else:
                 conversion = convert_workbook(source, config, source_name)

@@ -94,7 +94,7 @@ def test_excel_converter_importable_from_excel2md():
 
     conv = ExcelConverter()
     # 既定値で動作する
-    assert conv.config.csv_markdown_enabled is True
+    assert conv.config.csv_markdown_enabled is False
 
 
 def test_excel_converter_importable_from_excel_to_md_facade():
@@ -178,12 +178,12 @@ def test_convert_to_markdown_kwargs_passed_to_config(tmp_path):
         convert_to_markdown(str(xlsx), nonexistent_option=True)
 
 
-def test_convert_to_markdown_default_csv_mode_returns_string(tmp_path):
-    """既定設定 (csv_markdown_enabled=True) でも markdown は文字列で返る。"""
+def test_convert_to_markdown_csv_mode_returns_string(tmp_path):
+    """CSV Markdown でも markdown は文字列で返る。"""
     from excel2md import convert_to_markdown
 
     xlsx = tmp_path / "tiny.xlsx"
     _build_tiny_xlsx(xlsx)
-    result = convert_to_markdown(str(xlsx))
+    result = convert_to_markdown(str(xlsx), csv_markdown_enabled=True)
     assert isinstance(result["markdown"], str)
-    assert result["markdown"]  # 非空
+    assert "```csv" in result["markdown"]

@@ -186,8 +186,8 @@ cli.py
 
 | オプション | 既定値 | 説明 |
 |-----------|--------|------|
-| csv_markdown_enabled | true | CSV Markdown形式出力の有効化 |
-| csv_output_dir | なし | CSV出力ディレクトリ |
+| csv_markdown_enabled | false | 通常Markdownの代わりにCSV Markdownで出力する |
+| csv_output_dir | なし | 出力ディレクトリ（どちらの形式にも適用） |
 | csv_include_metadata | true | 検証用メタデータの付加 |
 | csv_include_description | true | 説明セクションの付加 |
 
@@ -206,9 +206,9 @@ cli.py
 
 ### 3.2 出力
 
-#### 3.2.1 CSV Markdown（既定）
+#### 3.2.1 CSV Markdown
 
-csv_markdown_enabled=true（既定）時の出力形式。
+csv_markdown_enabled=true 時の出力形式。
 
 **構成**
 1. 概要セクション
@@ -234,9 +234,9 @@ csv_markdown_enabled=true（既定）時の出力形式。
 - 印刷領域が未設定の場合、使用範囲に画像の位置を含める。設定済みの場合は画像で範囲を広げない
 - グラフシートは、グラフのデータだけを出力する（§7.4）
 
-#### 3.2.2 通常Markdown
+#### 3.2.2 通常Markdown（既定）
 
-csv_markdown_enabled=false 時の出力形式。
+csv_markdown_enabled=false（既定）時の出力形式。
 
 **構成**
 1. ドキュメントヘッダー（ファイル名、仕様バージョン、シート情報）
@@ -260,9 +260,10 @@ csv_markdown_enabled=false 時の出力形式。
 | `-o`（シート分割） | `{出力}_{シート}_csv.md` | `{出力}_{シート}.md` | `{出力}_images/` |
 | `-o -` | 標準出力（UTF-8） | 標準出力（UTF-8） | csv_output_dir 指定時のみ書き出す |
 
-- `-o` を省略した場合の出力先は入力ファイルと同じディレクトリ（標準入力の場合はカレントディレクトリ）。CSV Markdownではcsv_output_dirで変更できる
+- `-o` を省略した場合の出力先は入力ファイルと同じディレクトリ（標準入力の場合はカレントディレクトリ）。csv_output_dirで変更できる
 - `-o` はcsv_output_dirより優先する。出力ディレクトリは自動で作成する
 - 入力ファイルを上書きする指定はエラーとする。シート分割と `-o -` は併用できない
+- 変換できる内容がなければ、どちらの形式でもファイルを作らず、CLIは終了コード2で終了する
 - 標準出力で画像を書き出さない場合、画像は未変換要素として報告する（§7.3）
 - ライブラリとして使う場合、出力先を指定しなければファイルを一切作らない
 
@@ -709,7 +710,7 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 
 | 用語 | 定義 |
 |------|------|
-| CSV Markdown | CSVコードブロックと検証用メタデータを含むMarkdown出力（既定の出力形式） |
+| CSV Markdown | CSVコードブロックと検証用メタデータを含むMarkdown出力 |
 | 通常Markdown | GFMテーブル形式を基本とした標準的なMarkdown出力 |
 | 脚注 | ドキュメント末尾にまとめて配置される参照情報 |
 | インラインリンク | テキスト中に埋め込まれた形式のハイパーリンク |
@@ -843,17 +844,16 @@ uv run python excel_to_md.py nonexistent.xlsx
 ```bash
 uv run python excel_to_md.py test_standard.xlsx
 ```
-- [ ] エラーなく `test_standard_csv.md` が生成される
-- [ ] 5シート分のCSVコードブロックが出力される
-- [ ] 概要セクションとメタデータセクションが含まれる
+- [ ] エラーなく `test_standard.md` が生成される
+- [ ] 5シート分の見出しと表が出力される
 
 **出力形式オプション**
 ```bash
-uv run python excel_to_md.py test_standard.xlsx --no-csv-markdown-enabled -o out.md
+uv run python excel_to_md.py test_standard.xlsx --csv-markdown-enabled
 uv run python excel_to_md.py test_standard.xlsx --split-by-sheet
 uv run python excel_to_md.py test_standard.xlsx --csv-output-dir ./output
 ```
-- [ ] `--no-csv-markdown-enabled -o out.md` でGFMテーブル形式のMarkdownが出力される
+- [ ] `--csv-markdown-enabled` で `test_standard_csv.md` が生成され、CSVコードブロック、概要、メタデータが含まれる
 - [ ] `--split-by-sheet` でシートごとに個別ファイル（5ファイル）が生成される
 - [ ] `--csv-output-dir ./output` で指定ディレクトリに出力される
 
@@ -885,7 +885,7 @@ uv run python excel_to_md.py test_standard.xlsx --hyperlink-mode footnote
 - [ ] `test_standard_images/` ディレクトリが作成される
 - [ ] PNG画像が `Sheet5_img_1.png` として抽出される
 - [ ] JPEG画像が `Sheet5_img_2.jpg` として抽出される
-- [ ] CSVに `![alt](test_standard_images/...)` 形式でリンクが出力される
+- [ ] `![alt](test_standard_images/...)` 形式でリンクが出力される
 
 ```bash
 uv run python excel_to_md.py test_standard.xlsx --no-image-extraction

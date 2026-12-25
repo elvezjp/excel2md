@@ -12,14 +12,15 @@ docs/examples/
 ├── test_mermaid.xlsx               # 入力: Mermaid 検出用のフロー記述
 ├── test_macro.xlsm                 # 入力: マクロ有効ブック
 ├── test_design.xlsx                # 入力: 方眼紙の設計書（図形・吹き出し入り）
-├── output-default/                 # デフォルト設定 (CSV markdown + 画像抽出)
+├── output-markdown/                # デフォルト設定 (標準 Markdown + 画像抽出)
+│   ├── test_standard.md
+│   └── test_standard_images/
+├── output-csv/                     # CSV マークダウン (--csv-markdown-enabled)
 │   ├── test_standard_csv.md
 │   └── test_standard_images/
-├── output-markdown/                # 標準 Markdown モード (--no-csv-markdown-enabled)
-│   └── test_standard.md
 ├── output-mermaid/                 # Mermaid 有効 (--mermaid-enabled)
-│   └── test_mermaid_csv.md
-├── output-design/                  # 設計書を標準 Markdown + Mermaid で変換
+│   └── test_mermaid.md
+├── output-design/                  # 方眼紙の設計書 (--mermaid-enabled)
 │   └── test_design.md
 └── output-macro/                   # .xlsm 変換サンプル
     ├── test_macro_csv.md
@@ -40,31 +41,31 @@ docs/examples/
 出力ディレクトリは自動で作成される。
 
 ```bash
-# デフォルト設定 (CSV markdown + 画像抽出)
+# デフォルト設定 (標準 Markdown + 画像抽出)
 excel2md docs/examples/test_standard.xlsx \
-  --csv-output-dir docs/examples/output-default
+  --csv-output-dir docs/examples/output-markdown
 
-# 標準 Markdown モード (CSV markdown 無効)
+# CSV マークダウン
 excel2md docs/examples/test_standard.xlsx \
-  -o docs/examples/output-markdown/test_standard.md \
-  --no-csv-markdown-enabled
+  --csv-markdown-enabled \
+  --csv-output-dir docs/examples/output-csv
 
 # Mermaid フローチャート有効
 excel2md docs/examples/test_mermaid.xlsx \
   --mermaid-enabled \
   --csv-output-dir docs/examples/output-mermaid
 
-# 設計書（標準 Markdown + Mermaid）
+# 設計書（Mermaid 有効）
 excel2md docs/examples/test_design.xlsx \
-  -o docs/examples/output-design/test_design.md \
-  --no-csv-markdown-enabled --mermaid-enabled
+  --mermaid-enabled \
+  --csv-output-dir docs/examples/output-design
 
 # .xlsm 変換
 excel2md docs/examples/test_macro.xlsm \
   --csv-output-dir docs/examples/output-macro
 excel2md docs/examples/test_macro.xlsm \
-  -o docs/examples/output-macro/test_macro.md \
-  --no-csv-markdown-enabled
+  --csv-markdown-enabled \
+  --csv-output-dir docs/examples/output-macro
 ```
 
 ソースから動かす場合は各コマンドの先頭に `uv run` を付ける。

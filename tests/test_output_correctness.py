@@ -19,7 +19,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 def convert(path, *options):
     """CLI で CSV Markdown に変換し、本文を返す。"""
-    main([str(path), "--csv-output-dir", str(path.parent), "--no-csv-include-metadata", *options])
+    main([str(path), "--csv-output-dir", str(path.parent), "--csv-markdown-enabled", "--no-csv-include-metadata", *options])
     return (path.parent / f"{path.stem}_csv.md").read_text(encoding="utf-8")
 
 

@@ -9,6 +9,14 @@
 
 ## [Unreleased]
 
+### 互換性のない変更
+- 既定の出力を、CSVマークダウンから標準Markdownに変更。設計書の見出し、文章、表、図形を元の並びで出力するため
+  - 出力ファイル名は `book_csv.md` から `book.md` に変わる
+  - 従来の形式で出力するには、CLIでは `--csv-markdown-enabled`、ライブラリでは `csv_markdown_enabled=True` を指定する。`excel2md-verify` で検証する場合も同様
+  - すでに `--no-csv-markdown-enabled` や `csv_markdown_enabled=False` を指定している場合は、変更不要
+- `--csv-output-dir` は標準Markdownにも適用される（以前は無視していた）
+- 標準Markdownでも、変換できる内容が1つもなければファイルを作らず、終了コード 2 で終了する
+
 ### 追加
 - 変換できなかった図形・線・グラフ・SmartArt などを、警告と出力の両方で知らせる機能 ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - Mermaid: 図形に接続されていない線を近くの図形へ接続し、線の近くの短いテキストボックスを線のラベルにする

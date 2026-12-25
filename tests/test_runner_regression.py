@@ -208,6 +208,7 @@ class TestIssue14CsvPrintAreaRespect:
 
             args = _parse_args([
                 str(xlsx),
+                "--csv-markdown-enabled",
                 "--csv-output-dir", tmpdir,
             ])
             result = run(str(xlsx), None, args)
@@ -228,11 +229,11 @@ class TestIssue14CsvPrintAreaRespect:
 
 
 class TestIssue26CsvOnlySkipsNormalMarkdown:
-    """Issue #26: the default CSV-only path must not run the normal-Markdown
+    """Issue #26: the CSV-only path must not run the normal-Markdown
     pipeline (table detection/extraction/formatting), and shapes-mode Mermaid
     extraction must run at most once per sheet."""
 
-    def test_csv_default_skips_layout_analysis(self, monkeypatch):
+    def test_csv_skips_layout_analysis(self, monkeypatch):
         with tempfile.TemporaryDirectory() as tmpdir:
             xlsx = Path(tmpdir) / "book.xlsx"
             _make_two_table_workbook(xlsx, with_links=False)
@@ -242,7 +243,7 @@ class TestIssue26CsvOnlySkipsNormalMarkdown:
 
             monkeypatch.setattr(runner_module, "analyze", fail_analyze)
 
-            args = _parse_args([str(xlsx), "--csv-output-dir", tmpdir])
+            args = _parse_args([str(xlsx), "--csv-markdown-enabled", "--csv-output-dir", tmpdir])
             result = run(str(xlsx), None, args)
             assert result is not None
 
@@ -289,6 +290,7 @@ class TestIssue26CsvOnlySkipsNormalMarkdown:
             args = _parse_args([
                 str(xlsx),
                 "--mermaid-enabled",
+                "--csv-markdown-enabled",
                 "--csv-output-dir", tmpdir,
             ])
             result = run(str(xlsx), None, args)

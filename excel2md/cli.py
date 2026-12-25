@@ -28,7 +28,8 @@ def build_argparser() -> argparse.ArgumentParser:
         description="Convert Excel workbooks (.xlsx / .xlsm) to Markdown.",
         epilog=(
             "examples:\n"
-            "  excel2md book.xlsx                     write book_csv.md and book_images/ next to the input\n"
+            "  excel2md book.xlsx                     write book.md and book_images/ next to the input\n"
+            "  excel2md book.xlsx --csv-markdown-enabled  write book_csv.md, one CSV block per sheet\n"
             "  excel2md book.xlsx -o out/spec.md      choose the output file\n"
             "  excel2md book.xlsx --mermaid-enabled   also convert shapes to Mermaid flowcharts\n"
             "  excel2md - -o - < book.xlsx            read standard input, write standard output"
@@ -51,8 +52,8 @@ def build_argparser() -> argparse.ArgumentParser:
     g = p.add_argument_group("output")
     g.add_argument("-o", "--output", help="output .md file, or - for standard output (default: next to the input file)")
     g.add_argument("--input-name", default="stdin.xlsx", metavar="NAME", help="file name to record when reading from standard input (default: stdin.xlsx)")
-    add(g, "--csv-output-dir", "directory for CSV Markdown and images when -o is not given", metavar="DIR")
-    add(g, "--csv-markdown-enabled", "write each sheet as one CSV block; use --no-csv-markdown-enabled for Markdown tables")
+    add(g, "--csv-output-dir", "directory for the Markdown and images when -o is not given", metavar="DIR")
+    add(g, "--csv-markdown-enabled", "write each sheet as one CSV block instead of headings, text and tables")
     add(g, "--split-by-sheet", "write one file per sheet")
     add(g, "--image-extraction", "extract images")
     add(g, "--csv-include-description", "include the section that explains the CSV format to AI")

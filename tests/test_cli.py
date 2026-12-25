@@ -57,6 +57,6 @@ def test_default_link_style_does_not_warn(tmp_path):
     wb.active["A1"] = "site"
     wb.active["A1"].hyperlink = "https://example.com/"
     wb.save(tmp_path / "a.xlsx")
-    result = excel2md.convert_to_markdown(tmp_path / "a.xlsx")
+    result = excel2md.convert_to_markdown(tmp_path / "a.xlsx", csv_markdown_enabled=True)
     assert "site (https://example.com/)" in result["markdown"]
     assert result["warnings"] == []

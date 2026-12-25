@@ -232,6 +232,7 @@ class _WorkbookConverter:
             "---",
         ]
         footnotes = Footnotes()
+        empty = True
         for name in self.sheets:
             if per_sheet_footnotes:
                 footnotes = Footnotes()
@@ -240,7 +241,9 @@ class _WorkbookConverter:
             else:
                 parts.append(f"## {name}")
             if name in converted:
-                parts += self._plain_sheet(self._worksheet(name), image_labels[name], footnotes, result.files)
+                content = self._plain_sheet(self._worksheet(name), image_labels[name], footnotes, result.files)
+                empty = empty and not content
+                parts += content or ["（内容なし）"]
             else:
                 parts.append("（シート数上限によりスキップ）")
             parts.append("---")
@@ -252,6 +255,9 @@ class _WorkbookConverter:
             if not per_sheet_footnotes:
                 parts += footnotes.parts()
             result.documents[self._document_name()] = "\n\n".join(parts) + "\n"
+        if empty:
+            warn("No content to output")
+            return Conversion()
         return result
 
     def _plain_sheet(self, ws, image_label: str, footnotes: Footnotes, files: Dict[str, bytes]) -> List[str]:
@@ -286,7 +292,7 @@ class _WorkbookConverter:
         positioned = sorted((part for part in rest if part.cell), key=lambda part: part.cell or (0, 0))
         body += [part.as_paragraph() for part in positioned]
         body += [part.as_section() for part in rest if not part.cell]
-        return ([report] if report else []) + (body or ["（内容なし）"])
+        return ([report] if report else []) + body
 
 
 def convert_workbook(
@@ -345,12 +351,12 @@ def convert_and_write(
 ) -> Tuple[Conversion, List[str]]:
     """変換して書き出す。
 
-    output_path を指定するとそのファイルへ、省略すると csv_output_dir (CSV Markdown のみ)
+    output_path を指定するとそのファイルへ、省略すると csv_output_dir
     または default_dir へ、元のファイル名に基づく名前で書き出す。
     """
     if output_path is None:
         conversion = convert_workbook(source, config, source_name)
-        directory = (config.csv_output_dir if config.csv_markdown_enabled else None) or default_dir
+        directory = config.csv_output_dir or default_dir
         return conversion, write_conversion(conversion, directory)
 
     output_path = Path(output_path)

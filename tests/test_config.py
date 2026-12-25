@@ -78,7 +78,7 @@ def _build_opts_dict_inline(args):
         "csv_output_dir": getattr(args, "csv_output_dir", None),
         "csv_apply_merge_policy": getattr(args, "csv_apply_merge_policy", True),
         "csv_normalize_values": getattr(args, "csv_normalize_values", True),
-        "csv_markdown_enabled": getattr(args, "csv_markdown_enabled", True),
+        "csv_markdown_enabled": getattr(args, "csv_markdown_enabled", False),
         "csv_include_metadata": getattr(args, "csv_include_metadata", True),
         "csv_include_description": getattr(args, "csv_include_description", True),
         "image_extraction": getattr(args, "image_extraction", True),
@@ -164,7 +164,7 @@ class TestFromArgs:
         cfg = ConversionConfig.from_args(bare)
         assert cfg.readonly_fill_policy == "assume_no_fill"
         assert cfg.mermaid_diagram_type == "flowchart"
-        assert cfg.csv_markdown_enabled is True
+        assert cfg.csv_markdown_enabled is False
 
 
 # =============================================================

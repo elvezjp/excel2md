@@ -45,7 +45,7 @@ ALL = {"A3": 3000, "B1": 10002000, "B2": 6000}
 
 
 def test_uncalculated_formulas_are_not_dropped(tmp_path):
-    result = convert_to_markdown(make_book(tmp_path / "a.xlsx", {"B2": 6000}))
+    result = convert_to_markdown(make_book(tmp_path / "a.xlsx", {"B2": 6000}), csv_markdown_enabled=True)
     assert rows(result) == ['1000,"=CONCAT(A1,A2)"', "2000,6000", "=SUM(A1:A2),"]
     warnings = [w for w in result["warnings"] if "without a calculated value" in w]
     assert len(warnings) == 1 and "2 formula(s)" in warnings[0] and "B1, A3" in warnings[0]
@@ -57,7 +57,7 @@ def test_uncalculated_formulas_are_not_dropped(tmp_path):
     ("both", ['1000,"10002000 (=CONCAT(A1,A2))"', "2000,6000 (=SUM(A1:A2*2))", '"3,000 (=SUM(A1:A2))",']),
 ])
 def test_value_mode(tmp_path, mode, expected):
-    result = convert_to_markdown(make_book(tmp_path / "a.xlsx", ALL), value_mode=mode)
+    result = convert_to_markdown(make_book(tmp_path / "a.xlsx", ALL), value_mode=mode, csv_markdown_enabled=True)
     assert rows(result) == expected
     assert not any("calculated" in w for w in result["warnings"])
 
