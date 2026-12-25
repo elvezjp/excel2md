@@ -118,10 +118,14 @@ def parse_csv_markdown(csv_md_path: str) -> Dict:
 
         # Extract sheet sections (## SheetName)
         # Pattern: ## SheetName followed by ```csv ... ```
+        # (Mermaid blocks may precede the CSV block)
         sheet_pattern = re.compile(
-            r'##\s+([^\n]+)\n\s*```csv\n(.*?)\n```',
-            re.DOTALL
+            r'^##\s+([^\n]+)\n\s*(?:```mermaid\n(?:(?!```).)*```\s*)?```csv\n(.*?)\n?```$',
+            re.DOTALL | re.MULTILINE
         )
+        if not sheet_pattern.search(content):
+            # シートが1つだけの出力では、シート名が文書の見出し (#) になる
+            sheet_pattern = re.compile(r'\A#\s+([^\n]+)\n.*?^```csv\n(.*?)\n?```$', re.DOTALL | re.MULTILINE)
 
         sheets_meta = []
         for match in sheet_pattern.finditer(content):

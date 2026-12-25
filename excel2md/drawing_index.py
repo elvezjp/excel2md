@@ -18,6 +18,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from typing import Dict, Optional
 
+from .drawing_shapes import Drawing, parse_drawing
 from .output import warn
 
 _NS_MAIN = {
@@ -40,6 +41,7 @@ class WorkbookDrawingIndex:
         self.xlsx_path = xlsx_path
         self._zip: Optional[zipfile.ZipFile] = None
         self._names = set()
+        self._drawings: Dict[str, Drawing] = {}
         # sheet_name -> {"drawing_path": Optional[str], "image_rels": Dict[rId, media path]}
         self._sheets: Dict[str, dict] = {}
         try:
@@ -65,6 +67,19 @@ class WorkbookDrawingIndex:
     def image_rels(self, sheet_name: str) -> Dict[str, str]:
         """シートの drawing が参照する画像リレーション (rId → ZIP 内パス) を返す。"""
         return self._sheets.get(sheet_name, {}).get("image_rels", {})
+
+    def drawing(self, sheet_name: str) -> Drawing:
+        """シートの描画オブジェクトを返す (無ければ空)。解析結果は使い回す。"""
+        if sheet_name not in self._drawings:
+            path = self.drawing_path(sheet_name)
+            parsed = Drawing()
+            if path:
+                try:
+                    parsed = parse_drawing(self.read(path))
+                except Exception as e:
+                    warn(f"Failed to parse drawing of sheet '{sheet_name}': {e}")
+            self._drawings[sheet_name] = parsed
+        return self._drawings[sheet_name]
 
     def exists(self, member: str) -> bool:
         """ZIP 内にファイルが存在するかを返す。"""

@@ -185,6 +185,9 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir)
                 else:
                     f.write("```csv\n```\n\n")
 
+                if isinstance(sheet_data, dict) and sheet_data.get("unconverted"):
+                    f.write(sheet_data["unconverted"] + "\n\n")
+
         info(f"CSV markdown file created: {csv_md_path}")
 
         # Append validation metadata if enabled (using verify_csv_markdown module)
@@ -275,9 +278,11 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
 
                 # Create Markdown image link: ![alt text](path)
                 # Encode only specific characters that break Markdown links
-                encoded_path = img_path.replace('%', '%25').replace(' ', '%20').replace('(', '%28').replace(')', '%29').replace('#', '%23')
-                md_image_link = f"![{alt_text}]({encoded_path})"
-                row_vals.append(md_image_link)
+                links = []
+                for path in [img_path] if isinstance(img_path, str) else img_path:
+                    encoded_path = path.replace('%', '%25').replace(' ', '%20').replace('(', '%28').replace(')', '%29').replace('#', '%23')
+                    links.append(f"![{alt_text}]({encoded_path})")
+                row_vals.append(" ".join(links))
                 continue
 
             cell = ws.cell(row=R, column=C)

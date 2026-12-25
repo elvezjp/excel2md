@@ -4,15 +4,14 @@
 仕様書参照: §7 Mermaid生成規約
 """
 
-from .output import warn
 from .drawing_index import WorkbookDrawingIndex
-from .image_extraction import _DRAWINGML_NS
+from .drawing_shapes import Drawing, attach_labels
+from .output import warn
 from .table_formatting import is_code_block
 
 import re as _re
 import unicodedata as _unicodedata
-import xml.etree.ElementTree as _ET
-from typing import Dict, Tuple, Optional, List, Set, Any
+from typing import Dict, List, Optional
 
 def _v14_normalize_header_name(s: str) -> str:
     s = s or ""
@@ -31,6 +30,9 @@ def _v14_sanitize_node_id(name: str) -> str:
         s = "_" + s
     # collapse multiple underscores
     s = _re.sub(r"_+", "_", s)
+    # "end" は Mermaid の予約語で、ノードIDに使うと図全体が表示されない
+    if s.lower() == "end":
+        s += "_"
     return s
 
 def _v14_resolve_columns_by_name(header_row, mapping):
@@ -66,235 +68,135 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
         Mermaid code block string or None if no shapes detected
     """
     try:
-        # Find and read the DrawingML file corresponding to this sheet.
         # 図形の無いシートでは後続のセルグリッド構築を省くため、先に判定する。
         index = drawing_index if drawing_index is not None else WorkbookDrawingIndex(xlsx_path)
         try:
-            drawing_path = index.drawing_path(ws.title)
-            if not drawing_path:
-                return None  # No drawing file for this sheet
-            xml_data = index.read(drawing_path)
+            drawing = index.drawing(ws.title)
         finally:
             if drawing_index is None:
                 index.close()
-
-        root = _ET.fromstring(xml_data)
-
-        # Build cell grid {(row, col): value} (0-based)
-        grid: Dict[Tuple[int, int], str] = {}
-        for r_idx, row in enumerate(ws.iter_rows(values_only=True), start=1):
-            for c_idx, val in enumerate(row, start=1):
-                if val is not None and str(val).strip():
-                    grid[(r_idx-1, c_idx-1)] = str(val).strip()  # 0-based
-
-        nodes: List[Dict[str, Any]] = []
-        edges: List[Dict[str, Any]] = []
-        tmp_id = 1
-
-        def get_id(cnv):
-            if cnv is not None and "id" in cnv.attrib:
-                return f"s{cnv.attrib['id']}"
-            nonlocal tmp_id
-            tmp_id += 1
-            return f"local{tmp_id}"
-
-        def get_text_from_txBody(sp):
-            """Get text from txBody element.
-
-            Note: In Excel DrawingML, text is stored in xdr:txBody (not a:txBody).
-            The structure is: xdr:txBody -> a:p -> a:r -> a:t
-            """
-            texts = []
-            # First try xdr:txBody (correct structure in Excel)
-            for txbody in sp.findall(".//xdr:txBody", _DRAWINGML_NS):
-                for p in txbody.findall(".//a:p", _DRAWINGML_NS):
-                    runs = []
-                    for r in p.findall(".//a:r", _DRAWINGML_NS):
-                        t = r.find("a:t", _DRAWINGML_NS)
-                        if t is not None and t.text:
-                            runs.append(t.text)
-                    if runs:
-                        texts.append("".join(runs))
-            # Fallback: try a:txBody (for compatibility)
-            if not texts:
-                for txbody in sp.findall(".//a:txBody", _DRAWINGML_NS):
-                    for p in txbody.findall(".//a:p", _DRAWINGML_NS):
-                        runs = []
-                        for r in p.findall(".//a:r", _DRAWINGML_NS):
-                            t = r.find("a:t", _DRAWINGML_NS)
-                            if t is not None and t.text:
-                                runs.append(t.text)
-                        if runs:
-                            texts.append("".join(runs))
-            return "\n".join([t.strip() for t in texts if t and t.strip()])
-
-        def cell_bbox(anc):
-            def int_or_none(e):
-                return int(e.text) if e is not None and e.text and e.text.isdigit() else None
-            fr_c = anc.find(".//xdr:from/xdr:col", _DRAWINGML_NS)
-            fr_r = anc.find(".//xdr:from/xdr:row", _DRAWINGML_NS)
-            to_c = anc.find(".//xdr:to/xdr:col", _DRAWINGML_NS)
-            to_r = anc.find(".//xdr:to/xdr:row", _DRAWINGML_NS)
-            if all(x is not None for x in (fr_c, fr_r, to_c, to_r)):
-                return [int_or_none(fr_r), int_or_none(fr_c), int_or_none(to_r), int_or_none(to_c)]
+        if not drawing.of("shape"):
             return None
-
-        def text_from_bbox(bbox):
-            if not bbox or None in bbox:
-                return ''
-            r1, c1, r2, c2 = bbox
-            pad = 1
-            texts = []
-            for r in range(max(0, r1-pad), r2+pad+1):
-                for c in range(max(0, c1-pad), c2+pad+1):
-                    v = grid.get((r, c))
-                    if v:
-                        texts.append(v)
-            if texts:
-                seen = set()
-                uniq = [t for t in texts if t not in seen and not seen.add(t)]
-                longest = max(uniq, key=len)
-                return longest if len(longest) >= 4 else "\n".join(uniq[:4])
-            return ''
-
-        # Scan anchors
-        anchors = root.findall(".//xdr:twoCellAnchor", _DRAWINGML_NS) + root.findall(".//xdr:oneCellAnchor", _DRAWINGML_NS)
-
-        for anc in anchors:
-            sp = anc.find(".//xdr:sp", _DRAWINGML_NS)
-            cxn = anc.find(".//xdr:cxnSp", _DRAWINGML_NS)
-            bbox = cell_bbox(anc)
-
-            if sp is not None:
-                cNvPr = sp.find(".//xdr:cNvPr", _DRAWINGML_NS)
-                _id = get_id(cNvPr)
-                name = cNvPr.get("name") if cNvPr is not None else None
-
-                # テキスト取得（優先順位1: txBody、優先順位2: bbox近傍、優先順位3: 名前）
-                text = get_text_from_txBody(sp)
-                if not text:
-                    text = text_from_bbox(bbox)
-                if not text:
-                    text = name or ""
-
-                # 形状種類の判定
-                prstGeom = sp.find(".//a:prstGeom", _DRAWINGML_NS)
-                prst = prstGeom.get("prst") if prstGeom is not None else None
-                shape_type = "process"  # デフォルト
-                if prst:
-                    if prst in ("flowChartDecision", "diamond"):
-                        shape_type = "decision"
-                    elif prst in ("flowChartTerminator", "ellipse", "roundRect"):
-                        shape_type = "terminator"
-                    elif prst in ("flowChartInputOutput", "trapezoid"):
-                        shape_type = "io"
-                    elif prst in ("flowChartPreparation", "hexagon"):
-                        shape_type = "prep"
-                    elif prst == "flowChartManualOperation":
-                        shape_type = "manual"
-                    elif prst == "flowChartDocument":
-                        shape_type = "document"
-                    elif prst == "flowChartConnector":
-                        shape_type = "connector"
-
-                nodes.append({"id": _id, "name": name, "text": text, "bbox": bbox, "type": shape_type})
-            elif cxn is not None:
-                st = cxn.find(".//a:stCxn", _DRAWINGML_NS)
-                ed = cxn.find(".//a:endCxn", _DRAWINGML_NS)
-                st_id = f"s{st.get('id')}" if st is not None and st.get("id") else None
-                ed_id = f"s{ed.get('id')}" if ed is not None and ed.get("id") else None
-                if st_id and ed_id:
-                    edges.append({"from": st_id, "to": ed_id})
-
-        if not nodes:
-            return None
-
-        # Infer edges if insufficient
-        valid_edges = [e for e in edges if e.get('from') and e.get('to')]
-        if len(valid_edges) < max(2, int(0.3*len(nodes))):
-            edges = valid_edges + _v14_infer_edges(nodes, edges)
-
-        # Build Mermaid code
-        direction = opts.get("mermaid_direction", "TD")
-        node_id_policy = opts.get("mermaid_node_id_policy", "auto")
-
-        def escape_mermaid_text(text: str) -> str:
-            """Mermaid表示名の特殊文字をHTMLエンティティに変換"""
-            if not text:
-                return ""
-            # 主要な特殊文字をHTMLエンティティに変換
-            text = text.replace("[", "&#91;")
-            text = text.replace("]", "&#93;")
-            text = text.replace("{", "&#123;")
-            text = text.replace("}", "&#125;")
-            text = text.replace("|", "&#124;")
-            text = text.replace('"', "&quot;")
-            text = text.replace("'", "&#39;")
-            return text
-
-        def format_node(nid: str, display: str, shape_type: str) -> str:
-            """シェイプ種類に応じたMermaidノード形式を生成"""
-            display_escaped = escape_mermaid_text(display)
-            if shape_type == "decision":
-                return f'  {nid}{{"{display_escaped}"}}'
-            elif shape_type == "terminator":
-                return f'  {nid}(["{display_escaped}"])'
-            elif shape_type == "io":
-                return f'  {nid}[("{display_escaped}")]'
-            elif shape_type == "prep":
-                return f'  {nid}[{{"{display_escaped}"}}]'
-            elif shape_type in ("manual", "document"):
-                return f'  {nid}[("{display_escaped}")]'
-            else:  # process, connector, その他
-                return f'  {nid}["{display_escaped}"]'
-
-        lines = []
-        lines.append("```mermaid")
-        lines.append(f"flowchart {direction}")
-
-        # Map original IDs to sanitized IDs
-        node_map = {}
-        for n in nodes:
-            display = n["text"] or n["name"] or n["id"]
-            shape_type = n.get("type", "process")
-
-            # ノードID生成
-            if node_id_policy == "shape_id":
-                # Excel描画IDをそのまま使用（s{id}形式）
-                nid = n["id"]  # 既に "s{id}" 形式で格納されている
-            elif node_id_policy == "auto":
-                # 表示名をサニタイズしてID化
-                nid = _v14_sanitize_node_id(str(display))
-                # Handle duplicates
-                base_nid = nid
-                counter = 2
-                while nid in node_map.values():
-                    nid = f"{base_nid}_{counter}"
-                    counter += 1
-            else:  # explicit（将来拡張）
-                nid = n["id"]
-
-            node_map[n["id"]] = nid
-            lines.append(format_node(nid, display, shape_type))
-
-        # Add edges
-        for e in edges:
-            from_id = node_map.get(e.get("from"))
-            to_id = node_map.get(e.get("to"))
-            if from_id and to_id:
-                # 推論されたエッジかどうかで形式を変更（任意）
-                inferred = e.get("inferred", False)
-                if inferred:
-                    lines.append(f'  {from_id} -.->|inferred| {to_id}')
-                else:
-                    lines.append(f'  {from_id} --> {to_id}')
-
-        lines.append("```")
-        return "\n".join(lines)
-
+        return _shapes_to_flowchart(drawing, ws, opts)
     except Exception as e:
         warn(f"Shape extraction failed: {e}")
         return None
+
+
+# 図形の種類 → Mermaid のノード記法。ここに無い図形は四角にする
+_NODE_SHAPES = {
+    "decision": ("{", "}"),
+    "terminator": ("([", "])"),
+    "io": ("[/", "/]"),
+    "prep": ("{{", "}}"),
+    "manual": ("[\\", "/]"),
+    "connector": ("((", "))"),
+    "subroutine": ("[[", "]]"),
+    "database": ("[(", ")]"),
+}
+_PRESET_SHAPES = {
+    "flowChartDecision": "decision",
+    "diamond": "decision",
+    "flowChartTerminator": "terminator",
+    "ellipse": "terminator",
+    "roundRect": "terminator",
+    "flowChartInputOutput": "io",
+    "parallelogram": "io",
+    "trapezoid": "io",
+    "flowChartPreparation": "prep",
+    "hexagon": "prep",
+    "flowChartManualOperation": "manual",
+    "flowChartConnector": "connector",
+    "flowChartPredefinedProcess": "subroutine",
+    "flowChartMagneticDisk": "database",
+    "can": "database",
+}
+
+
+def _escape_mermaid_text(text: str) -> str:
+    """Mermaid表示名の特殊文字をHTMLエンティティに変換する。"""
+    for ch, entity in (
+        ("<", "&lt;"), (">", "&gt;"), ("[", "&#91;"), ("]", "&#93;"), ("{", "&#123;"), ("}", "&#125;"),
+        ("|", "&#124;"), ('"', "&quot;"), ("'", "&#39;"), ("\n", "<br/>"),
+    ):
+        text = text.replace(ch, entity)
+    return text
+
+
+def _nearby_cell_text(ws, bbox) -> str:
+    """図形の周囲1セルまでにある値から、図形の説明として使う文字列を選ぶ。"""
+    if not bbox:
+        return ""
+    r1, c1, r2, c2 = bbox
+    texts = []
+    for row in ws.iter_rows(
+        min_row=max(1, r1), max_row=min(r2 + 2, ws.max_row),
+        min_col=max(1, c1), max_col=min(c2 + 2, ws.max_column), values_only=True,
+    ):
+        for value in row:
+            text = str(value).strip() if value is not None else ""
+            if text and text not in texts:
+                texts.append(text)
+    if not texts:
+        return ""
+    longest = max(texts, key=len)
+    return longest if len(longest) >= 4 else "\n".join(texts[:4])
+
+
+def _shapes_to_flowchart(drawing: Drawing, ws, opts) -> Optional[str]:
+    labels = attach_labels(drawing)
+    label_boxes = {id(box) for boxes in labels.values() for box in boxes}
+    nodes = []
+    for n, item in enumerate(drawing.of("shape")):
+        if id(item) in label_boxes:
+            continue
+        nodes.append({
+            "id": f"s{item.id}" if item.id else f"local{n}",
+            "text": item.text or _nearby_cell_text(ws, item.bbox) or item.name,
+            "bbox": item.bbox,
+            "type": _PRESET_SHAPES.get(item.preset, "process"),
+        })
+    if not nodes:
+        return None
+
+    connectors = drawing.of("connector")
+    edges = []
+    for n, line in enumerate(connectors):
+        if not (line.start_id and line.end_id):
+            continue
+        source, target = f"s{line.start_id}", f"s{line.end_id}"
+        arrow = "-->" if line.end_arrow else "---"
+        if line.start_arrow and line.end_arrow:
+            arrow = "<-->"
+        elif line.start_arrow:
+            source, target, arrow = target, source, "-->"
+        label = "\n".join(box.text for box in labels.get(n, []))
+        edges.append((source, target, arrow, label))
+    if not connectors:
+        # 線が1本も無い図だけ、上下の位置関係から流れを推定する
+        edges = [(e["from"], e["to"], "-.->", "inferred") for e in _v14_infer_edges(nodes, [])]
+
+    lines = ["```mermaid", f"flowchart {opts.get('mermaid_direction', 'TD')}"]
+    node_map = {}
+    for node in nodes:
+        display = node["text"] or node["id"]
+        node_id = node["id"]
+        if opts.get("mermaid_node_id_policy", "auto") == "auto":
+            node_id = base = _v14_sanitize_node_id(display)
+            counter = 2
+            while node_id in node_map.values():
+                node_id = f"{base}_{counter}"
+                counter += 1
+        node_map[node["id"]] = node_id
+        opening, closing = _NODE_SHAPES.get(node["type"], ("[", "]"))
+        lines.append(f'  {node_id}{opening}"{_escape_mermaid_text(display)}"{closing}')
+    for source, target, arrow, label in edges:
+        if source in node_map and target in node_map:
+            text = f'|"{_escape_mermaid_text(label)}"|' if label and label != "inferred" else f"|{label}|" if label else ""
+            lines.append(f"  {node_map[source]} {arrow}{text} {node_map[target]}")
+    lines.append("```")
+    return "\n".join(lines)
+
 
 def _v14_infer_edges(nodes: List[Dict], exist_edges: List[Dict], max_out: int = 2, v_bias: float = 1.0) -> List[Dict]:
     """Infer edges based on vertical proximity."""

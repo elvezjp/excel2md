@@ -17,6 +17,7 @@ from .table_detection import build_merged_lookup, grid_to_tables, union_rects
 from .table_extraction import extract_table, dispatch_table_output
 from .table_formatting import make_markdown_table
 from .image_extraction import extract_images_from_sheet, find_image_cells, sanitize_sheet_name
+from .unconverted import describe_unconverted, format_report
 from .csv_export import coords_to_excel_range, write_csv_markdown, extract_print_area_for_csv
 
 
@@ -103,11 +104,8 @@ def run(input_path: str, output_path: Optional[str], args):
     # DrawingML 索引 (Issue #26)
     # 画像抽出と shapes モードの Mermaid 図形抽出で共用し、xlsx ZIP のオープンと
     # workbook.xml / rels の解析をワークブックにつき1回に抑える。
-    needs_drawing_index = (
-        (opts.get("mermaid_enabled", False) and opts.get("mermaid_detect_mode") == "shapes")
-        or (opts.get("csv_markdown_enabled", True) and opts.get("image_extraction", True))
-    )
-    drawing_index = WorkbookDrawingIndex(input_path) if needs_drawing_index else None
+    # 変換できない要素の報告にも使うため、常に作成する。
+    drawing_index = WorkbookDrawingIndex(input_path)
 
     try:
         # シート単位ループ
@@ -152,17 +150,27 @@ def run(input_path: str, output_path: Optional[str], args):
                     current_md_lines.append("（グラフシートのため変換対象外）\n\n---\n")
                 continue
 
-            # shapes検出モード時のMermaid生成
-            # 通常Markdown用とCSV Markdown用で同一の結果になるため、シートごとに
-            # 1回だけ抽出して両方で使い回す (Issue #26)
+            # shapes検出モード時のMermaid生成（シートごとに1回だけ抽出する）
             shapes_mermaid = None
-            shapes_mermaid_ready = False
-            if emit_normal_md and opts.get("mermaid_enabled", False) and opts.get("mermaid_detect_mode") == "shapes":
+            if opts.get("mermaid_enabled", False) and opts.get("mermaid_detect_mode") == "shapes":
                 shapes_mermaid = _v14_extract_shapes_to_mermaid(input_path, ws, opts, drawing_index=drawing_index)
-                shapes_mermaid_ready = True
-                if shapes_mermaid:
+                if emit_normal_md and shapes_mermaid:
                     current_md_lines.append(shapes_mermaid + "\n")
                     current_md_lines.append("\n---\n")
+
+            # 出力に含められない図形・グラフなどを、警告と本文の両方で知らせる (Issue #53)
+            unconverted = describe_unconverted(
+                drawing_index.drawing(sname),
+                shapes_converted=shapes_mermaid is not None,
+                images_converted=not emit_normal_md,
+            )
+            if unconverted:
+                hint = ""
+                if not opts.get("mermaid_enabled", False) and drawing_index.drawing(sname).of("shape", "connector"):
+                    hint = " (use --mermaid-enabled to convert shapes)"
+                warn(f"Sheet '{sname}' has content that was not converted: {' / '.join(unconverted)}{hint}")
+                if emit_normal_md:
+                    current_md_lines.append(format_report(unconverted) + "\n")
 
             # 印刷領域取得
             # 使用範囲は値のあるセルだけから決まるため、画像の位置も範囲に含める
@@ -272,6 +280,7 @@ def run(input_path: str, output_path: Optional[str], args):
                             "range": coords_to_excel_range(*csv_area),
                             "area": csv_area,
                             "mermaid": None,
+                            "unconverted": format_report(unconverted),
                         }
                 except Exception as e:
                     warn(f"CSV data extraction failed for sheet '{sname}': {e}")
@@ -280,9 +289,6 @@ def run(input_path: str, output_path: Optional[str], args):
                 if opts.get("mermaid_enabled", False) and sname in csv_markdown_data:
                     detect_mode = opts.get("mermaid_detect_mode", "shapes")
                     if detect_mode == "shapes":
-                        if not shapes_mermaid_ready:
-                            shapes_mermaid = _v14_extract_shapes_to_mermaid(input_path, ws, opts, drawing_index=drawing_index)
-                            shapes_mermaid_ready = True
                         if shapes_mermaid:
                             csv_markdown_data[sname]["mermaid"] = shapes_mermaid
                     elif detect_mode in ("column_headers", "heuristic"):
@@ -300,8 +306,7 @@ def run(input_path: str, output_path: Optional[str], args):
                         current_md_lines.append(f"[^{idx}]: {txt}")
 
     finally:
-        if drawing_index is not None:
-            drawing_index.close()
+        drawing_index.close()
 
     # 通常モード: ドキュメント末尾に脚注を追加
     if emit_normal_md and not split_by_sheet:

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Shapes, lines, charts, SmartArt and other objects that could not be converted are now reported both as warnings and in the output ([#53](https://github.com/elvezjp/excel2md/issues/53))
+- Mermaid: line ends not attached to a shape are connected to a nearby shape, and short text boxes next to a line become its label
+
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
 - Multiple print areas could not be parsed, so the whole sheet was output. CSV now uses their bounding rectangle and leaves cells outside every area empty
@@ -18,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--split-by-sheet` overwrote sheets whose names became identical after replacing symbols; a number is now appended
 - `--hidden-policy exclude` had no effect on CSV Markdown or hidden sheets, and only the first of several adjacent hidden columns was recognized
 - `excel2md-verify` always reported FAILED for the default multi-sheet output
+- Only the first shape or image of a group was output
+- Only one image was output when several started in the same cell
+- Mermaid: arrow heads were ignored, some shapes such as hexagons produced invalid syntax, and a node named `end` broke the diagram. Flow inference now applies only to drawings without any line
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`

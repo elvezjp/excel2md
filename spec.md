@@ -39,6 +39,8 @@ excel2md/
 ├── table_detection.py    # テーブル検出・矩形分解
 ├── table_extraction.py   # テーブル抽出・セル値取得
 ├── table_formatting.py   # テーブル形式判定・Markdown生成
+├── drawing_shapes.py     # DrawingML（図形・画像等）の解析
+├── unconverted.py        # 未変換要素の報告
 ├── number_format.py      # Excel表示形式の反映
 ├── mermaid_generator.py  # Mermaidフローチャート生成
 ├── image_extraction.py   # 画像抽出・ファイル出力
@@ -463,6 +465,13 @@ DrawingMLの図形（Shape）とコネクタ（Connector）を解析してMermai
 **検出対象**
 - xdr:sp（Shape）: フローチャートの処理ボックス
 - xdr:cxnSp（Connector）: ノード間の接続線
+- グループ（xdr:grpSp）の内側の図形・接続線も、入れ子を含めて対象とする
+
+**接続線の扱い**
+- 向きは矢じりに従う（終点側 `-->`、始点側は向きを逆にした `-->`、両側 `<-->`、なし `---`）
+- 図形に接続されていない端は、約4mm以内にある図形へ接続する（重なる場合は小さい図形を優先）
+- 線のすぐ近くにある20文字以内のテキストボックスは、その線のラベルとする
+- 接続線が1本もない図に限り、上下の位置関係から推定した流れを `-.->|inferred|` で出力する
 
 **図形タイプマッピング**
 
@@ -470,10 +479,12 @@ DrawingMLの図形（Shape）とコネクタ（Connector）を解析してMermai
 |----------|------------------|------|
 | flowChartDecision, diamond | `{"テキスト"}` | 判断 |
 | flowChartTerminator, ellipse | `(["テキスト"])` | 開始/終了 |
-| flowChartInputOutput, trapezoid | `[("テキスト")]` | 入出力 |
-| flowChartPreparation, hexagon | `[{"テキスト"}]` | 準備 |
-| flowChartManualOperation | `[("テキスト")]` | 手動操作 |
-| flowChartDocument | `[("テキスト")]` | 文書 |
+| flowChartInputOutput, parallelogram, trapezoid | `[/"テキスト"/]` | 入出力 |
+| flowChartPreparation, hexagon | `{{"テキスト"}}` | 準備 |
+| flowChartManualOperation | `[\"テキスト"/]` | 手動操作 |
+| flowChartPredefinedProcess | `[["テキスト"]]` | 定義済み処理 |
+| flowChartMagneticDisk, can | `[("テキスト")]` | データベース |
+| flowChartConnector | `(("テキスト"))` | 結合子 |
 | その他 | `["テキスト"]` | 処理 |
 
 #### 7.1.2 column_headers検出モード
@@ -521,6 +532,15 @@ mermaid_dedupe_edges=true時、同一のFrom-Toペアは1つのエッジにま�
 
 **サブグラフ**
 group列が指定され、mermaid_group_column_behavior="subgraph"の場合、グループごとにサブグラフとして出力される。
+
+### 7.3 未変換要素の報告
+
+シートに次の要素があり、出力に含められなかった場合は、件数・名前・位置を標準エラー出力の警告と、
+シートのCSVブロックの後（通常Markdownではシートの冒頭）の引用で知らせる。
+
+- 図形と接続線（shapesモードのMermaid変換を行わなかった場合）、つながる図形が分からない接続線
+- グラフ、SmartArt、その他の描画オブジェクト
+- 画像（通常Markdownの場合、および実体を参照できない場合）
 
 ---
 
