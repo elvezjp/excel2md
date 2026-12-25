@@ -253,10 +253,11 @@ def extract_table(ws, table, opts, footnotes, footnote_index_start, merged_looku
                         text = f"{text}[^{n}]"
                 elif hl.get("location"):
                     loc = hl["location"]
+                    shown = loc.replace("|", r"\|")
                     if opts["hyperlink_mode"] in ("inline", "both"):
-                        text = f"[{disp}]({loc})"
+                        text = f"[{disp}]({shown})"
                     elif opts["hyperlink_mode"] == "inline_plain":
-                        text = f"{disp} (→{loc})"
+                        text = f"{disp} (→{shown})"
                     elif opts["hyperlink_mode"] in ("footnote", "both"):
                         n = footnote_index_start + len(note_refs)
                         note_refs.append((n, loc))

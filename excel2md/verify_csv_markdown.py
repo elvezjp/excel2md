@@ -122,7 +122,10 @@ def _stored_value(value: OriginalValue, date1904: bool) -> Any:
 
 def _expected_text(value: OriginalValue, opts: Dict[str, Any], date1904: bool) -> Tuple[str, Optional[str]]:
     """設定に従って変換したときの文字と、省かれる情報の種類 (なければ None)。"""
-    stored = _stored_value(value, date1904)
+    try:
+        stored = _stored_value(value, date1904)
+    except (ValueError, OverflowError):
+        return value.text, None  # 日付にできない数値
     omitted = None
     shown = None
     if opts["excel_number_format"] and value.kind in ("number", "date", "string", "boolean"):
@@ -231,10 +234,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                     value, link = None, None
             expected, omitted = "", None
             if value is not None and value.kind != "missing":
-                try:
-                    expected, omitted = _expected_text(value, opts, date1904)
-                except (ValueError, OverflowError):
-                    expected = value.text
+                expected, omitted = _expected_text(value, opts, date1904)
             checked += bool(expected)
             if omitted:
                 omissions.setdefault(omitted, []).append(cell)
