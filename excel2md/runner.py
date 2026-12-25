@@ -7,6 +7,8 @@
 from pathlib import Path
 from typing import List, Tuple, Optional
 
+from openpyxl.chartsheet import Chartsheet
+
 from . import __version__ as VERSION
 from .config import ConversionConfig
 from .output import warn, info
@@ -65,6 +67,7 @@ def run(input_path: str, output_path: Optional[str], args):
     csv_output_dir = opts.get("csv_output_dir") or str(Path(input_path).parent)
     csv_basename = Path(input_path).stem
     csv_markdown_data = {}
+    chart_sheets: List[str] = []  # グラフだけのため変換しないシート
     csv_areas = {}  # 出力するはずのシートと範囲（検証用）
 
     # CSV Markdown出力が有効な場合、通常Markdownは最終的に出力されず破棄されるため、
@@ -117,6 +120,14 @@ def run(input_path: str, output_path: Optional[str], args):
 
             if emit_normal_md and not split_by_sheet:
                 current_md_lines.append(f"## {sname}\n")
+
+            # グラフだけのシートにはセルがないため、変換しなかったことを知らせて次へ進む
+            if isinstance(ws, Chartsheet):
+                warn(f"Sheet '{sname}' is a chart sheet and has no cells to convert; skipping")
+                chart_sheets.append(sname)
+                if emit_normal_md:
+                    current_md_lines.append("（グラフだけのシートのため、変換していません）\n\n---\n")
+                continue
 
             # 画像抽出（CSV Markdown用。画像だけがある範囲も使用範囲に含めるため、印刷領域より先に行う）
             cell_to_image = {}
@@ -299,7 +310,8 @@ def run(input_path: str, output_path: Optional[str], args):
                             wb, single_sheet_data,
                             f"{output_basename}_{safe_sheet_name}",
                             opts, csv_output_dir or str(output_dir),
-                            source_path=input_path, expected_areas={sname: csv_areas[sname]}
+                            source_path=input_path, expected_areas={sname: csv_areas[sname]},
+                            chart_sheets=chart_sheets
                         )
                         if csv_file:
                             output_files.append(csv_file)
@@ -308,7 +320,8 @@ def run(input_path: str, output_path: Optional[str], args):
                 else:
                     # 通常モード: 単一ファイルに全シート出力
                     csv_file = write_csv_markdown(wb, csv_markdown_data, csv_basename, opts, csv_output_dir,
-                                                  source_path=input_path, expected_areas=csv_areas)
+                                                  source_path=input_path, expected_areas=csv_areas,
+                                                  chart_sheets=chart_sheets)
                     return csv_file or "CSV markdown output completed"
             except Exception as e:
                 warn(f"CSV markdown output failed: {e}")

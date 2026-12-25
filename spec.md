@@ -236,6 +236,7 @@ csv_markdown_enabled=true（既定）時の出力形式。
    - シート見出し
    - CSVコードブロック
    - 画像リンク（該当する場合）
+   - 変換していないシートの名前（グラフだけのシートがある場合。最後のシートの後に書く。シートごとの分割出力では、各ファイルに書く）
 3. 検証用メタデータ（オプション）
 
 **CSV形式仕様**
@@ -656,6 +657,7 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 |-------------|------|---------|
 | Excelファイル読み込み失敗 | 終了コード2で終了 | 即時終了 |
 | シート処理エラー | 警告出力、次シートへ | 継続 |
+| グラフだけのシート | 警告出力、変換しなかったことを出力に記載し、次シートへ | 継続 |
 | CSV抽出エラー | 警告出力、次シートへ | 継続 |
 | Mermaid生成エラー | 警告出力、通常テーブルにフォールバック | 継続 |
 | 画像抽出エラー | 警告出力、次画像へ | 継続 |
@@ -671,6 +673,7 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | 無効なURL | Invalid URL detected at C5: invalid://url |
 | 印刷領域超過 | Print area max_row (100) exceeds sheet max_row (50), limiting to 50 |
 | 画像抽出失敗 | Failed to extract image from media/image1.png: ... |
+| グラフだけのシート | Sheet 'グラフ1' is a chart sheet and has no cells to convert; skipping |
 | 原本との照合で不一致 | CSV markdown does not match the original Excel file (2 errors): book_csv.md |
 | 非対応検出モード | mermaid_detect_mode='column_headers' is not supported for CSV markdown |
 
@@ -741,6 +744,7 @@ excel2md/
     ├── test_drawing_shapes.py   # 図形と線の読み取り関連
     ├── test_shape_positions.py  # 図形の位置の説明関連
     ├── test_shape_svg.py        # 図形の確認用SVG関連
+    ├── test_chart_sheets.py     # グラフだけのシート関連
     ├── test_print_areas_and_images.py     # 印刷領域の統合、画像リンク関連
     ├── test_number_format.py    # Excelの表示形式関連
     ├── test_verify_against_original.py    # 原本との照合関連

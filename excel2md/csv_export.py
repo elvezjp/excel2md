@@ -41,7 +41,8 @@ def format_timestamp():
     from datetime import datetime
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir, source_path=None, expected_areas=None):
+def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir, source_path=None, expected_areas=None,
+                       chart_sheets=()):
     """Write CSV markdown file containing sheets' CSV data.
 
     Args:
@@ -56,6 +57,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
         source_path: Path to the original Excel file, needed for the verification metadata
         expected_areas: {sheet_name: area} of the sheets that should be in the output
                         (default: the areas of csv_data_dict)
+        chart_sheets: Names of the chart sheets, which are not converted
 
     Returns:
         Path to created CSV markdown file, or None if failed
@@ -197,6 +199,9 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                     f.write("```\n\n")
                 else:
                     f.write("```csv\n```\n\n")
+
+            if chart_sheets:
+                f.write(f"- **変換していないシート**: {'、'.join(chart_sheets)}（グラフだけのシート）\n\n")
 
         info(f"CSV markdown file created: {csv_md_path}")
 
