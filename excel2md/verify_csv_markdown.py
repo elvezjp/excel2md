@@ -19,20 +19,19 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from openpyxl.styles.numbers import is_timedelta_format
-from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_ISO8601, from_excel
 
-from .cell_utils import format_as_excel, format_date, normalize_numeric_text, normalize_text
+from .cell_utils import format_as_excel, format_date, normalize_numeric_text, normalize_text, shorten_text
 from .config import ConversionConfig
 from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
 from .output import warn
+from .workbook_loader import a1_from_rc, bounding_area, get_print_areas, load_workbook_safe
 
 Area = Tuple[int, int, int, int]
 
 _SECTION = "\n\n---\n\n## 検証用メタデータ\n\n"
 _SETTINGS_LABEL = "- **既定と異なる設定**: "
 _MAX_LISTED = 20
-_MAX_TEXT_LENGTH = 40
 
 # 出力される値に影響し、照合に必要な設定
 _SETTINGS = (
@@ -89,15 +88,6 @@ def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
 # ----------------------------------------------------------------------
 # 照合
 # ----------------------------------------------------------------------
-
-def _shorten(text: str) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= _MAX_TEXT_LENGTH else text[:_MAX_TEXT_LENGTH] + "…"
-
-
-def _address(cell: Tuple[int, int]) -> str:
-    return f"{get_column_letter(cell[1])}{cell[0]}"
-
 
 def _stored_value(value: OriginalValue, date1904: bool) -> Any:
     """保存されている文字を、数値や日時にしたもの。"""
@@ -216,7 +206,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
             if omitted:
                 omissions.setdefault(omitted, []).append(cell)
 
-            where = _address(cell)
+            where = a1_from_rc(*cell)
             if value is not None and value.kind == "missing":
                 errors.append(f"{where}: 数式の計算結果が原本に保存されていないため、値を出力できない")
                 continue
@@ -225,21 +215,21 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                 if alt is None:
                     errors.append(f"{where}: 画像のリンクがない")
                 elif expected and alt != expected:
-                    errors.append(f"{where}: 原本「{_shorten(expected)}」、CSV「{_shorten(actual)}」")
+                    errors.append(f"{where}: 原本「{shorten_text(expected)}」、CSV「{shorten_text(actual)}」")
                 continue
             if linked and opts["hyperlink_mode"] != "text_only":
                 if _is_linked(value, expected, actual):
                     continue
                 if _same(value, expected, actual) if value is not None else not actual:
                     if actual or corner in (None, cell):
-                        errors.append(f"{where}: リンク先が出力されていない「{_shorten(actual)}」")
+                        errors.append(f"{where}: リンク先が出力されていない「{shorten_text(actual)}」")
                     continue
             if value is None:
                 if actual:
-                    errors.append(f"{where}: 原本は空、CSV「{_shorten(actual)}」")
+                    errors.append(f"{where}: 原本は空、CSV「{shorten_text(actual)}」")
             elif not _same(value, expected, actual):
-                shown = f"CSV「{_shorten(actual)}」" if actual else "CSVは空"
-                errors.append(f"{where}: 原本「{_shorten(expected)}」、{shown}")
+                shown = f"CSV「{shorten_text(actual)}」" if actual else "CSVは空"
+                errors.append(f"{where}: 原本「{shorten_text(expected)}」、{shown}")
 
     notes += [text.format(len(cells), _list(cells)) for text, cells in omissions.items()]
     if original.shape_count and not (opts["mermaid_enabled"] and opts["mermaid_detect_mode"] == "shapes"):
@@ -258,7 +248,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
     return {
         "name": original.name,
         "status": "FAILED" if errors else "OK",
-        "excel": {**size(excel_size), "range": f"{_address((top, left))}:{_address((bottom, right))}"},
+        "excel": {**size(excel_size), "range": f"{a1_from_rc(top, left)}:{a1_from_rc(bottom, right)}"},
         "csv": size(csv_size),
         "checked_values": checked,
         "errors": errors,
@@ -269,7 +259,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
 def _list(cells) -> str:
     cells = list(cells)
     rest = len(cells) - _MAX_LISTED
-    return "、".join(_address(c) for c in cells[:_MAX_LISTED]) + (f" ほか{rest}個" if rest > 0 else "")
+    return "、".join(a1_from_rc(*c) for c in cells[:_MAX_LISTED]) + (f" ほか{rest}個" if rest > 0 else "")
 
 
 def _is_plain_range(print_area: str) -> bool:
@@ -379,7 +369,6 @@ def append_verification_metadata(csv_md_path: str, excel_path: str, areas: Dict[
 # ----------------------------------------------------------------------
 
 def _expected_areas(excel_path: str, opts: Dict[str, Any]) -> Dict[str, Area]:
-    from .workbook_loader import bounding_area, get_print_areas, load_workbook_safe
     workbook = load_workbook_safe(excel_path)
     areas = {}
     with OriginalWorkbook(excel_path) as original:

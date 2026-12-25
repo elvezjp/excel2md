@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Every CSV cell is compared with the original value. Differences are reported as `FAILED` with the cell address and both values. Files that used to be `OK` may become `FAILED` (for example, formulas without a stored result)
   - Information left out of the output, such as times of day, shapes, charts and comments, is listed
   - The "検証フェーズ" line is now "検証方法", and "照合した値" and "エラー数" were added
+  - Removed the internal functions `parse_excel_metadata`, `validate_metadata` and `append_verification_metadata_from_data` of `excel2md.verify_csv_markdown`
   - `excel2md-verify` performs the same check, and can now read single-sheet files with a description and files with Mermaid
 - **Edges are no longer created from shape proximity alone** (`--mermaid-enabled`, shapes mode) ([#53](https://github.com/elvezjp/excel2md/issues/53))
   - Drawings with few connected lines used to get non-existent edges, emitted as `-.->|inferred|`
@@ -29,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Text beside a line (previously emitted as an unrelated node)
 - Lines stored as line-shaped `xdr:sp` elements (workbooks converted from older formats) are now emitted as edges instead of boxes
 - Text such as `[Back]` in shapes was rendered as `&[Back&]` by Mermaid. Only `"` and `<` are escaped now (`spec_appendix.md` B.3)
+- When a shape without text took the text of nearby cells, dates looked different from the CSV (`2026-04-01 00:00:00`). The same text as in the CSV is used now
 - A single preparation (hexagon) shape produced invalid Mermaid syntax and prevented the whole diagram from rendering
 - Sheets with multiple print areas ignored the setting and output the whole used range. CSV Markdown now merges the areas into their bounding rectangle, as its description states
 - Image links missing from CSV Markdown
@@ -39,11 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **`--excel-number-format`**: option to write numbers, dates and times as Excel displays them (percent, zero padding, thousands separators, time of day, Japanese eras, weekdays). The default output is unchanged
-- `excel2md.number_format` — module that converts values to text by number format
 - `--mermaid-shape-positions` — describes each shape's cell range, enclosed shapes, callout target, and color after the Mermaid block (off by default), covering positional information Mermaid cannot express, such as which item a cross mark or red frame is on ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `--shape-svg` — writes one SVG per sheet showing the shapes and nearby cells (off by default), for people to check the conversion against the original. The Markdown is unchanged ([#53](https://github.com/elvezjp/excel2md/issues/53))
-- `excel2md.drawing_shapes` — module that reads shapes and lines and resolves what each line connects
-- `excel2md.original_cells` — module that reads the values stored in the original workbook independently of the conversion, for verification
+- Internal modules: `drawing_shapes` (reading shapes and lines), `cell_grid` (coordinates and cells), `shape_positions` (position text), `shape_svg` (SVG for review), `original_cells` (reading the original for verification) and `number_format` (number formats)
 
 ## [2.3.0] - 2026-07-02
 

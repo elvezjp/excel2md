@@ -12,15 +12,23 @@ import colorsys
 import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Tuple
 
-from openpyxl.utils import get_column_letter
-
 from .cell_grid import CellGrid
-from .drawing_shapes import EMU_PER_PIXEL, Point, Rect, Shape, contains, map_points, point_rect_distance
+from .cell_utils import shorten_text
+from .drawing_shapes import (
+    EMU_PER_PIXEL,
+    Point,
+    Rect,
+    Shape,
+    contains,
+    geometry_of,
+    map_points,
+    point_rect_distance,
+)
 from .image_extraction import _DRAWINGML_NS
+from .workbook_loader import a1_from_rc
 
 _MAX_CELLS_INSIDE = 10
 _MAX_CELLS_IN_ROW = 4
-_MAX_TEXT_LENGTH = 40
 _TIP_TOLERANCE = 10 * EMU_PER_PIXEL
 
 _KIND_NAMES = {
@@ -42,13 +50,8 @@ _LINE_CALLOUT_TIPS = {
 }
 
 
-def _shorten(text: str) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= _MAX_TEXT_LENGTH else text[:_MAX_TEXT_LENGTH] + "…"
-
-
 def _cell_name(row: int, column: int) -> str:
-    return f"{get_column_letter(column + 1)}{row + 1}"
+    return a1_from_rc(row + 1, column + 1)
 
 
 def _range_name(cells: Tuple[int, int, int, int]) -> str:
@@ -71,18 +74,6 @@ def _color_name(fill: Optional[ET.Element]) -> Optional[str]:
               (260, "青"), (290, "紫"), (345, "ピンク"), (360, "赤")]
     name = next(n for limit, n in limits if hue * 360 <= limit)
     return f"{name}(#{value.upper()})"
-
-
-def geometry_of(element: ET.Element) -> Tuple[str, Dict[str, float]]:
-    geometry = element.find("xdr:spPr/a:prstGeom", _DRAWINGML_NS)
-    if geometry is None:
-        return "", {}
-    adjust = {}
-    for guide in geometry.iterfind(".//a:gd", _DRAWINGML_NS):
-        parts = guide.get("fmla", "").split()
-        if len(parts) == 2 and parts[0] == "val" and parts[1].lstrip("-").isdigit():
-            adjust[guide.get("name")] = int(parts[1])
-    return geometry.get("prst", ""), adjust
 
 
 def callout_unit_tip(element: ET.Element) -> Optional[Point]:
@@ -132,7 +123,7 @@ def describe_positions(ws, shapes: List[Shape], names: List[str], cells: Dict[Tu
     heads_by_column: Dict[int, Dict[int, int]] = {}
 
     def quote(row, column):
-        return f"{_cell_name(row, column)}「{_shorten(cells[row, column])}」"
+        return f"{_cell_name(row, column)}「{shorten_text(cells[row, column])}」"
 
     def join(found):
         return "、".join(quote(r, c) for r, c in found)

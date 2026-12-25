@@ -99,8 +99,7 @@ def is_line(element: ET.Element) -> bool:
     """
     if element.tag == _XDR + "cxnSp":
         return True
-    geometry = element.find("xdr:spPr/a:prstGeom", _DRAWINGML_NS)
-    kind = geometry.get("prst", "") if geometry is not None else ""
+    kind, _ = geometry_of(element)
     if kind != "line" and not _CONNECTOR_KIND.fullmatch(kind):
         return False
     return not any(t.text and t.text.strip() for t in element.iterfind(".//a:t", _DRAWINGML_NS))
@@ -190,16 +189,23 @@ def anchor_corner(element, anchor, in_group: bool):
     return (column, column_offset), (row, row_offset)
 
 
+def geometry_of(element: ET.Element) -> Tuple[str, Dict[str, float]]:
+    """図形の種類と、形の調整値。"""
+    geometry = element.find("xdr:spPr/a:prstGeom", _DRAWINGML_NS)
+    if geometry is None:
+        return "", {}
+    adjust = {}
+    for guide in geometry.iterfind(".//a:gd", _DRAWINGML_NS):
+        parts = guide.get("fmla", "").split()
+        if len(parts) == 2 and parts[0] == "val" and re.fullmatch(r"-?\d+", parts[1]):
+            adjust[guide.get("name")] = int(parts[1])
+    return geometry.get("prst", ""), adjust
+
+
 def _connector_unit_path(element) -> List[Point]:
     """線の種類ごとの折れ方。曲線は同じ折れ方の折れ線で近似する。"""
-    geometry = element.find("xdr:spPr/a:prstGeom", _DRAWINGML_NS)
-    kind = geometry.get("prst", "") if geometry is not None else ""
-    adjust: Dict[str, float] = {}
-    for guide in element.iterfind(".//a:gd", _DRAWINGML_NS):
-        parts = guide.get("fmla", "").split()
-        if len(parts) == 2 and parts[0] == "val":
-            adjust[guide.get("name")] = _number(parts[1], 50000) / 100000
-    a1, a2, a3 = (adjust.get(name, 0.5) for name in ("adj1", "adj2", "adj3"))
+    kind, adjust = geometry_of(element)
+    a1, a2, a3 = (adjust.get(name, 50000) / 100000 for name in ("adj1", "adj2", "adj3"))
     if kind.endswith("Connector2"):
         return [(0, 0), (1, 0), (1, 1)]
     if kind.endswith("Connector3"):

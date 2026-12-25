@@ -65,6 +65,7 @@ cli.py
         ├─→ table_formatting.py
         ├─→ mermaid_generator.py
         │     ├─→ table_formatting.py
+        │     ├─→ cell_utils.py
         │     ├─→ drawing_shapes.py
         │     ├─→ shape_positions.py
         │     │     ├─→ cell_grid.py
@@ -80,8 +81,15 @@ cli.py
         │     └─→ drawing_index.py
         ├─→ drawing_index.py
         └─→ csv_export.py
+              ├─→ cell_utils.py
+              │     └─→ number_format.py
               ├─→ verify_csv_markdown.py
+              │     ├─→ cell_utils.py
+              │     ├─→ workbook_loader.py
               │     └─→ original_cells.py
+              │           ├─→ drawing_index.py
+              │           ├─→ drawing_shapes.py
+              │           └─→ number_format.py
               └─→ output.py
 ```
 
@@ -516,7 +524,7 @@ DrawingMLの図形（Shape）とコネクタ（Connector）を解析してMermai
 | Excel図形 | Mermaidノード形式 | 意味 |
 |----------|------------------|------|
 | flowChartDecision, diamond | `{"テキスト"}` | 判断 |
-| flowChartTerminator, ellipse | `(["テキスト"])` | 開始/終了 |
+| flowChartTerminator, ellipse, roundRect | `(["テキスト"])` | 開始/終了 |
 | flowChartInputOutput, trapezoid | `[("テキスト")]` | 入出力 |
 | flowChartPreparation, hexagon | `{{"テキスト"}}` | 準備 |
 | flowChartManualOperation | `[("テキスト")]` | 手動操作 |
@@ -663,6 +671,7 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | 無効なURL | Invalid URL detected at C5: invalid://url |
 | 印刷領域超過 | Print area max_row (100) exceeds sheet max_row (50), limiting to 50 |
 | 画像抽出失敗 | Failed to extract image from media/image1.png: ... |
+| 原本との照合で不一致 | CSV markdown does not match the original Excel file (2 errors): book_csv.md |
 | 非対応検出モード | mermaid_detect_mode='column_headers' is not supported for CSV markdown |
 
 ---

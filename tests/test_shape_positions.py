@@ -3,6 +3,8 @@
 仕様書参照: spec_appendix.md §C.4.6
 図形の座標はピクセル。列幅と行の高さは既定値 (列61px、行20px) のまま使う。
 """
+import datetime
+
 import openpyxl
 import pytest
 
@@ -44,6 +46,11 @@ def test_cell_range_and_same_row(positions):
     out = positions(shape(2, "①", *at(0, 3), 20, 20), cells={"C4": "取引先名", "C5": "別の行"})
     assert "- `s2`「①」: 四角、A4。同じ行のセル: C4「取引先名」" in out
     assert "別の行" not in out
+
+
+def test_cells_are_quoted_as_in_the_csv(positions):
+    cells = {"C4": datetime.datetime(2026, 4, 1, 9, 30)}
+    assert "C4「2026-04-01」" in positions(shape(2, "①", *at(0, 3), 20, 20), cells=cells)
 
 
 def test_frame_lists_cells_and_shapes_inside(positions):

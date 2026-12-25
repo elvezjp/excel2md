@@ -4,7 +4,7 @@
 仕様書参照: spec_appendix.md §C.6
 
 原本と見比べて、変換で図形が落ちていないかを確かめるためのもの。Excelの見た目の
-完全な再現は目的とせず、形を再現できない図形は、点線の枠で示して黙って落とさない。
+完全な再現は目的とせず、形を再現できない図形は、破線の四角で示して黙って落とさない。
 """
 
 import colorsys
@@ -28,6 +28,7 @@ from .drawing_shapes import (
     Rect,
     Shape,
     anchor_corner,
+    geometry_of,
     is_line,
     iter_shapes,
     map_points,
@@ -37,7 +38,7 @@ from .drawing_shapes import (
 from .image_extraction import _DRAWINGML_NS as NS
 from .image_extraction import sanitize_sheet_name
 from .output import info, warn
-from .shape_positions import callout_unit_tip, geometry_of
+from .shape_positions import callout_unit_tip
 
 _FONT = "Meiryo, 'Hiragino Sans', 'Noto Sans CJK JP', sans-serif"
 _POINT = 96 / 72  # 1ポイントのピクセル数
@@ -587,7 +588,7 @@ def _cell_text(canvas: _Canvas, cell, text: str, rect: Rect, room: float) -> str
     align = cell.alignment
     horizontal = align.horizontal
     if horizontal in (None, "general"):
-        horizontal = "right" if isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool) else "left"
+        horizontal = "left" if isinstance(cell.value, (str, bool)) else "right"
     if align.wrap_text:
         room = right - left
         lines = _wrap(text, max((room - 4) / size, 1))

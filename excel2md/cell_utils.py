@@ -194,7 +194,7 @@ def format_date(value, opts) -> str:
 def normalize_text(text: str, opts) -> str:
     """Normalize Unicode, control characters and surrounding whitespace."""
     text = remove_control_chars(unicodedata.normalize("NFC", text))
-    return text.strip() if opts["strip_whitespace"] else text
+    return text.strip() if opts.get("strip_whitespace", True) else text
 
 
 def format_as_excel(value: Any, number_format: str, opts: Dict[str, Any], epoch=WINDOWS_EPOCH) -> Optional[DisplayText]:
@@ -248,6 +248,12 @@ def cell_display_value(cell, opts) -> str:
     if isinstance(text, str):
         text = normalize_text(text, opts)
     return "" if text is None else str(text)
+
+
+def shorten_text(text: str, limit: int = 40) -> str:
+    """1行にまとめ、長い文字を省いて引用用にする。"""
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit] + "…"
 
 
 def cell_is_empty(cell, opts) -> bool:

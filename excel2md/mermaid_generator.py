@@ -4,6 +4,7 @@
 仕様書参照: §7 Mermaid生成規約
 """
 
+from .cell_utils import cell_display_value
 from .output import warn
 from .drawing_index import WorkbookDrawingIndex
 from .drawing_shapes import (
@@ -99,10 +100,12 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
 
         # Build cell grid {(row, col): value} (0-based)
         grid: Dict[Tuple[int, int], str] = {}
-        for r_idx, row in enumerate(ws.iter_rows(values_only=True), start=1):
-            for c_idx, val in enumerate(row, start=1):
-                if val is not None and str(val).strip():
-                    grid[(r_idx-1, c_idx-1)] = str(val).strip()  # 0-based
+        for row in ws.iter_rows():
+            for cell in row:
+                # CSVと同じ文字を引用する (日付の形式など)
+                text = cell_display_value(cell, opts).strip() if cell.value is not None else ""
+                if text:
+                    grid[(cell.row - 1, cell.column - 1)] = text
 
         nodes: List[Dict[str, Any]] = []
         shapes: List[Shape] = []
