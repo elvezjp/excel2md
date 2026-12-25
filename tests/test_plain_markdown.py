@@ -207,7 +207,7 @@ class TestTables:
             "### Table 1\n\n| 項番 | 処理 | 備考 |\n| ---: | --- | --- |\n| 1 | 登録 |  |\n| 2 | 更新 | x |"
         )
 
-    @pytest.mark.parametrize("policy, row", [("top_left_only", "|  | c |"), ("expand", "| a | c |")])
+    @pytest.mark.parametrize("policy, row", [("top_left_only", "| 〃 | c |"), ("expand", "| a | c |")])
     def test_merge_policy(self, sheet, policy, row):
         text = sheet([["x", "y"], ["a", "b"], [None, "c"]], lambda ws: ws.merge_cells("A2:A3"), merge_policy=policy)
         assert text.endswith(row)

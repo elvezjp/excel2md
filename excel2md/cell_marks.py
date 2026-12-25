@@ -6,7 +6,7 @@
 
 import re
 from html import unescape
-from typing import BinaryIO, Callable, Dict, Iterable, List, Tuple, Union
+from typing import Any, BinaryIO, Callable, Dict, Iterable, List, Tuple, Union
 
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 
@@ -26,16 +26,24 @@ _HYPERLINK = re.compile(
 Runs = List[Tuple[str, bool]]
 
 
-def find_struck_runs(
+# (文字列, openpyxl の Color)。色を指定した部分だけ
+ColoredRuns = List[Tuple[str, Any]]
+
+# 文字の一部に取り消し線か、黒以外の色がある
+_MARKED_RUN = re.compile(rb"<(?:\w+:)?rPr>(?:(?!</(?:\w+:)?rPr>).)*?(?:<(?:\w+:)?strike|<(?:\w+:)?color rgb=\"\w\w(?!000000))", re.DOTALL)
+
+
+def find_runs(
     sheet_names: Iterable[str], index: WorkbookDrawingIndex, open_source: Callable[[], Union[str, BinaryIO]],
-) -> Dict[str, Dict[Tuple[int, int], Runs]]:
-    """文字の一部だけに取り消し線があるセルを、シートごとに返す。"""
+) -> Tuple[Dict[str, Dict[Tuple[int, int], Runs]], Dict[str, Dict[Tuple[int, int], ColoredRuns]]]:
+    """文字の一部だけに取り消し線があるセルと、色があるセルを、シートごとに返す。"""
     names = list(sheet_names)
     shared = index.read(_SHARED_STRINGS) if index.exists(_SHARED_STRINGS) else b""
+    struck: Dict[str, Dict[Tuple[int, int], Runs]] = {}
+    colored: Dict[str, Dict[Tuple[int, int], ColoredRuns]] = {}
     # openpyxl が書いたブックでは、装飾した文字列はシートの XML に直接入る
-    if b"<strike" not in shared and not any(b"<strike" in index.sheet_xml(name) for name in names):
-        return {}
-    result: Dict[str, Dict[Tuple[int, int], Runs]] = {}
+    if not _MARKED_RUN.search(shared) and not any(_MARKED_RUN.search(index.sheet_xml(name)) for name in names):
+        return struck, colored
     workbook = open_workbook(open_source(), data_only=True, rich_text=True)
     try:
         for name in names:
@@ -47,10 +55,16 @@ def find_struck_runs(
                     for part in cell.value
                 ]
                 if any(strike for _, strike in runs):
-                    result.setdefault(name, {})[position] = runs
+                    struck.setdefault(name, {})[position] = runs
+                colors = [
+                    (part.text, part.font.color) for part in cell.value
+                    if isinstance(part, TextBlock) and part.font and part.font.color is not None
+                ]
+                if colors:
+                    colored.setdefault(name, {})[position] = colors
     finally:
         workbook.close()
-    return result
+    return struck, colored
 
 
 def apply_hyperlink_formulas(workbook, sheet_names: Iterable[str], index: WorkbookDrawingIndex) -> None:

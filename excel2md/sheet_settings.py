@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""シートの設定にある内容 (入力規則、ヘッダーとフッター、非表示) の出力。
+"""シートの設定にある内容 (入力規則、条件付き書式、ヘッダーとフッターなど) の出力。
 
 仕様書参照: §7.5 入力規則とヘッダー・フッター
 """
@@ -13,11 +13,12 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.cell_range import MultiCellRange
 
 from .cell_utils import cell_display_value, md_escape
+from .colors import color_name, color_rgb, theme_colors
 from .drawing_index import WorkbookDrawingIndex
 from .drawing_shapes import Attachment
 from .output import warn
 from .table_detection import collect_hidden
-from .workbook_loader import referenced_values, visible_areas
+from .workbook_loader import a1_from_rc, print_area_of, referenced_values, visible_areas
 
 Area = Tuple[int, int, int, int]
 
@@ -89,6 +90,16 @@ def _rule(workbook, sheet: str, item, opts) -> str:
     return f"{text}（{note}）" if text and note else text or note
 
 
+def _ranges_and_rules(rules: Dict[str, List[str]]) -> str:
+    """規則 → セル範囲 を一覧にする。"""
+    lines = []
+    for rule, ranges in rules.items():
+        ranges = list(dict.fromkeys(ranges))
+        more = " ほか" if len(ranges) > _MAX_RANGES else ""
+        lines.append(f"- {', '.join(ranges[:_MAX_RANGES])}{more}: {md_escape(rule)}")
+    return "\n".join(lines)
+
+
 def _validations(workbook, sheet: str, data: bytes, areas: List[Area], opts) -> Optional[Attachment]:
     rules: Dict[str, List[str]] = {}
     for item in _parse_validations(data):
@@ -103,12 +114,7 @@ def _validations(workbook, sheet: str, data: bytes, areas: List[Area], opts) -> 
             rules.setdefault(rule, []).extend(
                 r.coord for r in sorted(inside, key=lambda r: (r.min_row, r.min_col))
             )
-    lines = []
-    for rule, ranges in rules.items():
-        ranges = list(dict.fromkeys(ranges))
-        more = " ほか" if len(ranges) > _MAX_RANGES else ""
-        lines.append(f"- {', '.join(ranges[:_MAX_RANGES])}{more}: {md_escape(rule)}")
-    return Attachment("入力規則", "\n".join(lines)) if lines else None
+    return Attachment("入力規則", _ranges_and_rules(rules)) if rules else None
 
 
 # ----------------------------------------------------------------------
@@ -205,15 +211,81 @@ def hidden_note(ws, areas: Iterable[Area], opts) -> str:
     return f"※ Excelでは非表示: {'、'.join(notes)}" if notes else ""
 
 
+def outside_note(ws, index: WorkbookDrawingIndex) -> str:
+    """印刷範囲の外にあるために出力しないセルと画像の位置。なければ空文字列。
+
+    見せないために範囲から外していることもあるため、内容は書かない。
+    """
+    if not print_area_of(ws):
+        return ""
+    areas = visible_areas(ws)
+
+    def outside(position: Tuple[int, int]) -> bool:
+        return not any(a[0] <= position[0] <= a[2] and a[1] <= position[1] <= a[3] for a in areas)
+
+    cells = getattr(ws, "_cells", None) or {}
+    found = [a1_from_rc(*position) for position in sorted(p for p, cell in cells.items() if cell.value is not None) if outside(position)]
+    found += [f"{a1_from_rc(*p.cell)}の画像" for p in index.drawing(ws.title).of("picture") if p.cell and outside(p.cell)]
+    more = f" ほか{len(found) - _MAX_RANGES}件" if len(found) > _MAX_RANGES else ""
+    return f"※ 印刷範囲の外にあるため出力していないセル: {'、'.join(found[:_MAX_RANGES])}{more}" if found else ""
+
+
+# ----------------------------------------------------------------------
+# 条件付き書式
+# ----------------------------------------------------------------------
+
+def _format_name(style, theme: List[str]) -> str:
+    """条件付き書式の見た目。色と取り消し線だけを対象にする。"""
+    fill, font = getattr(style, "fill", None), getattr(style, "font", None)
+    names = []
+    background = color_name(color_rgb(getattr(fill, "bgColor", None), theme))
+    if background:
+        names.append(f"背景が{background}")
+    foreground = color_name(color_rgb(getattr(font, "color", None), theme), font=True)
+    if foreground:
+        names.append(f"文字が{foreground}")
+    if getattr(font, "strike", None):
+        names.append("取り消し線")
+    return "、".join(names)
+
+
+def _condition(rule) -> str:
+    formulas = [*(rule.formula or []), "", ""]
+    if rule.type == "cellIs":
+        return "値が " + _OPERATORS.get(rule.operator or "", "={0} の条件").format(*formulas)
+    if rule.type == "expression":
+        return f"={formulas[0]} を満たす"
+    if rule.type in ("containsText", "notContainsText", "beginsWith", "endsWith") and rule.text:
+        return f"「{rule.text}」" + {
+            "containsText": "を含む", "notContainsText": "を含まない", "beginsWith": "で始まる", "endsWith": "で終わる",
+        }[rule.type]
+    return {"duplicateValues": "値が重複", "uniqueValues": "値が重複しない"}.get(rule.type, "")
+
+
+def _conditional_formats(ws, theme: List[str], areas: List[Area]) -> Optional[Attachment]:
+    lines: Dict[str, List[str]] = {}
+    for group in getattr(ws, "conditional_formatting", None) or []:
+        inside = [
+            r.coord for r in group.sqref.ranges
+            if any(r.min_row <= a[2] and a[0] <= r.max_row and r.min_col <= a[3] and a[1] <= r.max_col for a in areas)
+        ]
+        for rule in group.rules if inside else []:
+            condition, name = _condition(rule), _format_name(rule.dxf, theme)
+            if condition and name:
+                lines.setdefault(f"{condition} → {name}", []).extend(inside)
+    return Attachment("条件付き書式", _ranges_and_rules(lines)) if lines else None
+
+
 def describe_settings(
     workbook, sheet: str, index: WorkbookDrawingIndex, opts,
 ) -> List[Attachment]:
-    """入力規則と、ヘッダー・フッターを Markdown にする。"""
+    """入力規則、条件付き書式、ヘッダー・フッターを Markdown にする。"""
     data = _settings_xml(index, sheet)
     parts = []
     try:
         parts.append(_validations(workbook, sheet, data, visible_areas(workbook[sheet]), opts))  # 値のない入力欄も含む
     except (ET.ParseError, ValueError, TypeError) as e:
         warn(f"Failed to read data validations of sheet '{sheet}': {e}")
+    parts.append(_conditional_formats(workbook[sheet], theme_colors(workbook), visible_areas(workbook[sheet])))
     parts.append(_header_footer(data))
     return [part for part in parts if part]

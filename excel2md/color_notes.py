@@ -8,8 +8,9 @@
 """
 
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
+from .cell_marks import ColoredRuns
 from .cell_utils import hyperlink_info, md_escape
 from .colors import color_name, color_rgb
 from .layout import Block, Cell, TableBlock, TextBlock
@@ -28,16 +29,22 @@ def _listed(names: List[str]) -> str:
     return "、".join(names[:_MAX_ITEMS]) + rest
 
 
-def _quoted(cell: Cell) -> str:
-    text = " ".join(cell.text.split())
+def _quoted(value: Union[Cell, str]) -> str:
+    text = " ".join((value if isinstance(value, str) else value.text).split())
     return f"「{md_escape(text[:_MAX_LENGTH])}{'…' if len(text) > _MAX_LENGTH else ''}」"
 
 
 class ColorNotes:
     """1枚のシートの、色の説明を作る。"""
 
-    def __init__(self, theme: List[str]) -> None:
+    def __init__(self, theme: List[str], partial: Optional[Dict[Tuple[int, int], ColoredRuns]] = None) -> None:
         self.theme = theme
+        # 文字の一部だけに付いた色
+        self.partial: Dict[Tuple[int, int], List[Tuple[str, str]]] = {}
+        for position, runs in (partial or {}).items():
+            named = [(text, color_name(color_rgb(color, theme), font=True)) for text, color in runs if text.strip()]
+            if any(name for _, name in named):
+                self.partial[position] = [(text, name) for text, name in named if name]
         self.names: Dict[Tuple[str, Any], str] = {}
         self.legend = ""  # 色を説明していそうな文
         self.lines: List[Cell] = []
@@ -77,7 +84,7 @@ class ColorNotes:
             (style.fillId, style.fontId): cell for row in rows for cells in row for cell in cells
             for style in [getattr(cell.source, "_style", None)] if style is not None
         }
-        if not any(self._name(cell, kind) for cell in styled.values() for kind in (_BACKGROUND, _FONT)):
+        if not self.partial and not any(self._name(cell, kind) for cell in styled.values() for kind in (_BACKGROUND, _FONT)):
             return ""  # 大きな表の多くは色がない
         lines = [list({id(cell): cell for cells in row for cell in cells if cell.source is not None}.values()) for row in rows]
         # 1つだけ値のある行は区切りの見出し
@@ -102,6 +109,11 @@ class ColorNotes:
                         else [_quoted(cell) if cell is line[0][0] else f"{_quoted(line[0][0])}の行の{_quoted(cell)}" for cell in cells]
                     )
                     count[name] = count.get(name, 0) + 1
+                for cell, whole_name in line if kind == _FONT else []:
+                    for text, name in self.partial.get((cell.row, cell.col), []) if not whole_name else []:
+                        place = _quoted(text) if cell is line[0][0] else f"{_quoted(line[0][0])}の行の{_quoted(text)}"
+                        found.setdefault(name, []).append(place)
+                        count.setdefault(name, 0)
             for name, places in found.items():
                 if count[name] <= _MAX_RATIO * len(lines) or self._explained(name):
                     notes.append(f"{kind}が{name}: {_listed(places)}")
@@ -114,4 +126,8 @@ class ColorNotes:
             name = self._name(cell, _FONT)
             if name and self._explained(name) and not self._explained(name, cell.text):
                 found.setdefault(name, []).append(_quoted(cell))
+            elif not name:
+                for text, part in self.partial.get((cell.row, cell.col), []):
+                    if self._explained(part) and not self._explained(part, text):
+                        found.setdefault(part, []).append(_quoted(text))
         return "※ " + "／".join(f"文字が{name}: {_listed(places)}" for name, places in found.items()) if found else ""

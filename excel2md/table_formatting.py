@@ -8,6 +8,9 @@ import re
 
 from .cell_utils import numeric_like
 
+# 上の行と結合したセルに出力する印
+DITTO = "〃"
+
 _CODE_KEYWORD = re.compile(
     r"\b(?:public|private|protected|class|interface|import|package|static|final|void|return|if|else|for|while|switch"
     r"|case|try|catch|throw|throws|extends|implements|def|function|var|let|const|async|await|namespace|using|struct|enum)\b",
@@ -116,7 +119,7 @@ def detect_right_align(col_vals, threshold=0.8):
     """Detect if column should be right-aligned based on numeric ratio."""
     if not col_vals:
         return False
-    non_empty = [v for v in col_vals if (v or "").strip()]
+    non_empty = [v for v in col_vals if (v or "").strip() not in ("", DITTO)]
     if not non_empty:
         return False
     numeric_count = sum(1 for v in non_empty if numeric_like(str(v).lstrip("△▲")))

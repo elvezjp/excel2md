@@ -16,7 +16,7 @@ from .form_controls import CONTROL_MARKS
 from .layout import FILL_MARK, Block, Cell, DrawingBlock, ImageBlock, Line, TableBlock, TextBlock
 from .mermaid_generator import build_mermaid, is_flow_table
 from .output import warn
-from .table_formatting import detect_code_language, is_source_code, make_markdown_table
+from .table_formatting import DITTO, detect_code_language, is_source_code, make_markdown_table
 from .workbook_loader import a1_from_rc
 
 # 見出し・表題とみなす最大の文字数
@@ -114,7 +114,7 @@ class SheetRenderer:
 
     def __init__(
         self, opts: Dict[str, Any], footnotes: Footnotes, struck: Optional[Dict[Tuple[int, int], Runs]] = None,
-        descriptions: Optional[Dict[str, str]] = None, theme: Optional[List[str]] = None,
+        descriptions: Optional[Dict[str, str]] = None, colors: Optional[ColorNotes] = None,
     ) -> None:
         self.opts = opts
         self.struck = struck or {}
@@ -123,7 +123,7 @@ class SheetRenderer:
         self.footnotes = footnotes
         self.table_number = 0
         self.font_size = 0.0
-        self.colors = ColorNotes(theme or [])
+        self.colors = colors or ColorNotes([])
 
     def render(self, blocks: List[Block]) -> List[str]:
         """Markdown を、空行で区切るべき部分のリストとして返す。"""
@@ -241,6 +241,7 @@ class SheetRenderer:
             truncated = True
 
         texts = [["<br>".join(self._cell(cell) for cell in cells) for cells in row] for row in rows]
+        self._mark_merged(rows, block, texts)
         depth = _header_depth(rows) if self.opts["header_detection"] else 1
         if depth > 1:
             texts = [self._joined_header(rows, depth), *texts[depth:]]
@@ -265,6 +266,21 @@ class SheetRenderer:
         if block.images:
             parts.append(self._images(block.images))
         return parts
+
+    def _mark_merged(self, rows: List[List[List[Cell]]], block: TableBlock, texts: List[List[str]]) -> None:
+        """縦に結合したセルの2行目以降に、空欄と区別するための「〃」を入れる。"""
+        if self.opts["merge_policy"] != "top_left_only":
+            return  # 値を繰り返して出力済み
+        numbers = block.numbers[-len(block.rows):] or [min((c.row for part in row for c in part), default=0) for row in block.rows]
+        numbers = numbers[len(block.rows) - len(rows):] if rows[-1] is block.rows[-1] else numbers[block.rows.index(rows[0]):]
+        for i, row in enumerate(rows):
+            for j, cells in enumerate(row):
+                bottom = max((cell.bottom for cell in cells), default=0)
+                for below in range(i + 1, len(rows)):
+                    if numbers[below] > bottom:
+                        break
+                    if not rows[below][j]:
+                        texts[below][j] = DITTO
 
     def _joined_header(self, rows: List[List[List[Cell]]], depth: int) -> List[str]:
         """複数の行にまたがる見出しを「予定 / 担当」のように1行にまとめる。"""

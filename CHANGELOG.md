@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The alternative text of images is output
 - Headers using "Center Across Selection" are joined like merged headers
 - Weekday, year-month and fraction number formats
+- A note lists cells left out because they are outside the print area
+- The conditions and colours of conditional formatting are output
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
@@ -94,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plain Markdown: flowcharts, shape text, charts and SmartArt are placed between the text at their position on the sheet
 - Workbooks with many merged cells load faster (40 grid-paper sheets with about 25,000 merged boxes: from about 20 to 5 seconds)
 - Wide tables convert faster (1,000 columns by 150 rows: from about 12 to 4 seconds)
+- In standard Markdown tables, the rows below the top of a vertically merged cell show "〃" instead of a blank (with `--merge-policy top_left_only`)
 
 ## [2.3.0] - 2026-07-02
 

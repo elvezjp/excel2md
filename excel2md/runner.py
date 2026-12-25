@@ -12,7 +12,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from . import __version__ as VERSION
 from .attachments import convert_attachments
-from .cell_marks import Runs, apply_hyperlink_formulas, find_struck_runs
+from .cell_marks import ColoredRuns, Runs, apply_hyperlink_formulas, find_runs
+from .color_notes import ColorNotes
 from .colors import theme_colors
 from .config import ConversionConfig
 from .csv_export import extract_print_area_for_csv, render_csv_markdown
@@ -27,7 +28,7 @@ from .mermaid_generator import shapes_to_flowcharts, shapes_to_mermaid
 from .output import info, warn
 from .plain_markdown import Footnotes, SheetRenderer
 from .shapes_text import shapes_to_text
-from .sheet_settings import hidden_note
+from .sheet_settings import hidden_note, outside_note
 from .table_detection import build_merged_lookup, union_rects
 from .unconverted import describe_unconverted, format_report
 from .workbook_loader import (
@@ -85,6 +86,7 @@ class _WorkbookConverter:
         self.source_name = source_name
         self.basename = basename
         self.struck: Dict[str, Dict[Tuple[int, int], Runs]] = {}
+        self.colored: Dict[str, Dict[Tuple[int, int], ColoredRuns]] = {}
         self.sheets = [
             name for name in workbook.sheetnames
             if config.hidden_policy != "exclude" or workbook[name].sheet_state == "visible"
@@ -156,6 +158,11 @@ class _WorkbookConverter:
         if truncated:
             report.append(f"{bounding_area(areas)[2] + 1}行目以降（セル数の上限を超えたため）")
         return union_rects(areas), report
+
+    def _notes(self, ws, areas: List[Area]) -> List[str]:
+        """シートの設定のうち、内容の読み方に関わるものの注記。"""
+        notes = (hidden_note(ws, areas, self.opts), outside_note(ws, self.index))
+        return [note for note in notes if note]
 
     def _worksheet(self, name: str):
         ws = self.workbook[name]
@@ -232,7 +239,7 @@ class _WorkbookConverter:
             "area": area,
             "mermaid": mermaid,
             "attachments": "\n\n".join(
-                text for text in (hidden_note(ws, areas, self.opts), *(part.as_section() for part in parts)) if text
+                text for text in (*self._notes(ws, areas), *(part.as_section() for part in parts)) if text
             ),
             "unconverted": format_report(unconverted + truncated),
         }
@@ -303,7 +310,7 @@ class _WorkbookConverter:
         body: List[str] = []
         renderer = SheetRenderer(
             self.opts, footnotes, self.struck.get(ws.title),
-            image_descriptions(ws, image_label, self.basename, self.index, files), theme_colors(self.workbook),
+            image_descriptions(ws, image_label, self.basename, self.index, files), ColorNotes(theme_colors(self.workbook), self.colored.get(ws.title)),
         )
         for area in areas:
             inside = [part for part in rest if part.cell and part.cell[0] <= area[2]]
@@ -314,8 +321,8 @@ class _WorkbookConverter:
         body += [part.as_paragraph() for part in positioned]
         body += [part.as_section() for part in rest if not part.cell]
         body += renderer.closing_notes()
-        note = hidden_note(ws, areas, self.opts) if body else ""
-        return [part for part in (report, note) if part] + body
+        notes = self._notes(ws, areas) if body else []
+        return ([report] if report else []) + notes + body
 
 
 def convert_workbook(
@@ -345,7 +352,7 @@ def convert_workbook(
                 if config.value_mode == "display":
                     apply_hyperlink_formulas(workbook, converter.converted_sheets, index)
                 if not config.csv_markdown_enabled:
-                    converter.struck = find_struck_runs(converter.converted_sheets, index, open_source)
+                    converter.struck, converter.colored = find_runs(converter.converted_sheets, index, open_source)
                 apply_formulas(workbook, converter.converted_sheets, index, open_source, converter.opts)
                 apply_controls(workbook, converter.converted_sheets, index, converter.opts)
             return converter.to_csv_markdown() if config.csv_markdown_enabled else converter.to_plain_markdown()

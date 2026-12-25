@@ -5,8 +5,11 @@ from pathlib import Path
 
 import openpyxl
 import pytest
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import InlineFont
 from openpyxl.chart import BarChart, Reference
 from openpyxl.comments import Comment
+from openpyxl.formatting.rule import CellIsRule, ColorScaleRule, FormulaRule
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from excel2md import convert_to_markdown
@@ -44,9 +47,10 @@ def test_chart_beside_a_table_does_not_split_it(tmp_path, anchor):
     assert markdown.index("| 6月 | 3 |") < markdown.index("**グラフ")
 
 
-def test_shape_still_splits_text(tmp_path):
-    markdown = markdown_of(book([["前の文。"], ["後の文。"]]), tmp_path / "a.xlsx", [shape(2, "注記", 3, 0, 4, 1)])
-    assert markdown.index("前の文") < markdown.index("注記") < markdown.index("後の文")
+def test_shape_beside_continuous_lines_follows_them(tmp_path):
+    markdown = markdown_of(book([["前の行"], ["後の行"], [None], ["離れた文。"]]), tmp_path / "a.xlsx", [shape(2, "注記", 3, 0, 4, 1)])
+    positions = [markdown.index(text) for text in ("前の行  \n後の行", "注記", "離れた文")]
+    assert positions == sorted(positions)
 
 
 FLOW = [
@@ -169,3 +173,44 @@ def test_comment_without_author_and_linked_line(tmp_path):
     wb.active["A3"].comment = Comment("必須", None)
     markdown = markdown_of(wb, tmp_path / "a.xlsx")
     assert "- A3: 必須" in markdown and "\n規程[^1]" in markdown and "### Table 1" in markdown
+
+
+def test_vertically_merged_cells_differ_from_blanks(tmp_path):
+    wb = book([["機能", "画面", "件数"], ["顧客", "一覧", 3], [None, "詳細", None], [None, "登録", 5], [None, "空欄", 7]])
+    wb.active.merge_cells("A2:A4")
+    wb.active.merge_cells("C2:C3")
+    markdown = markdown_of(wb, tmp_path / "a.xlsx")
+    assert "| --- | --- | ---: |\n| 顧客 | 一覧 | 3 |\n| 〃 | 詳細 | 〃 |\n| 〃 | 登録 | 5 |\n|  | 空欄 | 7 |" in markdown
+
+
+def test_merged_rows_below_a_title_row(tmp_path):
+    wb = book([["全体の表題", None], ["機能", "画面"], ["顧客", "一覧"], [None, "詳細"]])
+    wb.active.merge_cells("A1:B1")
+    wb.active.merge_cells("A3:A4")
+    assert "### 全体の表題" in (markdown := markdown_of(wb, tmp_path / "a.xlsx")) and "| 〃 | 詳細 |" in markdown
+
+
+@pytest.mark.parametrize("csv", [False, True])
+def test_cells_outside_the_print_area_are_noted_without_content(tmp_path, csv):
+    wb = book(TABLE)
+    wb.active["F10"] = "作業メモ"
+    wb.active.print_area = "A1:B4"
+    markdown = markdown_of(wb, tmp_path / "a.xlsx", csv_markdown_enabled=csv)
+    assert "※ 印刷範囲の外にあるため出力していないセル: F10" in markdown and "作業メモ" not in markdown
+
+
+def test_color_on_part_of_a_cell(tmp_path):
+    red = InlineFont(color="FF0000")
+    wb = book([["番号", "内容"], [1, CellRichText("上限は", TextBlock(red, "100件"), "とする")], [2, "変更なし"]])
+    assert "※ 文字が赤: 「1」の行の「100件」" in markdown_of(wb, tmp_path / "a.xlsx")
+
+
+def test_conditional_formats(tmp_path):
+    wb = book([["項目", "残"], ["紙", 2], ["ペン", 50]])
+    red = PatternFill(bgColor="FFC7CE")
+    formats = wb.active.conditional_formatting
+    formats.add("B2:B3", CellIsRule(operator="lessThan", formula=["10"], fill=red))
+    formats.add("A2:B3", FormulaRule(formula=['$B2="済"'], font=Font(strike=True)))
+    formats.add("B2:B3", ColorScaleRule(start_type="min", start_color="FF0000", end_type="max", end_color="00FF00"))
+    markdown = markdown_of(wb, tmp_path / "a.xlsx")
+    assert "- B2:B3: 値が 10 より小さい → 背景が薄い赤\n- A2:B3: =$B2=\"済\" を満たす → 取り消し線\n" in markdown

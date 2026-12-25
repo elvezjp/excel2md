@@ -578,18 +578,6 @@ def _split_rows(rows: List[List[Cell]]) -> List[List[List[Cell]]]:
     return groups
 
 
-def _split_text(block: TextBlock, breaks: Set[int]) -> List[Block]:
-    """文章を、breaks の行の直後で分ける。"""
-    parts: List[Block] = []
-    lines: List[Line] = []
-    for line in block.lines:
-        if lines and not breaks.isdisjoint(range(lines[-1].row, line.row)):
-            parts.append(TextBlock(lines))
-            lines = []
-        lines.append(line)
-    return [*parts, TextBlock(lines)]
-
-
 def _rows_of(cells: List[Cell]) -> List[List[Cell]]:
     rows: Dict[int, List[Cell]] = {}
     for cell in cells:
@@ -697,7 +685,7 @@ def analyze(
     """area の内容をまとまりに分け、上から順に返す。
 
     images は画像の左上のセル → 画像のパス。表の中の画像はその表に、ほかは独立した
-    まとまりになる。drawings は、その位置で文章を区切って間に入れる。
+    まとまりになる。drawings は、左上の行に合わせてまとまりの間に入れる。
     """
     images = {
         cell: paths for cell, paths in (images or {}).items()
@@ -741,13 +729,11 @@ def analyze(
 
     grid_paper = is_grid_paper(ws, area)
     blocks += drawings
-    breaks = {row for row, _ in loose} | {block.top for block in drawings}
     for group in _split_rows(_rows_of(remaining)) if remaining else []:
         for part in [group] if grid_paper else _split_columns(group):
             for region in _split_rows(part):
-                for block in _blocks_without_borders(region, grid_paper, repeat_merged):
-                    # 横に図形やグラフがあっても、表は分けない
-                    blocks += _split_text(block, breaks) if isinstance(block, TextBlock) else [block]
+                # 続いた行の間に図形は入らないため、横や上に重なる図形があっても分けない
+                blocks += _blocks_without_borders(region, grid_paper, repeat_merged)
 
     # 同じ行では文章を画像や図形より先に置く
     blocks.sort(key=lambda block: (block.top, isinstance(block, (ImageBlock, DrawingBlock)), block.left))
