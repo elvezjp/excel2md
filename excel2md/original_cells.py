@@ -74,8 +74,14 @@ class OriginalWorkbook:
     def __init__(self, source):
         self._zip = zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source)
         self._names = set(self._zip.namelist())
-        root = self._xml("xl/workbook.xml")
-        targets = {i: path for i, kind, path in self._relationships("xl/workbook.xml") if kind == "worksheet"}
+        # ブック、共有文字列、書式の場所は、決まった名前ではなく関連付けから求める
+        book = next((path for _, kind, path in self._relationships("") if kind == "officeDocument"), None)
+        book = book if book in self._names else "xl/workbook.xml"
+        root = self._xml(book)
+        related = self._relationships(book)
+        targets = {i: path for i, kind, path in related if kind == "worksheet"}
+        self._strings_path = self._part(related, "sharedStrings", "xl/sharedStrings.xml")
+        self._styles_path = self._part(related, "styles", "xl/styles.xml")
         properties = next(_find(root, "workbookPr"), None)
         self.date1904 = properties is not None and properties.get("date1904") in ("1", "true")
         self._epoch = MAC_EPOCH if self.date1904 else WINDOWS_EPOCH
@@ -146,7 +152,7 @@ class OriginalWorkbook:
 
     def _relationship_elements(self, path: str) -> List[ET.Element]:
         folder, _, name = path.rpartition("/")
-        relations = f"{folder}/_rels/{name}.rels"
+        relations = f"{folder}/_rels/{name}.rels".lstrip("/")  # path が空なら、パッケージ全体の関連付け
         return list(_find(self._xml(relations), "Relationship")) if relations in self._names else []
 
     def _relationships(self, path: str):
@@ -160,19 +166,26 @@ class OriginalWorkbook:
         return {r.get("Id"): r.get("Target") or "" for r in self._relationship_elements(path)
                 if (r.get("Type") or "").endswith("/hyperlink")}
 
+    def _part(self, related, kind: str, default: str) -> Optional[str]:
+        """ブックに関連付けられたファイルの場所。なければ None。"""
+        path = next((path for _, k, path in related if k == kind and path in self._names), default)
+        return path if path in self._names else None
+
     def _read_strings(self) -> List[str]:
-        if "xl/sharedStrings.xml" not in self._names:
+        if self._strings_path is None:
             return []
-        items = list(_find(self._xml("xl/sharedStrings.xml"), "si"))
+        items = list(_find(self._xml(self._strings_path), "si"))
         self._rich_strings = {n: item for n, item in enumerate(items) if next(_find(item, "rPr"), None) is not None}
         return [_rich_text(item) for item in items]
 
     def _read_formats(self) -> List[str]:
         """書式の番号ごとの表示形式。"""
-        if "xl/styles.xml" not in self._names:
+        if self._styles_path is None:
             return []
-        root = self._xml("xl/styles.xml")
-        custom = {f.get("numFmtId"): f.get("formatCode", "General") for f in _find(root, "numFmt")}
+        root = self._xml(self._styles_path)
+        # セルの表示形式は numFmts の直下だけ。条件付き書式 (dxfs) の中にも numFmt があり、番号が重なることがある
+        custom = {f.get("numFmtId"): f.get("formatCode", "General")
+                  for group in root if _local(group.tag) == "numFmts" for f in group if _local(f.tag) == "numFmt"}
         formats = next(_find(root, "cellXfs"), [])
         ids = [xf.get("numFmtId", "0") for xf in formats]
         struck_fonts = {n for n, font in enumerate(next(_find(root, "fonts"), [])) if _is_struck(font)}
@@ -271,7 +284,8 @@ class OriginalWorkbook:
         return OriginalValue("date" if is_date else "number", text, number_format)
 
     def _read_drawing(self, path: str, sheet: OriginalSheet) -> None:
-        images = {i for i, kind, _ in self._relationships(path) if kind == "image"}
+        # 中身のない画像は、変換でも取り出せず、リンクも範囲も作られない
+        images = {i for i, kind, target in self._relationships(path) if kind == "image" and target in self._names}
         root = self._xml(path)
         for element, anchor, _, _ in iter_shapes(root, ("sp", "cxnSp", "pic", "graphicFrame")):
             tag = _local(element.tag)

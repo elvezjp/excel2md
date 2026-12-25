@@ -3,6 +3,7 @@
 仕様書参照: spec_appendix.md §C.7
 """
 import datetime
+import re
 import sys
 import zipfile
 
@@ -262,3 +263,84 @@ def test_unreadable_print_area_is_noted(tmp_path):
     assert "を読めない" in notes("OFFSET(表!$A$1,0,0,5,3)")[0]
     assert notes("表!$A:$D,表!$1:$3") == []
     assert notes("'a,b!c'!$A$1:$B$2,'a,b!c'!$D$1") == []
+
+
+# ----------------------------------------------------------------------
+# レビューで見つかった誤判定
+# ----------------------------------------------------------------------
+
+def rewrite(path, target, edit):
+    """ZIPの中のファイルを書き換える。edit は (名前, 文字) を受け取り、(名前, 文字) を返す。"""
+    with zipfile.ZipFile(path) as src:
+        files = {name: src.read(name).decode("utf-8") for name in src.namelist()}
+    with zipfile.ZipFile(target, "w") as dst:
+        for name, data in files.items():
+            dst.writestr(*edit(name, data))
+    return target
+
+
+@pytest.mark.parametrize("before, after", [
+    ("123456789012345", "123456789012346"), ("4111111111111111", "4111111111111121"),
+    ("0.123456789012345", "0.123456789012346"), ("3.14", "３.１４"),
+])
+def test_changed_digit_of_a_long_number_is_found(book, convert, before, after):
+    source = book({"A1": "番号", "A2": 123456789012345, "A3": 4111111111111111, "A4": 0.123456789012345, "A5": 3.14})
+    result = convert(source)
+    assert "- **ステータス**: OK" in result["markdown"]
+    assert verify_csv_markdown(str(source), corrupt(result, before, after))["validation"]["status"] == "FAILED"
+
+
+def test_number_written_differently_is_the_same_value(book, convert):
+    """Excelは 4.35 を 4.3499999999999996 と保存する。"""
+    path = book({"A1": 4.35}, replace=("<v>4.35</v>", "<v>4.3499999999999996</v>"))
+    assert "- **ステータス**: OK" in convert(path)["markdown"]
+
+
+def test_image_on_a_number_or_in_a_file_with_a_wide_space():
+    from excel2md.config import ConversionConfig
+    from excel2md.original_cells import OriginalSheet, OriginalValue
+    from excel2md.verify_csv_markdown import compare_sheet
+    opts = ConversionConfig().to_opts_dict()
+    sheet = OriginalSheet("図", images={(1, 1)}, values={(1, 1): OriginalValue("number", "4.3499999999999996")})
+    assert compare_sheet(sheet, [["![4.35](a_images/b.png)"]], (1, 1, 1, 1), opts)["errors"] == []
+    assert compare_sheet(sheet, [["![4.36](a_images/b.png)"]], (1, 1, 1, 1), opts)["errors"] != []
+    for name in ("設計書　v1_images/図_img_1.png", "a\u00a0b_images/c.png"):
+        assert compare_sheet(sheet, [[f"![4.35]({name})"]], (1, 1, 1, 1), opts)["errors"] == []
+
+
+def test_shared_strings_under_another_name(tmp_path, book, convert):
+    def edit(name, data):
+        return name.replace("sharedStrings", "SharedStrings"), data.replace("sharedStrings.xml", "SharedStrings.xml")
+    path = rewrite(book({"A1": "項目", "A2": "値"}), tmp_path / "renamed.xlsx", edit)
+    markdown = convert(path)["markdown"]
+    assert "- **ステータス**: OK" in markdown and "- **照合した値**: 2" in markdown
+
+
+def test_number_format_of_conditional_formatting_is_not_the_cell_format(tmp_path, book, convert):
+    def number_format(workbook):
+        workbook.active["A1"].number_format = "0.00_ "
+
+    def edit(name, data):
+        if name == "xl/styles.xml":
+            assert '<numFmt numFmtId="164"' in data
+            data = re.sub(r"<dxfs[^>]*/>|</styleSheet>", lambda m: (
+                '<dxfs count="1"><dxf><numFmt numFmtId="164" formatCode="yyyy/mm/dd"/></dxf></dxfs>'
+                + ("" if m[0].startswith("<dxfs") else m[0])), data, count=1)
+        return name, data
+    path = rewrite(book({"A1": 1234.5}, edit=number_format), tmp_path / "dxf.xlsx", edit)
+    markdown = convert(path)["markdown"]
+    assert "- **ステータス**: OK" in markdown and "1234.5" in markdown
+
+
+def test_escaped_control_characters_are_noted(book, convert):
+    markdown = convert(book({"A1": "a_x000D_\nb", "A2": "c"}))["markdown"]
+    assert "- **ステータス**: OK" in markdown
+    assert "`_x000D_` の形の文字をそのまま出力しているセル1個（Excelの画面には表示されない）: A1" in markdown
+
+
+def test_large_number_with_a_date_format_written_as_an_exponent(book, convert):
+    def date_format(workbook):
+        workbook.active["A1"].number_format = "yyyy/m/d"
+    path = book({"A1": 5}, edit=date_format, replace=("<v>5</v>", "<v>1E+20</v>"))
+    markdown = convert(path)["markdown"]
+    assert "100000000000000000000" in markdown and "- **ステータス**: OK" in markdown

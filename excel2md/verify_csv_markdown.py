@@ -12,7 +12,6 @@ import argparse
 import csv as csv_module
 import datetime
 import json
-import math
 import re
 import sys
 from pathlib import Path
@@ -125,7 +124,12 @@ def _expected_text(value: OriginalValue, opts: Dict[str, Any], date1904: bool) -
     try:
         stored = _stored_value(value, date1904)
     except (ValueError, OverflowError):
-        return value.text, None  # 日付にできない数値
+        # 日付にできない数値。変換と同じく、整数なら整数の書き方にする (workbook_loader._restore_replaced_values)
+        try:
+            number = float(value.text)
+        except ValueError:
+            return value.text, None
+        return (str(int(number)) if number.is_integer() else value.text), None
     omitted = None
     shown = None
     if opts["excel_number_format"] and value.kind in ("number", "date", "string", "boolean"):
@@ -148,13 +152,21 @@ def _expected_text(value: OriginalValue, opts: Dict[str, Any], date1904: bool) -
     return re.sub("\r\n|\r|\n", " ", text), omitted
 
 
+# 制御文字を表す `_x000D_` の形の書き方。`_x005F_` は、文字の `_` を表す
+_ESCAPED_CHARACTER = re.compile(r"_x(?!005[Ff])[0-9A-Fa-f]{4}_")
+
+
 def _same(value: OriginalValue, expected: str, actual: str) -> bool:
     if actual == expected:
         return True
     if value.kind != "number" or expected != value.text:
         return False
+    # 許容誤差は設けない。同じ数値なら、書き方が違っても float にすると等しくなる。
+    # 全角の数字などは float() が受け付けるため、先に除く
+    if not actual.isascii():
+        return False
     try:
-        return math.isclose(float(actual), float(value.text), rel_tol=1e-14)
+        return float(actual) == float(value.text)
     except ValueError:
         return False
 
@@ -172,7 +184,8 @@ def _is_linked(value: Optional[OriginalValue], expected: str, actual: str, link:
 
 def _image_texts(actual: str) -> Optional[str]:
     """画像リンクの代替文字。画像リンクでなければ None。"""
-    match = re.match(r"!\[(.*?)\]\([^()\s]+\)(?= !\[|$)", actual)
+    # リンク先の空白は半角だけを除く。全角スペースなどは、ファイル名やシート名にそのまま入る
+    match = re.match(r"!\[(.*?)\]\([^()\x00-\x20]+\)(?= !\[|$)", actual)
     return match[1] if match else None
 
 
@@ -256,7 +269,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                 alt = _image_texts(actual)
                 if alt is None:
                     errors.append(f"{where}: 画像のリンクがない")
-                elif expected and alt != expected:
+                elif expected and not _same(own, expected, alt):
                     errors.append(f"{where}: 原本「{shorten_text(expected)}」、CSV「{shorten_text(actual)}」")
                 continue
             if link and opts["hyperlink_mode"] != "text_only":
@@ -290,6 +303,11 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                      f"行と列が非表示に設定されていること（値{len(hidden_values)}個は出力している）: {_list(hidden_values)}")
     if original.is_hidden:
         notes.append("シートが非表示に設定されていること（値は出力している）")
+    escaped = [cell for cell, v in sorted(inside.items())
+               if v.kind == "string" and _ESCAPED_CHARACTER.search(v.text) and not (is_excluded and cell in hidden)]
+    if escaped:
+        notes.append(f"改行などを表す `_x000D_` の形の文字をそのまま出力しているセル{len(escaped)}個"
+                     f"（Excelの画面には表示されない）: {_list(escaped)}")
     raised = [f"{a1_from_rc(*cell)}の" + "".join(f"「{shorten_text(text)}」（{kind}）" for text, kind in v.raised)
               for cell, v in sorted(inside.items()) if v.raised and not (is_excluded and cell in hidden)]
     if raised:
