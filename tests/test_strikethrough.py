@@ -143,6 +143,14 @@ def test_the_origin_is_written_unless_the_csv_starts_at_a1(convert):
     assert note(convert({"B3": "a", "C4": "b"}, struck=["C4"])) == "C4（CSVの左上はB3）"
 
 
+def test_formatting_far_from_the_values(convert):
+    """値のある範囲から離れた書式があっても、その間のセルを作らない (作ると終わらない)。"""
+    def edit(sheet):
+        sheet.print_area = "A1:B1"
+        sheet["XFD1048576"].font = STRUCK
+    assert note(convert({"A1": CellRichText(old("旧"), "新")}, edit=edit)) == "A1の「旧」"
+
+
 def test_formulas(convert):
     assert note(convert({"A1": 1, "B1": "=A1*2"}, struck=["B1"], value_mode="formula")) == "B1"
 

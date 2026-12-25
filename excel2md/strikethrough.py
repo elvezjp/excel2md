@@ -103,12 +103,12 @@ class StrikethroughReader:
             warnings.simplefilter("ignore")  # 最初の読み込みで表示した警告を繰り返さない
             wb = load_workbook(path, data_only=True, rich_text=True)  # read_only では、セル内に保存された書式を読めない
         for ws in wb.worksheets:
-            for row in ws.iter_rows():
-                for cell in row:
-                    if isinstance(cell.value, CellRichText):
-                        cells[ws.title, cell.row, cell.column] = [
-                            (p.text, bool(p.font.strike)) if isinstance(p, TextBlock) else (p, None)
-                            for p in cell.value]
+            # iter_rows() は空のセルも作るため、離れた場所に書式があるシートで膨大な数になる
+            for cell in ws._cells.values():
+                if isinstance(cell.value, CellRichText):
+                    cells[ws.title, cell.row, cell.column] = [
+                        (p.text, bool(p.font.strike)) if isinstance(p, TextBlock) else (p, None)
+                        for p in cell.value]
         return cells
 
     def note(self, ws, area, opts, merged_lookup) -> str:
