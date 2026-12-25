@@ -213,7 +213,8 @@ def number_format_of(cell) -> str:
     """Number format code, including the Japanese built-in dates that openpyxl reports as General."""
     code = cell.number_format
     if code == "General":
-        code = JAPANESE_BUILTIN_FORMATS.get(cell._style.numFmtId, code)
+        style = cell.style_array if hasattr(cell, "style_array") else cell._style  # read_only のセルは前者
+        code = JAPANESE_BUILTIN_FORMATS.get(style.numFmtId, code)
     return code
 
 

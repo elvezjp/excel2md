@@ -359,9 +359,12 @@ def _format_date(value: Any, section: _Section) -> Optional[DisplayText]:
             while i + 1 + length < len(tokens) and tokens[i + 1 + length].kind == "digit":
                 subseconds[i + 1 + length] = length
                 length += 1
-    # 表示する桁で四捨五入する
+    # 秒を表示する場合は、表示する桁で四捨五入する。表示しない場合は、繰り上げずに省く
+    has_seconds = any(p.startswith("s") for p in parts)
     unit = 10 ** (6 - min(len(subseconds), 6))
-    shift = datetime.timedelta(microseconds=(moment.microsecond + unit // 2) // unit * unit - moment.microsecond)
+    rounded = (moment.microsecond + unit // 2) // unit * unit if has_seconds else moment.microsecond
+    keeps_fraction = rounded == moment.microsecond and (has_seconds or not rounded)
+    shift = datetime.timedelta(microseconds=rounded - moment.microsecond)
     moment, elapsed = moment + shift, elapsed + shift
     half_day = any(p in ("am/pm", "a/p") for p in parts)
     has_era_name = any(p.startswith("g") for p in parts)
@@ -420,4 +423,4 @@ def _format_date(value: Any, section: _Section) -> Optional[DisplayText]:
                       and any(p.startswith("d") and len(p) <= 2 for p in parts)))
     keeps_time = ((not moment.hour or "h" in letters) and (not moment.minute or bool(minutes))
                   and (not moment.second or "s" in letters))
-    return DisplayText("".join(output), bool(keeps_date and keeps_time))
+    return DisplayText("".join(output), bool(keeps_date and keeps_time and keeps_fraction))
