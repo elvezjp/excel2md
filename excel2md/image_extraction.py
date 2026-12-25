@@ -5,7 +5,7 @@
 """
 
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 import xml.etree.ElementTree as _ET
 
 from .drawing_index import WorkbookDrawingIndex
@@ -17,7 +17,20 @@ _DRAWINGML_NS = {
     "xdr": "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing",
 }
 
-def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet_name: str, md_basename: str, opts, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Dict[Tuple[int, int], str]:
+# 1つのセルの画像の相対パス。複数ある場合はリスト
+ImagePaths = Union[str, List[str]]
+
+
+def _add_image(cell_to_image: Dict[Tuple[int, int], ImagePaths], cell: Tuple[int, int], path: str) -> None:
+    """同じセルに画像が複数ある場合は、すべてのパスをリストで残す。"""
+    current = cell_to_image.get(cell)
+    if current is None:
+        cell_to_image[cell] = path
+    else:
+        cell_to_image[cell] = ([current] if isinstance(current, str) else current) + [path]
+
+
+def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet_name: str, md_basename: str, opts, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Dict[Tuple[int, int], ImagePaths]:
     """Extract images directly from xlsx ZIP archive using DrawingML.
 
     This function reads the xlsx file as a ZIP archive and extracts embedded images
@@ -38,7 +51,7 @@ def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet
 
     Returns:
         Dict mapping (row, col) tuples to relative image paths.
-        Keys are 1-based Excel coordinates.
+        Keys are 1-based Excel coordinates. The value is a list when a cell holds several images.
 
     Note:
         - Images are saved in a subdirectory named {md_basename}_images
@@ -73,18 +86,14 @@ def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet
         img_idx = 0
         # Find all picture elements (xdr:pic)
         for anchor in drawing_root.findall('.//xdr:twoCellAnchor', ns) + drawing_root.findall('.//xdr:oneCellAnchor', ns):
-            pic = anchor.find('.//xdr:pic', ns)
-            if pic is None:
-                continue
-
-            # Get image reference (blip)
-            blip = pic.find('.//a:blip', ns)
-            if blip is None:
-                continue
-
-            # Get rId from r:embed attribute
-            embed_id = blip.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed')
-            if not embed_id or embed_id not in image_rels:
+            # A grouped anchor holds several pictures. The same picture may be listed twice
+            # (mc:Choice / mc:Fallback), so repeated references are dropped.
+            embed_ids = []
+            for blip in anchor.findall('.//xdr:pic//a:blip', ns):
+                embed_id = blip.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed')
+                if embed_id in image_rels and embed_id not in embed_ids:
+                    embed_ids.append(embed_id)
+            if not embed_ids:
                 continue
 
             # Get cell position from anchor
@@ -103,42 +112,43 @@ def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet
             else:
                 continue
 
-            # Extract and save image
-            img_idx += 1
-            image_zip_path = image_rels[embed_id]
-            if not index.exists(image_zip_path):
-                warn(f"Image file not found in xlsx: {image_zip_path}")
-                continue
+            # Extract and save images
+            for embed_id in embed_ids:
+                img_idx += 1
+                image_zip_path = image_rels[embed_id]
+                if not index.exists(image_zip_path):
+                    warn(f"Image file not found in xlsx: {image_zip_path}")
+                    continue
 
-            try:
-                img_data = index.read(image_zip_path)
+                try:
+                    img_data = index.read(image_zip_path)
 
-                # Determine extension from path or magic bytes
-                file_extension = image_zip_path.split('.')[-1].lower()
-                if file_extension not in ('png', 'jpg', 'jpeg', 'gif', 'bmp', 'tiff', 'webp'):
-                    if img_data.startswith(b'\x89PNG'):
-                        file_extension = "png"
-                    elif img_data.startswith(b'\xff\xd8\xff'):
-                        file_extension = "jpg"
-                    elif img_data.startswith(b'GIF'):
-                        file_extension = "gif"
-                    else:
-                        file_extension = "png"  # default
+                    # Determine extension from path or magic bytes
+                    file_extension = image_zip_path.split('.')[-1].lower()
+                    if file_extension not in ('png', 'jpg', 'jpeg', 'gif', 'bmp', 'tiff', 'webp'):
+                        if img_data.startswith(b'\x89PNG'):
+                            file_extension = "png"
+                        elif img_data.startswith(b'\xff\xd8\xff'):
+                            file_extension = "jpg"
+                        elif img_data.startswith(b'GIF'):
+                            file_extension = "gif"
+                        else:
+                            file_extension = "png"  # default
 
-                img_filename = f"{sanitized_sheet}_img_{img_idx}.{file_extension}"
-                img_path = images_dir / img_filename
+                    img_filename = f"{sanitized_sheet}_img_{img_idx}.{file_extension}"
+                    img_path = images_dir / img_filename
 
-                with open(img_path, 'wb') as f:
-                    f.write(img_data)
+                    with open(img_path, 'wb') as f:
+                        f.write(img_data)
 
-                relative_path = f"{md_basename}_images/{img_filename}"
-                cell_to_image[(cell_row, cell_col)] = relative_path
+                    relative_path = f"{md_basename}_images/{img_filename}"
+                    _add_image(cell_to_image, (cell_row, cell_col), relative_path)
 
-                info(f"Extracted image to {relative_path} at cell ({cell_row}, {cell_col})")
+                    info(f"Extracted image to {relative_path} at cell ({cell_row}, {cell_col})")
 
-            except Exception as e:
-                warn(f"Failed to extract image from {image_zip_path}: {e}")
-                continue
+                except Exception as e:
+                    warn(f"Failed to extract image from {image_zip_path}: {e}")
+                    continue
 
     finally:
         if drawing_index is None:
@@ -147,7 +157,7 @@ def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet
     return cell_to_image
 
 
-def extract_images_from_sheet(ws, output_dir: Path, sheet_name: str, md_basename: str, opts, xlsx_path: str = None, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Dict[Tuple[int, int], str]:
+def extract_images_from_sheet(ws, output_dir: Path, sheet_name: str, md_basename: str, opts, xlsx_path: str = None, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Dict[Tuple[int, int], ImagePaths]:
     """Extract images from worksheet and save to external files.
 
     This function first tries to use the new DrawingML-based extraction (which works
@@ -168,7 +178,8 @@ def extract_images_from_sheet(ws, output_dir: Path, sheet_name: str, md_basename
 
     Returns:
         Dict mapping (row, col) tuples to relative image paths.
-        Keys are 1-based Excel coordinates, values are paths relative to output_dir.
+        Keys are 1-based Excel coordinates, values are paths relative to output_dir
+        (a list when a cell holds several images).
 
     Note:
         - Images are saved in a subdirectory named {md_basename}_images
@@ -251,7 +262,7 @@ def extract_images_from_sheet(ws, output_dir: Path, sheet_name: str, md_basename
 
                 # Store mapping with relative path (for portability)
                 relative_path = f"{md_basename}_images/{img_filename}"
-                cell_to_image[(cell_row, cell_col)] = relative_path
+                _add_image(cell_to_image, (cell_row, cell_col), relative_path)
 
                 info(f"Extracted image to {relative_path} at cell ({cell_row}, {cell_col})")
 

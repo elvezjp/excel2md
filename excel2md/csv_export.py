@@ -241,11 +241,13 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
             # Check if this cell contains an image
             # If so, generate Markdown image link instead of cell value
             if (R, C) in cell_to_image:
-                img_path = cell_to_image[(R, C)]
+                img_paths = cell_to_image[(R, C)]
+                if isinstance(img_paths, str):
+                    img_paths = [img_paths]
 
                 # Get cell value for alt text (accessibility)
                 cell = ws.cell(row=R, column=C)
-                alt_text = cell_display_value(cell, opts).strip()
+                alt_text = cell_display_value(cell, opts).strip().replace('\r\n', ' ').replace('\n', ' ').replace('\r', ' ')
 
                 # Fallback to cell reference if no meaningful alt text
                 if not alt_text:
@@ -253,9 +255,9 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
 
                 # Create Markdown image link: ![alt text](path)
                 # Encode only specific characters that break Markdown links
-                encoded_path = img_path.replace('%', '%25').replace(' ', '%20').replace('(', '%28').replace(')', '%29').replace('#', '%23')
-                md_image_link = f"![{alt_text}]({encoded_path})"
-                row_vals.append(md_image_link)
+                encoded_paths = [p.replace('%', '%25').replace(' ', '%20').replace('(', '%28').replace(')', '%29').replace('#', '%23')
+                                 for p in img_paths]
+                row_vals.append(" ".join(f"![{alt_text}]({p})" for p in encoded_paths))
                 continue
 
             cell = ws.cell(row=R, column=C)

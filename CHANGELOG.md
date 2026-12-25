@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lines stored as line-shaped `xdr:sp` elements (workbooks converted from older formats) are now emitted as edges instead of boxes
 - Text such as `[Back]` in shapes was rendered as `&[Back&]` by Mermaid. Only `"` and `<` are escaped now (`spec_appendix.md` B.3)
 - A single preparation (hexagon) shape produced invalid Mermaid syntax and prevented the whole diagram from rendering
+- Sheets with multiple print areas ignored the setting and output the whole used range. CSV Markdown now merges the areas into their bounding rectangle, as its description states
+- Image links missing from CSV Markdown
+  - Images placed to the right of or below the cells with values
+  - Several images in one cell, and grouped images (only one was output)
+- A line break in the text of a cell holding an image split one CSV record into several lines
+- Shapes were not read from workbooks whose drawing relationships use absolute paths
 
 ### Added
 - `--mermaid-shape-positions` — describes each shape's cell range, enclosed shapes, callout target, and color after the Mermaid block (off by default), covering positional information Mermaid cannot express, such as which item a cross mark or red frame is on ([#53](https://github.com/elvezjp/excel2md/issues/53))

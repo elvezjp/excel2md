@@ -10,7 +10,7 @@ from typing import List, Tuple, Optional
 from . import __version__ as VERSION
 from .config import ConversionConfig
 from .output import warn, info
-from .workbook_loader import load_workbook_safe, get_print_areas
+from .workbook_loader import bounding_area, load_workbook_safe, get_print_areas
 from .drawing_index import WorkbookDrawingIndex
 from .mermaid_generator import _v14_extract_shapes_to_mermaid
 from .table_detection import build_merged_lookup, grid_to_tables, union_rects
@@ -117,8 +117,17 @@ def run(input_path: str, output_path: Optional[str], args):
             if emit_normal_md and not split_by_sheet:
                 current_md_lines.append(f"## {sname}\n")
 
+            # 画像抽出（CSV Markdown用。画像だけがある範囲も使用範囲に含めるため、印刷領域より先に行う）
+            cell_to_image = {}
+            is_skipped = opts["no_print_area_mode"] == "skip_sheet" and not getattr(ws, "print_area", None)
+            if opts.get("csv_markdown_enabled", True) and opts.get("image_extraction", True) and not is_skipped:
+                cell_to_image = extract_images_from_sheet(ws, Path(csv_output_dir), sname, csv_basename, opts, xlsx_path=input_path, drawing_index=drawing_index)
+
             # 印刷領域取得
-            areas = get_print_areas(ws, opts["no_print_area_mode"])
+            areas = get_print_areas(ws, opts["no_print_area_mode"], cell_to_image)
+            if areas and not emit_normal_md:
+                # CSV Markdownでは、複数の印刷領域を外接矩形として1つのCSVにまとめる (仕様 §3.2.1)
+                areas = [bounding_area(areas)]
 
             # shapes検出モード時のMermaid生成
             # 通常Markdown用とCSV Markdown用で同一の結果になるため、シートごとに
@@ -143,11 +152,11 @@ def run(input_path: str, output_path: Optional[str], args):
                 svg_parent = csv_output_dir if not emit_normal_md else Path(output_path or input_path).parent
                 write_shape_svg(ws, areas, opts, drawing_index, Path(svg_parent) / f"{csv_basename}_shapes")
 
-            # 矩形和集合計算
-            unioned = union_rects(areas)
-
             # 通常Markdown用のテーブル検出・抽出・整形
             if emit_normal_md:
+                # 矩形和集合計算
+                unioned = union_rects(areas)
+
                 # 脚注スコープ処理
                 if opts["footnote_scope"] == "sheet":
                     footnotes = []
@@ -214,29 +223,23 @@ def run(input_path: str, output_path: Optional[str], args):
 
             # CSV Markdown出力処理
             if opts.get("csv_markdown_enabled", True):
-                # 画像抽出
-                cell_to_image = {}
-                if opts.get("image_extraction", True):
-                    cell_to_image = extract_images_from_sheet(ws, Path(csv_output_dir), sname, csv_basename, opts, xlsx_path=input_path, drawing_index=drawing_index)
-
                 # CSVデータ収集
-                # 仕様 §「印刷領域内のみが変換対象となる」を満たすため、画像位置で
-                # union_area を拡張しない。印刷領域外の画像は extract_print_area_for_csv
-                # 側の範囲反復で自然にフィルタされる。
-                for union_area in unioned:
-                    merged_lookup = build_merged_lookup(ws, union_area)
-                    try:
-                        csv_rows = extract_print_area_for_csv(ws, union_area, opts, merged_lookup, cell_to_image)
-                        if csv_rows:
-                            excel_range = coords_to_excel_range(*union_area)
-                            csv_markdown_data[sname] = {
-                                "rows": csv_rows,
-                                "range": excel_range,
-                                "area": union_area,
-                                "mermaid": None,
-                            }
-                    except Exception as e:
-                        warn(f"CSV data extraction failed for sheet '{sname}': {e}")
+                # 仕様 §「印刷領域内のみが変換対象となる」を満たすため、設定された印刷領域を
+                # 画像位置で拡張しない。領域外の画像は extract_print_area_for_csv の範囲反復で
+                # 自然にフィルタされる。
+                csv_area = areas[0]
+                merged_lookup = build_merged_lookup(ws, csv_area)
+                try:
+                    csv_rows = extract_print_area_for_csv(ws, csv_area, opts, merged_lookup, cell_to_image)
+                    if csv_rows:
+                        csv_markdown_data[sname] = {
+                            "rows": csv_rows,
+                            "range": coords_to_excel_range(*csv_area),
+                            "area": csv_area,
+                            "mermaid": None,
+                        }
+                except Exception as e:
+                    warn(f"CSV data extraction failed for sheet '{sname}': {e}")
 
                 # CSV Markdown用Mermaid抽出（通常Markdown用に抽出済みならその結果を再利用）
                 if opts.get("mermaid_enabled", False) and sname in csv_markdown_data:
