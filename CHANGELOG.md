@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Text in shapes and the lines between them are written as text, so their content is kept without `--mermaid-enabled`. Callouts also show the cell or shape they point at
 - Mermaid: block arrows placed between two shapes are treated as lines
 - Sample design document `docs/examples/test_design.xlsx` and its converted output
+- Agent Skill that tells AI agents how to use excel2md (`skills/excel2md`)
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area

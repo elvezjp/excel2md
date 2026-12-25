@@ -154,6 +154,10 @@ uv sync
 詳細は [CONTRIBUTING_ja.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING_ja.md) を参照してください。
 
 
+## AIエージェントでの利用
+
+[skills/excel2md](https://github.com/elvezjp/excel2md/tree/main/skills/excel2md) は、Claude などのAIエージェントに excel2md の使い方と、変換結果の確認方法を伝える Agent Skill です。Claude Code では、このフォルダーを `~/.claude/skills/` またはプロジェクトの `.claude/skills/` にコピーして使います。excel2md 3.0 以降が必要です。
+
 ## 主要オプション
 
 ### 出力制御
@@ -238,6 +242,7 @@ excel2md/
 ├── tests/                  # テストスイート
 ├── spec.md                 # 仕様書
 ├── spec_appendix.md        # 仕様書付録
+├── skills/                 # AIエージェント用の Skill
 ├── scripts/                # 開発用スクリプト（ベンチマーク等）
 ├── docs/                   # ドキュメント
 ├── pyproject.toml          # プロジェクトメタデータ

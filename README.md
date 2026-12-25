@@ -156,6 +156,10 @@ uv sync
 See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING.md) for the full developer setup.
 
 
+## Use with AI Agents
+
+[skills/excel2md](https://github.com/elvezjp/excel2md/tree/main/skills/excel2md) is an Agent Skill that tells agents such as Claude how to run excel2md and check its output. For Claude Code, copy the folder to `~/.claude/skills/` or to `.claude/skills/` in your project. It requires excel2md 3.0 or later.
+
 ## Key Options
 
 ### Output Control
@@ -240,6 +244,7 @@ excel2md/
 ├── tests/                  # Test suite
 ├── spec.md                 # Specification
 ├── spec_appendix.md        # Specification appendix
+├── skills/                 # Skill for AI agents
 ├── scripts/                # Development scripts (benchmarks, etc.)
 ├── docs/                   # Documentation
 ├── pyproject.toml          # Project metadata

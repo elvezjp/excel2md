@@ -2,8 +2,10 @@
 """CLI の引数とヘルプのテスト。"""
 
 import argparse
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -60,3 +62,9 @@ def test_default_link_style_does_not_warn(tmp_path):
     result = excel2md.convert_to_markdown(tmp_path / "a.xlsx", csv_markdown_enabled=True)
     assert "site (https://example.com/)" in result["markdown"]
     assert result["warnings"] == []
+
+
+def test_options_in_the_skill_exist():
+    root = Path(__file__).resolve().parent.parent
+    options = set(re.findall(r"--[a-z][a-z0-9-]+", (root / "skills/excel2md/SKILL.md").read_text(encoding="utf-8")))
+    assert options <= set(build_argparser()._option_string_actions)
