@@ -56,6 +56,7 @@ _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augu
            "October", "November", "December")
 _COLORS = re.compile(r"(black|blue|cyan|green|magenta|red|white|yellow|color ?\d+|黒|青|水|緑|紫|赤|白|黄|色 ?\d+)", re.I)
 _CONDITION = re.compile(r"(<=|>=|<>|<|>|=)\s*(-?\d+(?:\.\d+)?)")
+_MAX_SERIAL = 2958466  # 9999年12月31日の翌日
 _ZERO_DAY = datetime.datetime(1899, 12, 30)
 
 
@@ -212,8 +213,18 @@ def display_text(value: Any, code: str, epoch=WINDOWS_EPOCH, japanese: bool = Tr
 
 def is_date_code(code: str) -> bool:
     """数値を日付や時刻として表示する形式か。和暦の年や曜日だけの形式も含む。"""
-    tokens = _parse(code)[0].tokens
-    return any(t.kind in ("date", "elapsed") for t in tokens)
+    kinds = {t.kind for t in _parse(code)[0].tokens}
+    return "date" in kinds and not kinds & {"digit", "general"}
+
+
+def serial_to_date(value: Any, code: str, epoch=WINDOWS_EPOCH) -> Optional[Any]:
+    """openpyxlが日付と判定しない形式 (日本語環境の番号だけの形式、曜日など) の数値を、日時にする。
+
+    日付の形式でない場合と、Excelが日付として表示できない数値の場合は None を返す。
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < _MAX_SERIAL:
+        return None
+    return from_excel(value, epoch) if is_date_code(code) else None
 
 
 def _format_text(value: str, sections: Tuple[_Section, ...]) -> Optional[DisplayText]:

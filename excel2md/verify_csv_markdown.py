@@ -24,7 +24,6 @@ from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_ISO8601, from
 
 from .cell_utils import format_as_excel, format_date, normalize_numeric_text, normalize_text
 from .config import ConversionConfig
-from .number_format import is_date_code
 from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
 from .output import warn
 
@@ -47,7 +46,6 @@ _SETTINGS = (
 # 省かれる情報の種類と、その説明
 _NO_TIME = "日時の時刻を省いたセル{}個: {}（`--excel-number-format` を付けると、Excelの表示どおりに出力する）"
 _ROUNDED = "Excelの表示に合わせ、桁や時刻などの一部を省いたセル{}個: {}"
-_SERIAL_DATE = "日付を通し番号の数値で出力したセル{}個: {}（`--excel-number-format` を付けると、日付で出力する）"
 
 
 # ----------------------------------------------------------------------
@@ -132,8 +130,6 @@ def _expected_text(value: OriginalValue, opts: Dict[str, Any], date1904: bool) -
         text = str(stored)
     else:
         text = stored if value.kind == "string" else value.text
-        if value.kind == "number" and is_date_code(value.number_format):
-            omitted = _SERIAL_DATE
     text = normalize_text(text, opts)
     if opts["csv_normalize_values"]:
         text = normalize_numeric_text(text, opts)

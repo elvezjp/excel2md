@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 
 from openpyxl.utils.datetime import WINDOWS_EPOCH
 
-from .number_format import JAPANESE_BUILTIN_FORMATS, DisplayText, display_text
+from .number_format import JAPANESE_BUILTIN_FORMATS, DisplayText, display_text, serial_to_date
 
 MD_RESERVED_SAFE = r"\\|\||\*|_|~|#|>|\[|\]|\(|\)|\{|\}|\+|\-|\.|!|`"
 MD_ESCAPE_RE = re.compile(MD_RESERVED_SAFE)
@@ -227,6 +227,10 @@ def format_value(cell, opts) -> str:
         if shown is not None:
             return shown.text
     # Dates
+    if opts.get("detect_dates", True) and cell.data_type == "n":
+        date = serial_to_date(v, number_format_of(cell), cell.parent.parent.epoch)
+        if date is not None:
+            return format_date(date, opts) if isinstance(date, datetime.datetime) else str(date)
     if opts.get("detect_dates", True) and excel_is_date(cell):
         if isinstance(v, (datetime.datetime, datetime.date)):
             return format_date(v, opts)

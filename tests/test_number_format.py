@@ -119,16 +119,60 @@ def test_rounded_cells_are_noted(tmp_path):
     assert "Excelの表示に合わせ、桁や時刻などの一部を省いたセル1個: A1" in markdown
 
 
-def test_japanese_builtin_dates(tmp_path):
-    """日本語環境のExcelは、番号だけで日付の形式を指定する (31 は yyyy年m月d日)。"""
+def make_book(path, cells, epoch=None):
+    """cells は (値, 表示形式) の一覧。表示形式が整数なら、定義のない番号だけの形式とする。"""
     workbook = openpyxl.Workbook()
-    cell = workbook.active["A1"]
-    cell.value = 46113
-    cell.number_format = "0"
-    cell._style.numFmtId = 31
-    path = tmp_path / "book.xlsx"
+    if epoch:
+        workbook.epoch = epoch
+    for column, (value, code) in enumerate(cells, start=1):
+        cell = workbook.active.cell(1, column, value)
+        if isinstance(code, int):
+            cell.number_format = "0"
+            cell._style.numFmtId = code
+        else:
+            cell.number_format = code
     workbook.save(path)
-    default = convert_to_markdown(str(path), csv_output_dir=str(tmp_path))["markdown"]
-    assert "```csv\n46113\n```" in default and "日付を通し番号の数値で出力したセル1個: A1" in default
-    shown = convert_to_markdown(str(path), csv_output_dir=str(tmp_path), excel_number_format=True)["markdown"]
-    assert "```csv\n2026年4月1日\n```" in shown and "- **検証ステータス**: OK" in shown
+    return str(path)
+
+
+def csv_line(markdown):
+    return markdown.split("```csv\n", 1)[1].split("\n", 1)[0]
+
+
+@pytest.mark.parametrize("value, code, expected, shown", [
+    (46113, 31, "2026-04-01", "2026年4月1日"), (46113, 58, "2026-04-01", "令和8年4月1日"),
+    (46113, "aaa", "2026-04-01", "水"), (46113, "[$-411]ge", "2026-04-01", "R8"),
+    (0.375, 32, "09:00:00", "9時00分"),
+])
+def test_dates_that_openpyxl_reads_as_numbers(tmp_path, value, code, expected, shown):
+    """日本語環境のExcelは、番号だけで日付の形式を指定する (31 は yyyy年m月d日)。"""
+    path = make_book(tmp_path / "book.xlsx", [(value, code)])
+    markdown = convert_to_markdown(path, csv_output_dir=str(tmp_path))["markdown"]
+    assert csv_line(markdown) == expected and "- **検証ステータス**: OK" in markdown
+    markdown = convert_to_markdown(path, csv_output_dir=str(tmp_path), excel_number_format=True)["markdown"]
+    assert csv_line(markdown) == shown and "- **検証ステータス**: OK" in markdown
+
+
+def test_dates_counted_from_1904(tmp_path):
+    path = make_book(tmp_path / "book.xlsx", [(44651, 31)], openpyxl.utils.datetime.MAC_EPOCH)
+    markdown = convert_to_markdown(path, csv_output_dir=str(tmp_path))["markdown"]
+    assert csv_line(markdown) == "2026-04-01" and "- **検証ステータス**: OK" in markdown
+
+
+NUMBER_FORMATS = [
+    "General", 'G/標準"円"', "0", "#,##0", "0%", "0.00E+00", "# ?/?", '"¥"#,##0', '0"day"', '"第"0"回"', "[DBNum1]0",
+    "[$-411]0", '"済"', ";;;", "@", "0\\e", "[Red]0", 5, 23, 41, 59, 163,
+]
+
+
+def test_numbers_are_not_taken_for_dates(tmp_path):
+    path = make_book(tmp_path / "book.xlsx", [(46113, code) for code in NUMBER_FORMATS])
+    markdown = convert_to_markdown(path, csv_output_dir=str(tmp_path))["markdown"]
+    assert csv_line(markdown) == ",".join(["46113"] * len(NUMBER_FORMATS))
+    assert "- **検証ステータス**: OK" in markdown
+
+
+def test_numbers_outside_the_date_range_are_kept(tmp_path):
+    path = make_book(tmp_path / "book.xlsx", [(-5, 31), (99999999, 31), (True, 31), ("文字", 31)])
+    markdown = convert_to_markdown(path, csv_output_dir=str(tmp_path))["markdown"]
+    assert csv_line(markdown) == "-5,99999999,True,文字" and "- **検証ステータス**: OK" in markdown

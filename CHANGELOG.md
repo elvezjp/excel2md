@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Lines without a connection setting are now resolved from the position of their ends and marked `推定` (inferred). Lines and texts that cannot be resolved to a single target are reported in Mermaid comments
 
 ### Fixed
+- Dates stored with the built-in Japanese formats (such as `yyyy年m月d日`), and formats showing only the weekday or the Japanese era year, were written as serial numbers such as `46113`. They are now written like other dates (`2026-04-01`)
 - Fixed the CSV code block being closed early by a row containing only backticks
 - Shapes-mode Mermaid no longer loses the following information ([#53](https://github.com/elvezjp/excel2md/issues/53))
   - Shapes and lines inside groups (previously only one shape per group was read)

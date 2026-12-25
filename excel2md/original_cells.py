@@ -18,7 +18,7 @@ from openpyxl.styles.numbers import BUILTIN_FORMATS, is_date_format
 
 from .drawing_index import resolve_target
 from .drawing_shapes import iter_shapes
-from .number_format import JAPANESE_BUILTIN_FORMATS
+from .number_format import JAPANESE_BUILTIN_FORMATS, serial_to_date
 
 Cell = Tuple[int, int]
 _R_ID = re.compile(r"\{[^}]*\}id$")
@@ -66,7 +66,7 @@ class OriginalWorkbook:
                              if d.get("name") == "_xlnm.Print_Area" and d.get("localSheetId", "").isdigit()
                              and int(d.get("localSheetId")) < len(all_names)}
         self._strings = self._read_strings()
-        self._japanese_formats: Set[int] = set()
+        self._number_only_styles: Set[int] = set()  # 日本語環境の日付の形式を、番号だけで指定する書式
         self._formats = self._read_formats()
 
     def __enter__(self):
@@ -131,8 +131,8 @@ class OriginalWorkbook:
         custom = {f.get("numFmtId"): f.get("formatCode", "General") for f in _find(root, "numFmt")}
         formats = next(_find(root, "cellXfs"), [])
         ids = [xf.get("numFmtId", "0") for xf in formats]
-        self._japanese_formats = {n for n, i in enumerate(ids)
-                                  if i not in custom and int(i) not in BUILTIN_FORMATS and int(i) in JAPANESE_BUILTIN_FORMATS}
+        self._number_only_styles = {n for n, i in enumerate(ids) if i not in custom
+                                    and int(i) not in BUILTIN_FORMATS and int(i) in JAPANESE_BUILTIN_FORMATS}
         return [custom.get(i) or BUILTIN_FORMATS.get(int(i)) or JAPANESE_BUILTIN_FORMATS.get(int(i), "General")
                 for i in ids]
 
@@ -176,9 +176,9 @@ class OriginalWorkbook:
             return OriginalValue("error", text)
         if kind == "d":
             return OriginalValue("date", text, number_format, is_iso=True)
-        if style and int(style) in self._japanese_formats:
-            return OriginalValue("number", text, number_format)  # 変換では、日付ではなく数値として読まれる
-        return OriginalValue("date" if is_date_format(number_format) else "number", text, number_format)
+        is_date = is_date_format(number_format) and int(style) not in self._number_only_styles
+        is_date = is_date or serial_to_date(float(text), number_format) is not None
+        return OriginalValue("date" if is_date else "number", text, number_format)
 
     def _read_drawing(self, path: str, sheet: OriginalSheet) -> None:
         images = {i for i, kind, _ in self._relationships(path) if kind == "image"}
