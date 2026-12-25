@@ -13,10 +13,10 @@
 使い終わったら `close()` する (context manager としても使える)。
 """
 
-import re
+import posixpath
 import zipfile
 import xml.etree.ElementTree as ET
-from typing import Dict, Optional
+from typing import BinaryIO, Dict, Optional, Union
 
 from .drawing_shapes import Drawing, parse_drawing
 from .output import warn
@@ -30,6 +30,20 @@ _R_ID_ATTR = "{http://schemas.openxmlformats.org/officeDocument/2006/relationshi
 _DRAWING_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"
 
 
+def _resolve(base: str, target: str) -> str:
+    """リレーションの Target を、ZIP 内のパスに変換する。
+
+    Excel は相対パス (../drawings/drawing1.xml) を、openpyxl などは
+    絶対パス (/xl/drawings/drawing1.xml) を書き出す。
+    """
+    return posixpath.normpath(posixpath.join("/", posixpath.dirname(base), target)).lstrip("/")
+
+
+def _rels_path(member: str) -> str:
+    folder, name = posixpath.split(member)
+    return f"{folder}/_rels/{name}.rels"
+
+
 class WorkbookDrawingIndex:
     """xlsx ZIP を1回だけ解析し、シート名から DrawingML 情報を引く索引。
 
@@ -37,7 +51,7 @@ class WorkbookDrawingIndex:
     振る舞う (drawing_path() は None、image_rels() は {} を返す)。
     """
 
-    def __init__(self, xlsx_path: str):
+    def __init__(self, xlsx_path: Union[str, BinaryIO]):
         self.xlsx_path = xlsx_path
         self._zip: Optional[zipfile.ZipFile] = None
         self._names = set()
@@ -81,6 +95,17 @@ class WorkbookDrawingIndex:
             self._drawings[sheet_name] = parsed
         return self._drawings[sheet_name]
 
+    def sheet_xml(self, sheet_name: str) -> bytes:
+        """シートの XML。読めない場合は空。"""
+        path = self._sheets.get(sheet_name, {}).get("path")
+        if not path:
+            return b""
+        try:
+            return self.read(path)
+        except Exception as e:
+            warn(f"Failed to read worksheet '{path}': {e}")
+            return b""
+
     def exists(self, member: str) -> bool:
         """ZIP 内にファイルが存在するかを返す。"""
         return member in self._names
@@ -117,23 +142,22 @@ class WorkbookDrawingIndex:
             if name and r_id:
                 rid_by_sheet[name] = r_id
 
-        # 2. rId → シートファイル番号 (workbook.xml.rels; 例: worksheets/sheet3.xml → "3")
+        # 2. rId → シートのファイル (workbook.xml.rels)
         rels_root = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
-        sheet_id_by_rid = {}
+        path_by_rid = {}
         for rel in rels_root.findall(".//r:Relationship", _NS_PKG_REL):
-            match = re.search(r"sheet(\d+)\.xml", rel.get("Target") or "")
-            if match:
-                sheet_id_by_rid[rel.get("Id")] = match.group(1)
+            path_by_rid[rel.get("Id")] = _resolve("xl/workbook.xml", rel.get("Target") or "")
 
         # 3. シートごとに drawing パスと画像リレーションを解決
         for name, r_id in rid_by_sheet.items():
-            info = {"drawing_path": None, "image_rels": {}}
+            info = {"path": None, "drawing_path": None, "image_rels": {}}
             self._sheets[name] = info
 
-            sheet_id = sheet_id_by_rid.get(r_id)
-            if not sheet_id:
+            sheet_path = path_by_rid.get(r_id)
+            if sheet_path not in self._names:
                 continue
-            sheet_rel_path = f"xl/worksheets/_rels/sheet{sheet_id}.xml.rels"
+            info["path"] = sheet_path
+            sheet_rel_path = _rels_path(sheet_path)
             if sheet_rel_path not in self._names:
                 continue
             try:
@@ -145,20 +169,14 @@ class WorkbookDrawingIndex:
             drawing_path = None
             for rel in sheet_rels_root.findall(".//r:Relationship", _NS_PKG_REL):
                 if rel.get("Type") == _DRAWING_REL_TYPE:
-                    target = rel.get("Target") or ""
-                    if target.startswith("../"):
-                        drawing_path = target.replace("../", "xl/")
-                    else:
-                        drawing_path = f"xl/worksheets/{target}"
+                    drawing_path = _resolve(sheet_path, rel.get("Target") or "")
                     break
             if not drawing_path or drawing_path not in self._names:
                 continue
             info["drawing_path"] = drawing_path
 
             # drawing rels → 画像パス (rId → xl/media/...)
-            drawing_filename = drawing_path.split("/")[-1]
-            drawing_dir = "/".join(drawing_path.split("/")[:-1])
-            drawing_rels_path = f"{drawing_dir}/_rels/{drawing_filename}.rels"
+            drawing_rels_path = _rels_path(drawing_path)
             if drawing_rels_path not in self._names:
                 continue
             try:
@@ -168,9 +186,4 @@ class WorkbookDrawingIndex:
                 continue
             for rel in drawing_rels_root.findall(".//r:Relationship", _NS_PKG_REL):
                 if "image" in (rel.get("Type") or "").lower():
-                    target = rel.get("Target") or ""
-                    if target.startswith("../"):
-                        image_path = "xl/" + target.replace("../", "")
-                    else:
-                        image_path = target
-                    info["image_rels"][rel.get("Id")] = image_path
+                    info["image_rels"][rel.get("Id")] = _resolve(drawing_path, rel.get("Target") or "")

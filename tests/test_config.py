@@ -34,7 +34,7 @@ def _build_opts_dict_inline(args):
         "value_mode": args.value_mode,
         "merge_policy": args.merge_policy,
         "hyperlink_mode": args.hyperlink_mode,
-        "header_detection": (args.header_detection == "first_row"),
+        "header_detection": {"first_row": True, "none": False}.get(args.header_detection, args.header_detection),
         "hidden_policy": args.hidden_policy,
         "strip_whitespace": args.strip_whitespace,
         "escape_pipes": args.escape_pipes,
@@ -227,10 +227,9 @@ class TestStringToBoolCoercion:
         cfg = ConversionConfig(header_detection="none")
         assert cfg.to_opts_dict()["header_detection"] is False
 
-    def test_header_detection_heuristic_is_not_true(self):
-        """heuristic は CLI の選択肢にあるが、runner では first_row のみが True 扱い。"""
+    def test_header_detection_heuristic(self):
         cfg = ConversionConfig(header_detection="heuristic")
-        assert cfg.to_opts_dict()["header_detection"] is False
+        assert cfg.to_opts_dict()["header_detection"] == "heuristic"
 
     def test_align_detection_numbers_right(self):
         cfg = ConversionConfig(align_detection="numbers_right")

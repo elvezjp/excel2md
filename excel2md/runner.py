@@ -15,6 +15,7 @@ from .config import ConversionConfig
 from .csv_export import extract_print_area_for_csv, render_csv_markdown
 from .drawing_index import WorkbookDrawingIndex
 from .exceptions import OutputError
+from .formulas import apply_formulas
 from .image_extraction import find_image_cells, load_images, sanitize_sheet_name
 from .mermaid_generator import _v14_extract_shapes_to_mermaid
 from .output import info, warn
@@ -97,7 +98,8 @@ class _WorkbookConverter:
         ]
         self.file_labels = _unique_labels(self.sheets, _split_file_label)
 
-    def _converted_sheets(self) -> List[str]:
+    @property
+    def converted_sheets(self) -> List[str]:
         limit = self.config.max_sheet_count
         return self.sheets[:limit] if limit else self.sheets
 
@@ -158,7 +160,7 @@ class _WorkbookConverter:
         result = Conversion()
         image_labels = _unique_labels(self.sheets, sanitize_sheet_name)
         data = {}
-        for name in self._converted_sheets():
+        for name in self.converted_sheets:
             ws = self._worksheet(name)
             if self._is_chart_sheet(ws):
                 continue
@@ -225,7 +227,7 @@ class _WorkbookConverter:
 
     def to_plain_markdown(self) -> Conversion:
         split = self.config.split_by_sheet
-        converted = set(self._converted_sheets())
+        converted = set(self.converted_sheets)
         result = Conversion()
         lines = [
             f"# 変換結果: {self.source_name}", "",
@@ -321,6 +323,11 @@ def convert_workbook(
     try:
         with WorkbookDrawingIndex(open_source()) as index:
             converter = _WorkbookConverter(workbook, index, config, source_name, basename or Path(source_name).stem)
+            if config.read_only:
+                if config.value_mode != "display":
+                    warn(f"value_mode='{config.value_mode}' is not supported with read_only; values are output instead.")
+            else:
+                apply_formulas(workbook, converter.converted_sheets, index, open_source, converter.opts)
             return converter.to_csv_markdown() if config.csv_markdown_enabled else converter.to_plain_markdown()
     finally:
         workbook.close()

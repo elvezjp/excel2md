@@ -43,6 +43,7 @@ excel2md/
 ├── drawing_shapes.py     # DrawingML（図形・画像等）の解析
 ├── unconverted.py        # 未変換要素の報告
 ├── number_format.py      # Excel表示形式の反映
+├── formulas.py           # 数式の出力
 ├── mermaid_generator.py  # Mermaidフローチャート生成
 ├── image_extraction.py   # 画像抽出
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
@@ -143,13 +144,13 @@ cli.py
 
 | オプション | 既定値 | 説明 |
 |-----------|--------|------|
-| hyperlink_mode | inline | リンク出力形式（inline / inline_plain / footnote / both / text_only） |
+| hyperlink_mode | footnote | リンク出力形式（inline / inline_plain / footnote / both / text_only） |
 
 **テーブル検出・表示**
 
 | オプション | 既定値 | 説明 |
 |-----------|--------|------|
-| header_detection | true | 先頭行をヘッダーとして検出 |
+| header_detection | first_row | ヘッダー行の決め方（none / first_row / heuristic）。heuristicは先頭行が見出しらしい場合だけヘッダーにする。ヘッダーがないテーブルには空のヘッダー行を置く |
 | align_detection | true | 数値列の右寄せ検出 |
 | numbers_right_threshold | 0.8 | 右寄せ判定の数値比率閾値 |
 | hidden_policy | ignore | 隠れ行・列・シートの処理（ignore / include / exclude）。excludeのみ出力から除外する |
@@ -159,7 +160,7 @@ cli.py
 | オプション | 既定値 | 説明 |
 |-----------|--------|------|
 | mermaid_enabled | false | Mermaid生成の有効化 |
-| mermaid_detect_mode | none | 検出モード（none / column_headers / heuristic / shapes） |
+| mermaid_detect_mode | shapes | 検出モード（none / column_headers / heuristic / shapes） |
 | mermaid_diagram_type | flowchart | 図の種類（flowchart / sequence / state） |
 | mermaid_direction | TD | フロー方向（TD / LR / BT / RL） |
 | mermaid_keep_source_table | true | 元テーブルも出力 |
@@ -395,6 +396,18 @@ prefer_excel_display=true（既定）時、セルの表示形式を次のとお�
 - **日付**: 表示形式によらず date_default_format で出力する。表示形式が時刻を含む場合は ` HH:MM`（秒を含む場合は ` HH:MM:SS`）を続ける
 - **時刻・経過時間**: `HH:MM`（秒を含む場合は `HH:MM:SS`）、`[h]:mm` 等は合計時間で出力する
 - **非対応の書式**: 分数など対応していない書式と、値を表示しない書式（`;;;`）では保存値を出力する
+
+#### 5.1.2 数式
+
+| value_mode | 計算結果あり | 計算結果なし |
+|------------|--------------|--------------|
+| display（既定） | 表示値 | 数式（警告を出す） |
+| formula | 数式 | 数式（警告を出す） |
+| both | `表示値 (数式)` | 数式（警告を出す） |
+
+- 計算結果は、Excelがファイルを保存するときに書き込む。プログラムが作成し、Excelで一度も保存していないブックにはない
+- 数式は `=` で始まる文字列とし、Excelが内部で付ける接頭辞（`_xlfn.` など）は除く
+- read_only では数式を取得できないため、常に表示値を出力する
 
 ### 5.2 制御文字除去対象
 

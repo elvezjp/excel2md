@@ -53,8 +53,18 @@ class TestMakeMarkdownTable:
             header_detection=False
         )
         lines = result.strip().split('\n')
-        # All rows should be data rows (no special header handling)
-        assert len(lines) == 2
+        # GFM requires a header, so an empty one precedes the data rows
+        assert len(lines) == 4
+        assert lines[0].strip("| ") == ""
+        assert lines[1].startswith("| ---")
+
+    def test_heuristic_header_detection(self):
+        """Only a first row that looks like a header becomes one."""
+        table = make_markdown_table([["名前", "値"], ["a", "1"]], header_detection="heuristic")
+        assert table.splitlines()[0] == "| 名前 | 値 |"
+        table = make_markdown_table([["1", "2"], ["a", "b"]], header_detection="heuristic")
+        assert table.splitlines()[0].strip("| ") == ""
+        assert "| 1 | 2 |" in table
 
     def test_empty_rows(self):
         """Empty rows should return empty string."""

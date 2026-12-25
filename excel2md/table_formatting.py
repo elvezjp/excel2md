@@ -345,6 +345,12 @@ def detect_right_align(col_vals, threshold=0.8):
     return (numeric_count / len(non_empty)) >= threshold
 
 def make_markdown_table(md_rows, header_detection=True, align_detect=True, align_threshold=0.8):
+    """行のリストから GFM テーブルを作る。
+
+    header_detection が True なら先頭行を、"heuristic" なら先頭行が見出しらしい場合だけ
+    先頭行をヘッダーにする。GFM はヘッダーのないテーブルを表せないため、ヘッダーに
+    しない場合は空のヘッダー行を置く。
+    """
     if not md_rows:
         return ""
 
@@ -366,6 +372,8 @@ def make_markdown_table(md_rows, header_detection=True, align_detect=True, align
 
     header = None
     data = md_rows
+    if header_detection == "heuristic":
+        header_detection = choose_header_row_heuristic(md_rows) == 0
     if header_detection and any((cell or "").strip() for cell in md_rows[0]):
         header = md_rows[0]
         data = md_rows[1:]
@@ -379,10 +387,9 @@ def make_markdown_table(md_rows, header_detection=True, align_detect=True, align
     else:
         aligns = ["---"] * cols
     lines = []
-    if header:
-        lines.append("| " + " | ".join(header) + " |")
-        lines.append("| " + " | ".join(aligns) + " |")
-    for row in data if header else md_rows:
+    lines.append("| " + " | ".join(header or [""] * cols) + " |")
+    lines.append("| " + " | ".join(aligns) + " |")
+    for row in data:
         if len(row) < cols:
             row = row + [""] * (cols - len(row))
         lines.append("| " + " | ".join(row) + " |")

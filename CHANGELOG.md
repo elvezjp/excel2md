@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The exit code was 0 when writing failed or there was nothing to convert; it is now 2
 - Converting bytes left a temporary folder behind every time
 - CSV Markdown showed `.xlsx` as the source file name even for `.xlsm`
+- Formulas without a stored result (e.g. in workbooks created by programs) were output as blanks. The formula is now output, with a warning
+- `--value-mode formula` / `both` had no effect
+- `--header-detection none` / `heuristic` produced Markdown that does not render as a table
+- Charts and other objects in workbooks created by openpyxl were not reported as unconverted
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`

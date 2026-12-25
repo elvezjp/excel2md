@@ -9,6 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import openpyxl
+
 from excel2md.drawing_index import WorkbookDrawingIndex
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -54,3 +56,21 @@ class TestWorkbookDrawingIndex:
             assert index.drawing_path("Sheet1") is None
             assert index.image_rels("Sheet1") == {}
             assert not index.exists("xl/workbook.xml")
+
+
+def test_drawings_written_by_openpyxl_are_found(tmp_path):
+    """openpyxl はリレーションの Target を絶対パスで書き出す。"""
+    from openpyxl.chart import BarChart, Reference
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for row in (["a", 1], ["b", 2]):
+        ws.append(row)
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=2))
+    ws.add_chart(chart, "D2")
+    wb.save(tmp_path / "chart.xlsx")
+    with WorkbookDrawingIndex(str(tmp_path / "chart.xlsx")) as index:
+        assert index.drawing_path("Sheet") == "xl/drawings/drawing1.xml"
+        assert [item.cell for item in index.drawing("Sheet").of("chart")] == [(2, 4)]
+        assert b"<sheetData>" in index.sheet_xml("Sheet")
+        assert index.sheet_xml("missing") == b""

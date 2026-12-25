@@ -35,7 +35,7 @@ class ConversionConfig:
     value_mode: str = "display"                     # display / formula / both
     merge_policy: str = "top_left_only"             # expand / repeat / warn / top_left_only
     hyperlink_mode: str = "footnote"                # inline / inline_plain / footnote / both / text_only
-    header_detection: str = "first_row"             # none / first_row / heuristic (string; runner expects bool)
+    header_detection: str = "first_row"             # none / first_row / heuristic
     hidden_policy: str = "ignore"                   # ignore / include / exclude
 
     # ----- Whitespace / escaping -----
@@ -124,7 +124,7 @@ class ConversionConfig:
             "value_mode": self.value_mode,
             "merge_policy": self.merge_policy,
             "hyperlink_mode": self.hyperlink_mode,
-            "header_detection": (self.header_detection == "first_row"),
+            "header_detection": {"first_row": True, "none": False}.get(self.header_detection, self.header_detection),
             "hidden_policy": self.hidden_policy,
             "strip_whitespace": self.strip_whitespace,
             "escape_pipes": self.escape_pipes,
