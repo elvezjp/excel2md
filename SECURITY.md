@@ -108,6 +108,7 @@ When using generated Markdown files, be aware that:
 - Be cautious of malicious URLs from source Excel files
 - Use `--hyperlink-mode text_only` to exclude URLs
 - In standard Markdown, link targets of `javascript:`, `vbscript:` and `data:` are not written; only the text is. In CSV markdown, link targets are written as text inside the code block
+- CSV values are written as they are in the original, including text that starts with `=`, `+`, `-` or `@`. If you extract the CSV part and open it in a spreadsheet, text in the original may run as a formula (CSV injection, CWE-1236). To load it into a spreadsheet, do not open the file directly; use the import function and set all columns to text
 
 ### Dependencies
 

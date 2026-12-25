@@ -186,7 +186,7 @@ class TestRanges:
         path = tmp_path / "book.zip"
         with zipfile.ZipFile(path, "w") as target:
             target.writestr("a.png", b"\x89PNG\r\n")
-            target.writestr("x/y.bin", '<s:w xmlns:s="u"><s:mergeCell ref="A1:B2"/><s:mergeCell ref="?"/></s:w>')
+            target.writestr("x/y.bin", '<s:w xmlns:s="u"><s:mergeCell ref="A1:B2"/><s:mergeCell ref="?"/><s:mergeCell ref="A9:B1"/></s:w>')
         assert count_range_cells(path) == 4
 
     @pytest.mark.parametrize("hidden_policy", ["ignore", "exclude"])

@@ -323,6 +323,7 @@ For security concerns, please see [SECURITY.md](https://github.com/elvezjp/excel
 - Excel macros are not executed
 - No AI or external service is used for the conversion. Files are processed locally, without connecting to the network
 - Sanitize Markdown output to prevent injection
+- CSV values are written as they are in the original, including text that starts with `=`. When you import the CSV part into a spreadsheet, load the columns as text (see "Output Security" in [SECURITY.md](https://github.com/elvezjp/excel2md/blob/main/SECURITY.md))
 
 ## Contributing
 

@@ -45,7 +45,8 @@ def count_range_cells(path) -> int:
             left, top, right, bottom = range_boundaries(attributes["ref"])
         except (TypeError, ValueError):
             return  # 読めない範囲は、openpyxl の扱いに任せる
-        total += ((right or _MAX_COL) - (left or 1) + 1) * ((bottom or _MAX_ROW) - (top or 1) + 1)
+        columns, rows = (right or _MAX_COL) - (left or 1) + 1, (bottom or _MAX_ROW) - (top or 1) + 1
+        total += max(columns, 0) * max(rows, 0)  # 始点と終点が逆の範囲で、合計が減らないようにする
 
     def refuse_entity(*_):
         raise _EntityDeclared
