@@ -31,6 +31,7 @@ from excel2md.cli import build_argparser
 def _build_opts_dict_inline(args):
     return {
         "no_print_area_mode": args.no_print_area_mode,
+        "read_only": args.read_only,
         "value_mode": args.value_mode,
         "merge_policy": args.merge_policy,
         "hyperlink_mode": args.hyperlink_mode,

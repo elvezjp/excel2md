@@ -41,6 +41,7 @@ _SETTINGS = (
     "currency_symbol", "percent_divide_100", "max_sheet_count", "mermaid_enabled",
     "mermaid_detect_mode", "csv_apply_merge_policy", "csv_normalize_values", "image_extraction",
     "excel_number_format", "locale", "hidden_policy", "value_mode",
+    "read_only",  # 使用範囲の求め方が変わる
 )
 
 # 省かれる情報の種類と、その説明
@@ -408,7 +409,7 @@ def append_verification_metadata(csv_md_path: str, excel_path: str, areas: Dict[
 # ----------------------------------------------------------------------
 
 def _expected_areas(excel_path: str, opts: Dict[str, Any]) -> Dict[str, Area]:
-    workbook = load_workbook_safe(excel_path)
+    workbook = load_workbook_safe(excel_path, read_only=opts["read_only"])
     areas = {}
     with OriginalWorkbook(excel_path) as original:
         for number, name in enumerate(workbook.sheetnames, start=1):

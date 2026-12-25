@@ -124,6 +124,7 @@ class ConversionConfig:
         """
         return {
             "no_print_area_mode": self.no_print_area_mode,
+            "read_only": self.read_only,
             "value_mode": self.value_mode,
             "merge_policy": self.merge_policy,
             "hyperlink_mode": self.hyperlink_mode,

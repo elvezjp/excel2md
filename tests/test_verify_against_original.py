@@ -170,6 +170,14 @@ class TestStandalone:
         assert "- **検証ステータス**: OK" in result["markdown"]
         assert verify_csv_markdown(str(path), result["output_path"])["validation"]["errors"] == []
 
+    def test_used_range_of_read_only(self, book, convert):
+        """read_only の使用範囲は、値のないセルも含めて保存されている範囲になる。"""
+        path = book({"B2": 1, "C3": 2}, replace=('<dimension ref="B2:C3"', '<dimension ref="A1:D5"'))
+        assert ",1,,\n" in convert(path, read_only=True)["markdown"]
+        result = convert(path, read_only=True)
+        assert "- **検証ステータス**: OK" in result["markdown"]
+        assert verify_csv_markdown(str(path), result["output_path"])["validation"]["errors"] == []
+
     @pytest.mark.parametrize("before, after, message", [
         ("1.5,True", ",True", "B3: 原本「1.5」、CSVは空"),
         ("1.5,True", "15,True", "B3: 原本「1.5」、CSV「15」"),
