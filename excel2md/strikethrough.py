@@ -11,6 +11,7 @@ from typing import Dict, List, Optional, Tuple
 from .cell_utils import cell_display_value, normalize_text
 from .table_detection import hidden_cell_checker
 from .workbook_loader import a1_from_rc, csv_origin_note
+from .workbook_source import workbook_file
 
 Cell = Tuple[int, int]
 Pieces = List[Tuple[str, bool]]  # セルの文字を書式の変わり目で分けたもの。(文字, 取り消し線があるか)
@@ -89,7 +90,7 @@ class StrikethroughReader:
     @staticmethod
     def _read_rich_text(path, marker: bytes) -> Dict[Tuple[str, int, int], List[Tuple[str, Optional[bool]]]]:
         """文字ごとに書式の違うセル。取り消し線の指定がない部分は None (セルの書式に従う)。"""
-        with zipfile.ZipFile(path) as archive:
+        with zipfile.ZipFile(workbook_file(path)) as archive:
             # ブックを読み直すのは、結果が変わりうるときだけにする。文字の書式 (rPr) は、
             # セルの取り消し線を打ち消すこともあるため、取り消し線のある書式があれば必ず調べる
             if not any(marker in archive.read(name) for name in archive.namelist()
@@ -100,7 +101,7 @@ class StrikethroughReader:
         cells = {}
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # 最初の読み込みで表示した警告を繰り返さない
-            wb = load_workbook(path, data_only=True, rich_text=True)  # read_only では、セル内に保存された書式を読めない
+            wb = load_workbook(workbook_file(path), data_only=True, rich_text=True)  # read_only では、セル内に保存された書式を読めない
         for ws in wb.worksheets:
             # iter_rows() は空のセルも作るため、離れた場所に書式があるシートで膨大な数になる
             for cell in ws._cells.values():

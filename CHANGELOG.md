@@ -7,6 +7,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Standard input and output** ([#55](https://github.com/elvezjp/excel2md/issues/55)): `-` as the input reads the workbook from standard input, and `-o -` writes the Markdown to standard output (e.g. `rclone cat remote:book.xlsx | excel2md - --input-name book.xlsx -o -`)
+  - Neither the workbook nor the result is written to disk. Apart from image links, the content is the same as when writing to a file
+  - Images are not extracted when writing to standard output. With `--csv-output-dir`, they are extracted there
+  - Until now, `-o -` was ignored for CSV markdown, and made a file named `-` for standard Markdown
+
 ## [3.0.0] - 2026-12-25
 
 This release reworks CSV markdown, the default output, as a format for AI and people to read design documents written in Excel. The output is checked against the original workbook, and information that is not in the output is reported. The major version is raised because the default output changes.

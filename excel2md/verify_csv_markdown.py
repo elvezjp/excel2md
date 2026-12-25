@@ -30,6 +30,7 @@ from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
 from .output import warn
 from .strikethrough import LABEL as STRIKETHROUGH_LABEL, strikethrough_note, struck_parts
 from .workbook_loader import a1_from_rc, bounding_area, get_print_areas, load_workbook_safe, print_area_ranges
+from .workbook_source import workbook_path
 
 Area = Tuple[int, int, int, int]
 
@@ -58,6 +59,11 @@ _ROUNDED = "Excelの表示に合わせ、桁や時刻などの一部を省いた
 # ----------------------------------------------------------------------
 
 def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
+    """CSV Markdownのファイルを読む。戻り値は parse_csv_markdown_text() と同じ。"""
+    return parse_csv_markdown_text(Path(csv_md_path).read_text(encoding="utf-8"))
+
+
+def parse_csv_markdown_text(content: str) -> Dict[str, Any]:
     """CSV Markdownから、シートごとのCSVの行と、記録された設定を読む。
 
     Returns:
@@ -66,7 +72,7 @@ def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
          "front_matter": 先頭のYAML (なければ空)}
         1シート形式でCSVが見つからない場合、そのシートの行は None
     """
-    front_matter, body = split_front_matter(Path(csv_md_path).read_text(encoding="utf-8"))
+    front_matter, body = split_front_matter(content)
     lines = body.split("\n")
     title = lines[0][2:]
     single = not title.startswith("CSV出力: ")  # シート名に「:」は使えない
@@ -384,9 +390,9 @@ def _list(cells) -> str:
     return "、".join(a1_from_rc(*c) for c in cells[:_MAX_LISTED]) + (f" ほか{rest}個" if rest > 0 else "")
 
 
-def _compare(excel_path: str, csv_md_path: str, areas: Dict[str, Area], opts: Dict[str, Any]) -> Dict[str, Any]:
-    """areas は、出力するはずのシートの名前と範囲。"""
-    output = parse_csv_markdown(csv_md_path)
+def _compare(excel_path, content: str, areas: Dict[str, Area], opts: Dict[str, Any]) -> Dict[str, Any]:
+    """content は CSV Markdown の内容、areas は、出力するはずのシートの名前と範囲。"""
+    output = parse_csv_markdown_text(content)
     parsed = output["sheets"]
     with OriginalWorkbook(excel_path) as workbook:
         sheets = [compare_sheet(workbook.sheet(name), parsed.get(name), area, opts, workbook.date1904,
@@ -399,7 +405,7 @@ def _compare(excel_path: str, csv_md_path: str, areas: Dict[str, Area], opts: Di
         errors.append("先頭のYAMLにあるシートの名前か範囲が違う")
     settings = {name: opts[name] for name in _SETTINGS if opts[name] != _default_opts()[name]}
     return {
-        "excel": {"filename": Path(excel_path).name, "sheet_count": len(sheets), "sheets": [s["excel"] for s in sheets]},
+        "excel": {"filename": workbook_path(excel_path).name, "sheet_count": len(sheets), "sheets": [s["excel"] for s in sheets]},
         "csv_output": {"sheet_count": sum(rows is not None for rows in parsed.values()),
                        "sheets": [s["csv"] for s in sheets if parsed.get(s["name"]) is not None]},
         "sheets": sheets,
@@ -423,7 +429,12 @@ def _default_opts() -> Dict[str, Any]:
 
 def update_metadata_section(csv_md_path: str, result: Dict[str, Any], excel_filename: Optional[str] = None) -> None:
     """照合の結果を、CSV Markdownの末尾の「検証用メタデータ」に書く。既にあれば置き換える。"""
-    content = Path(csv_md_path).read_text(encoding="utf-8")
+    path = Path(csv_md_path)
+    path.write_text(_with_metadata(path.read_text(encoding="utf-8"), result, path.name, excel_filename), encoding="utf-8")
+
+
+def _with_metadata(content: str, result: Dict[str, Any], output_name: str, excel_filename: Optional[str] = None) -> str:
+    """「検証用メタデータ」を加えた (既にあれば置き換えた) CSV Markdownの内容。"""
     start = content.rfind(_SECTION)
     # 同じ名前のシートの見出しと区別するため、直後の項目まで確かめる
     if start >= 0 and content.startswith("- **生成日時**: ", start + len(_SECTION)):
@@ -433,7 +444,7 @@ def update_metadata_section(csv_md_path: str, result: Dict[str, Any], excel_file
     lines = [
         f"- **生成日時**: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         f"- **元Excelファイル**: {excel_filename or result['excel']['filename']}",
-        f"- **CSVマークダウンファイル**: {Path(csv_md_path).name}",
+        f"- **CSVマークダウンファイル**: {output_name}",
         "- **CSVモード**: csv_markdown",
         "- **検証方法**: CSVの全セルを、原本のExcelに保存されている値と照合",
     ]
@@ -469,7 +480,7 @@ def update_metadata_section(csv_md_path: str, result: Dict[str, Any], excel_file
         f"- **エラー数**: {len(result['validation']['errors'])}",
         f"- **検証ステータス**: {result['validation']['status']}",
     ]
-    Path(csv_md_path).write_text(set_verified(front, result) + content.rstrip() + _SECTION + "\n".join(lines) + "\n", encoding="utf-8")
+    return set_verified(front, result) + content.rstrip() + _SECTION + "\n".join(lines) + "\n"
 
 
 def append_verification_metadata(csv_md_path: str, excel_path: str, areas: Dict[str, Area],
@@ -480,14 +491,27 @@ def append_verification_metadata(csv_md_path: str, excel_path: str, areas: Dict[
         areas: 出力するはずのシートの名前と範囲
         opts: 変換に使った設定
     """
-    result = _compare(excel_path, csv_md_path, areas, {**_default_opts(), **opts})
-    update_metadata_section(csv_md_path, result, excel_filename)
+    path = Path(csv_md_path)
+    content, result = verify_content(path.read_text(encoding="utf-8"), excel_path, areas, opts, path.name, excel_filename, csv_md_path)
+    path.write_text(content, encoding="utf-8")
+    return result
+
+
+def verify_content(content: str, excel_path, areas: Dict[str, Area], opts: Dict[str, Any], output_name: str,
+                   excel_filename: Optional[str] = None, shown_path: Optional[str] = None) -> Tuple[str, Dict[str, Any]]:
+    """CSV Markdownの内容を原本と照合し、「検証用メタデータ」を加えた内容と、照合の結果を返す。
+
+    Args:
+        output_name: 「CSVマークダウンファイル」に書く名前
+        shown_path: 警告に書く出力先 (省略時は output_name)
+    """
+    result = _compare(excel_path, content, areas, {**_default_opts(), **opts})
     errors = result["validation"]["errors"]
     if errors:
-        warn(f"CSV markdown does not match the original Excel file ({len(errors)} errors): {csv_md_path}")
+        warn(f"CSV markdown does not match the original Excel file ({len(errors)} errors): {shown_path or output_name}")
         for error in errors[:_MAX_LISTED]:
             warn(f"  {error}")
-    return result
+    return _with_metadata(content, result, output_name, excel_filename), result
 
 
 # ----------------------------------------------------------------------
@@ -533,7 +557,7 @@ def verify_csv_markdown(excel_path: str, csv_markdown_path: str, config: Optiona
     if parsed["single"] and Path(csv_markdown_path).name != f"{Path(excel_path).stem}_csv.md":
         # シートごとに分けたファイルでは、そのシートだけを照合する
         areas = {name: area for name, area in areas.items() if name in parsed["sheets"]}
-    return _compare(excel_path, csv_markdown_path, areas, opts)
+    return _compare(excel_path, Path(csv_markdown_path).read_text(encoding="utf-8"), areas, opts)
 
 
 def main():

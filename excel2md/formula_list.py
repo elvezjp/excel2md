@@ -11,6 +11,7 @@ from typing import Dict, List, Sequence, Tuple
 from .cell_utils import formula_text
 from .table_detection import hidden_cell_checker
 from .workbook_loader import a1_from_rc, csv_origin_note
+from .workbook_source import workbook_file
 
 Cell = Tuple[int, int]
 Area = Tuple[int, int, int, int]
@@ -46,7 +47,7 @@ class FormulaReader:
         from openpyxl import load_workbook
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # 最初の読み込みで表示した警告を繰り返さない
-            self._workbook = load_workbook(path, read_only=True, data_only=False)
+            self._workbook = load_workbook(workbook_file(path), read_only=True, data_only=False)
 
     def close(self):
         self._workbook.close()

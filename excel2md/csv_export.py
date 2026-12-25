@@ -16,7 +16,11 @@ from .shape_positions import POSITIONS_HEADING
 from .strikethrough import LABEL as STRIKETHROUGH_LABEL
 from .table_detection import hidden_cell_checker
 from .workbook_loader import a1_from_rc
+from .workbook_source import workbook_path
 from . import __version__ as VERSION
+
+# 標準出力に書くときの、検証用メタデータの「CSVマークダウンファイル」
+STREAM_NAME = "（標準出力）"
 
 _FENCE_ROW_RE = re.compile(r"^( *`{3,} *)$", re.M)
 
@@ -47,7 +51,7 @@ def format_timestamp():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir, source_path=None, expected_areas=None,
-                       chart_sheets=(), not_converted=()):
+                       chart_sheets=(), not_converted=(), stream=None):
     """Write CSV markdown file containing sheets' CSV data.
 
     Args:
@@ -64,9 +68,10 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                         (default: the areas of csv_data_dict)
         chart_sheets: Names of the chart sheets, which are not converted
         not_converted: Names of all the sheets that are not converted, for the YAML front matter
+        stream: Text stream to write to instead of a file (output_dir is not used)
 
     Returns:
-        Path to created CSV markdown file, or None if failed
+        Path to created CSV markdown file, or None if failed or written to stream
     """
     import csv as csv_module
     from io import StringIO
@@ -77,9 +82,10 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
             return None
 
         # Prepare output file path
-        output_dir_path = Path(output_dir)
-        output_dir_path.mkdir(parents=True, exist_ok=True)
-        csv_md_path = output_dir_path / f"{excel_file_basename}_csv.md"
+        if stream is None:
+            output_dir_path = Path(output_dir)
+            output_dir_path.mkdir(parents=True, exist_ok=True)
+            csv_md_path = output_dir_path / f"{excel_file_basename}_csv.md"
 
         # Get current timestamp
         timestamp = format_timestamp()
@@ -88,14 +94,18 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
         is_single_sheet = len(csv_data_dict) == 1
         sheet_names = list(csv_data_dict.keys())
 
-        source_name = Path(source_path).name if source_path is not None else f"{excel_file_basename}.xlsx"
+        source_name = workbook_path(source_path).name if source_path is not None else f"{excel_file_basename}.xlsx"
         include_description = opts.get("csv_include_description", True)
+
+        areas = expected_areas
+        if areas is None and source_path is not None:
+            areas = {name: data["area"] for name, data in csv_data_dict.items()}
 
         front = ""
         if opts.get("csv_front_matter", False) and source_path is not None:
             front = front_matter(source_path, {name: data["area"] for name, data in csv_data_dict.items()}, not_converted)
 
-        with open(csv_md_path, 'w', encoding='utf-8') as f:
+        with StringIO() if stream is not None else open(csv_md_path, 'w', encoding='utf-8') as f:
             f.write(front)
             if is_single_sheet:
                 f.write(f"# {sheet_names[0]}\n\n")
@@ -236,6 +246,20 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
             if chart_sheets:
                 f.write(f"- **変換していないシート**: {'、'.join(chart_sheets)}（グラフだけのシート）\n\n")
 
+            if stream is not None:
+                content = f.getvalue()
+
+        if stream is not None:
+            if opts.get("csv_include_metadata", True) and source_path is not None:
+                try:
+                    from .verify_csv_markdown import verify_content
+
+                    content, _ = verify_content(content, source_path, areas, opts, STREAM_NAME, source_name)
+                except Exception as e:
+                    warn(f"Failed to append verification metadata: {e}")
+            stream.write(content)
+            return None
+
         info(f"CSV markdown file created: {csv_md_path}")
 
         # Check the written file against the original workbook and append the result
@@ -246,8 +270,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                 append_verification_metadata(
                     str(csv_md_path),
                     source_path,
-                    expected_areas if expected_areas is not None else
-                    {name: data["area"] for name, data in csv_data_dict.items()},
+                    areas,
                     opts,
                     source_name,
                 )

@@ -136,6 +136,12 @@ excel2md input.xlsx --csv-output-dir ./output
 # Images: ./output/input_images/
 ```
 
+**Read from standard input and write to standard output:**
+```bash
+rclone cat remote:folder/book.xlsx | excel2md - --input-name book.xlsx -o -
+```
+Neither the workbook nor the result is written to disk, even during the conversion. Images cannot be written to standard output, so they are not extracted and are listed under 「出力していない情報」 (information not in the output). If you need the images, specify where to save them with `--csv-output-dir`.
+
 **Output standard Markdown only (no CSV output):**
 ```bash
 excel2md input.xlsx -o output.md --no-csv-markdown-enabled
@@ -187,6 +193,7 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 
 | Option | Default | Description |
 |--------|---------|-------------|
+| `--input-name` | stdin | Original file name when the input is `-` (standard input). Used in the headings, the source file name and the output file names |
 | `--split-by-sheet` | false | Generate individual files per sheet |
 | `--csv-markdown-enabled` | true | Enable CSV markdown output |
 | `--csv-output-dir` | Same as input | Output directory for CSV markdown and images |
@@ -195,7 +202,7 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | `--csv-front-matter` | false | Write the source file and its hash, sheet ranges, version, time and verification result as YAML at the top of CSV output |
 | `--image-extraction` | true | Enable image extraction (CSV markdown only) |
 | `--hidden-policy` | ignore | Hidden rows and columns. Their values are written by default. With `exclude`, the rows and columns stay and their values are left empty |
-| `-o`, `--output` | - | Output file path for standard Markdown (used with `--no-csv-markdown-enabled`). For CSV markdown, it is used only as the start of the file names made by `--split-by-sheet` |
+| `-o`, `--output` | - | Output file path for standard Markdown (used with `--no-csv-markdown-enabled`). For CSV markdown, it is used only as the start of the file names made by `--split-by-sheet`. With `-`, either format is written to standard output (cannot be used with `--split-by-sheet`) |
 
 ### Hyperlink Formats
 

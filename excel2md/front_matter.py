@@ -8,11 +8,11 @@ import datetime
 import hashlib
 import json
 import re
-from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
 from . import __version__ as VERSION
 from .workbook_loader import a1_from_rc
+from .workbook_source import WorkbookBytes, workbook_path
 
 Area = Tuple[int, int, int, int]
 
@@ -34,6 +34,8 @@ def _now() -> str:
 
 
 def file_hash(path) -> str:
+    if isinstance(path, WorkbookBytes):
+        return hashlib.sha256(path.data).hexdigest()
     digest = hashlib.sha256()
     with open(path, "rb") as file:
         for block in iter(lambda: file.read(1 << 20), b""):
@@ -52,7 +54,7 @@ def sheets_section(areas: Dict[str, Area]) -> str:
 
 def front_matter(source_path, areas: Dict[str, Area], not_converted: Sequence[str] = ()) -> str:
     """変換したときに分かること。照合の結果は set_verified() で加える。"""
-    text = (f"---\nsource:\n  file: {_quoted(Path(source_path).name)}\n  sha256: {_quoted(file_hash(source_path))}\n"
+    text = (f"---\nsource:\n  file: {_quoted(workbook_path(source_path).name)}\n  sha256: {_quoted(file_hash(source_path))}\n"
             f"generated:\n  by: {_quoted(f'excel2md/{VERSION}')}\n  at: {_now()}\n") + sheets_section(areas)
     if not_converted:
         text += f"sheets_not_converted: {_list(not_converted)}\n"
