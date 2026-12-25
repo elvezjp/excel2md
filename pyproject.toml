@@ -38,7 +38,7 @@ Issues = "https://github.com/elvezjp/excel2md/issues"
 
 [project.scripts]
 excel2md = "excel2md.cli:main"
-excel2md-verify = "excel2md.verify_csv_markdown:main"
+excel2md-verify = "excel2md.verify_markdown:main"
 
 [project.optional-dependencies]
 test = [

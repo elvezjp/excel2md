@@ -31,7 +31,7 @@ from .output import info, warn
 from .plain_markdown import Footnotes, SheetRenderer
 from .shapes_text import shapes_to_text
 from .sheet_settings import hidden_note, outside_note
-from .table_detection import build_merged_lookup, union_rects
+from .table_detection import build_merged_lookup, collect_hidden, union_rects
 from .unconverted import describe_unconverted, format_report
 from .workbook_loader import (
     bounding_area, coords_to_excel_range, fit_areas, get_print_areas, load_workbook_safe,
@@ -77,6 +77,43 @@ def _unique_labels(sheet_names, sanitize: Callable[[str], str]) -> Dict[str, str
     return labels
 
 
+def visible_sheets(workbook, config: ConversionConfig) -> List[str]:
+    """出力の対象になるシート。シート数の上限は含めない。"""
+    return [
+        name for name in workbook.sheetnames
+        if config.hidden_policy != "exclude" or workbook[name].sheet_state == "visible"
+    ]
+
+
+def sheet_areas(ws, index: WorkbookDrawingIndex, config: ConversionConfig) -> Tuple[List[Area], bool]:
+    """変換する範囲と、セル数の上限を超えて打ち切ったかどうか。
+
+    使用範囲は値のあるセルだけから決まるため、画像の位置も範囲に含める。
+    利用者が設定した印刷領域は、画像があっても広げない。
+    """
+    image_cells = find_image_cells(ws, index) if config.image_extraction else []
+    areas = get_print_areas(ws, config.no_print_area_mode, image_cells=image_cells)
+    return fit_areas(ws, areas, image_cells, config.max_cells_per_sheet)
+
+
+def visible_size(ws, area: Area, config: ConversionConfig) -> Tuple[int, int]:
+    """範囲のうち、出力する行数と列数。"""
+    rows, cols = collect_hidden(ws) if config.hidden_policy == "exclude" else (set(), set())
+    return (
+        sum(row not in rows for row in range(area[0], area[2] + 1)),
+        sum(col not in cols for col in range(area[1], area[3] + 1)),
+    )
+
+
+def fill_values(workbook, sheets: List[str], index: WorkbookDrawingIndex, config: ConversionConfig, open_source) -> None:
+    """セルの値だけでは分からない内容 (HYPERLINK 関数、数式、フォームの部品) を、セルの値に反映する。"""
+    opts = config.to_opts_dict()
+    if config.value_mode == "display":
+        apply_hyperlink_formulas(workbook, sheets, index)
+    apply_formulas(workbook, sheets, index, open_source, opts)
+    apply_controls(workbook, sheets, index, opts)
+
+
 class _WorkbookConverter:
     """1つのブックを変換する間の状態を持つ。"""
 
@@ -89,10 +126,7 @@ class _WorkbookConverter:
         self.basename = basename
         self.struck: Dict[str, Dict[Tuple[int, int], Runs]] = {}
         self.colored: Dict[str, Dict[Tuple[int, int], ColoredRuns]] = {}
-        self.sheets = [
-            name for name in workbook.sheetnames
-            if config.hidden_policy != "exclude" or workbook[name].sheet_state == "visible"
-        ]
+        self.sheets = visible_sheets(workbook, config)
         self.file_labels = _unique_labels(self.sheets, _split_file_label)
         self.image_labels = _unique_labels(self.sheets, sanitize_sheet_name)
 
@@ -152,10 +186,9 @@ class _WorkbookConverter:
             warn(f"Sheet '{ws.title}' has content that was not converted: {' / '.join(report)}")
         return parts, report
 
-    def _areas(self, ws, image_cells=()) -> Tuple[List[Area], List[str]]:
+    def _areas(self, ws) -> Tuple[List[Area], List[str]]:
         """変換する範囲と、上限を超えて打ち切った場合の報告を返す。"""
-        areas = get_print_areas(ws, self.config.no_print_area_mode, image_cells=image_cells)
-        areas, truncated = fit_areas(ws, areas, image_cells, self.config.max_cells_per_sheet)
+        areas, truncated = sheet_areas(ws, self.index, self.config)
         report = []
         if truncated:
             report.append(f"{bounding_area(areas)[2] + 1}行目以降（セル数の上限を超えたため）")
@@ -208,10 +241,8 @@ class _WorkbookConverter:
             return {"rows": None, "attachments": attachments, "unconverted": format_report(report)}
         mermaid = self._shapes_mermaid(ws)
 
-        # 使用範囲は値のあるセルだけから決まるため、画像の位置も範囲に含める。
-        # 利用者が設定した印刷領域は、画像があっても広げない。
         with_images = self.config.image_extraction
-        areas, truncated = self._areas(ws, find_image_cells(ws, self.index) if with_images else ())
+        areas, truncated = self._areas(ws)
         if not areas:
             return None
         parts, unconverted = self._outside_cells(ws, areas, mermaid is not None)
@@ -239,7 +270,7 @@ class _WorkbookConverter:
         return {
             "rows": rows,
             "range": coords_to_excel_range(*area),
-            "area": area,
+            "size": visible_size(ws, area, self.config),
             "mermaid": mermaid,
             "attachments": "\n\n".join(
                 text for text in (*self._notes(ws, areas), *(part.as_section() for part in parts)) if text
@@ -297,7 +328,7 @@ class _WorkbookConverter:
             return sections + [part for part in [format_report(unconverted)] if part]
         charts = self._flowcharts(ws)
         with_images = self.config.image_extraction
-        areas, truncated = self._areas(ws, find_image_cells(ws, self.index) if with_images else ())
+        areas, truncated = self._areas(ws)
         attachments, unconverted = self._outside_cells(ws, areas, bool(charts), split_shapes=True)
         attachments = charts + attachments
         report = format_report(unconverted + truncated)
@@ -352,12 +383,9 @@ def convert_workbook(
                 if config.value_mode != "display":
                     warn(f"value_mode='{config.value_mode}' is not supported with read_only; values are output instead.")
             else:
-                if config.value_mode == "display":
-                    apply_hyperlink_formulas(workbook, converter.converted_sheets, index)
                 if not config.csv_markdown_enabled:
                     converter.struck, converter.colored = find_runs(converter.converted_sheets, index, open_source)
-                apply_formulas(workbook, converter.converted_sheets, index, open_source, converter.opts)
-                apply_controls(workbook, converter.converted_sheets, index, converter.opts)
+                fill_values(workbook, converter.converted_sheets, index, config, open_source)
             return converter.to_csv_markdown() if config.csv_markdown_enabled else converter.to_plain_markdown()
     finally:
         workbook.close()

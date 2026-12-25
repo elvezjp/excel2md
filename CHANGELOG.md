@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking Changes
 - The default output is now standard Markdown instead of CSV markdown, so that headings, text, tables and shapes in specifications keep their original order
   - The output file is named `book.md` instead of `book_csv.md`
-  - To keep the previous format, use `--csv-markdown-enabled` on the command line or `csv_markdown_enabled=True` in the library. This is also needed for output checked with `excel2md-verify`
+  - To keep the previous format, use `--csv-markdown-enabled` on the command line or `csv_markdown_enabled=True` in the library
   - Nothing changes if you already use `--no-csv-markdown-enabled` or `csv_markdown_enabled=False`
 - `--csv-output-dir` also applies to standard Markdown (it was ignored before)
 - Standard Markdown also writes no file and exits with code 2 when there is nothing to convert
@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lines between boxes made of cells are output as connections, for ER diagrams and flows (#53)
 - JSON and XML examples become code blocks
 - Indentation inside table columns is kept, so that the hierarchy is visible
+- `excel2md-verify` also checks standard Markdown. It looks for the cell values and the text in shapes, and lists what is missing with its cell. Conversion options and several files from `--split-by-sheet` can be given
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
@@ -100,6 +101,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standard Markdown: links in joined headers left unused footnotes
 - Standard Markdown: colours in the first row of tables without a header were missing from the colour notes
 - `--percent-divide-100` did not divide values with thousands separators, and added rounding errors
+- Standard Markdown: with `--merge-policy expand`, joined headers lost the names of the second and later columns
+- Standard Markdown: outline items starting with "---" or "#" became rules or headings
+- The validation metadata of CSV Markdown compared the output size with itself and was always OK
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`
@@ -113,6 +117,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Wide tables convert faster (1,000 columns by 150 rows: from about 12 to 4 seconds)
 - In standard Markdown tables, the rows below the top of a vertically merged cell show "〃" instead of a blank (with `--merge-policy top_left_only`)
 - Split large functions and modules, without changing the output. `--escape-pipes`, which has no effect, is no longer in the help but still accepted
+- `excel2md-verify` exits with code 2, instead of ignoring the config file, when it has unknown options or cannot be read without PyYAML
 
 ## [2.3.0] - 2026-07-02
 

@@ -329,7 +329,9 @@ class SheetRenderer:
         texts = {id(cell): self._cell(cell) for cell in above}
         header = []
         for i in range(len(rows[0])):
-            start = min((cell.col for row in rows for cell in row[i]), default=0)
+            # 左の列から続く結合セル (値を繰り返す設定のとき) は、列の位置の手掛かりにならない
+            starts = [cell.col for row in rows for cell in row[i] if not (i and any(cell is left for left in row[i - 1]))]
+            start = min(starts, default=0)
             names = [texts[id(cell)] for cell in above if cell.col <= start <= cell.right]
             header.append(" / ".join(dict.fromkeys(names)))
         return header
@@ -495,7 +497,10 @@ class SheetRenderer:
                     stack.pop()
                 indent = stack[-1][1] if stack else 0
                 marker, strip = bullet or ("- ", 0)
-                items.append(" " * indent + marker + self._line(line, strip))
+                text = self._line(line, strip)
+                if not text[:1].isdigit():  # 「- 1) 」は、そのままで読める
+                    text = _escape_line_start(text)
+                items.append(" " * indent + marker + text)
                 stack.append((self._indent(line), indent + len(marker)))
             elif stack and self._indent(line) > stack[-1][0]:
                 # 箇条書きの項目の続き

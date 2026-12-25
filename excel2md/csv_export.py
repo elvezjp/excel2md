@@ -12,7 +12,7 @@ from pathlib import Path
 from .cell_utils import cell_display_value, normalize_numeric_text, hyperlink_info
 from .output import warn
 from .table_detection import collect_hidden
-from .verify_csv_markdown import metadata_from_data
+from .csv_metadata import metadata_from_data
 from .workbook_loader import a1_from_rc, coords_to_excel_range  # noqa: F401  (公開 API として再公開)
 from . import __version__ as VERSION
 

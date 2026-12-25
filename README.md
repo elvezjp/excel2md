@@ -123,6 +123,12 @@ excel2md input.xlsx --hyperlink-mode inline_plain
 excel2md input.xlsx --csv-markdown-enabled --no-csv-include-description
 ```
 
+**Check that nothing is missing from the result:**
+```bash
+excel2md-verify input.xlsx input.md
+```
+Checks that the cell values and the text in shapes are in the Markdown, and lists what is missing with its cell. Give the same options as for the conversion, such as `--hidden-policy exclude`.
+
 ## Use as a Library
 
 `excel2md` is also usable as a Python library.

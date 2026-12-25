@@ -121,6 +121,12 @@ excel2md input.xlsx --hyperlink-mode inline_plain
 excel2md input.xlsx --csv-markdown-enabled --no-csv-include-description
 ```
 
+**変換結果に抜けがないかを確かめる:**
+```bash
+excel2md-verify input.xlsx input.md
+```
+セルの値と図形の文字がMarkdownに残っているかを調べ、見つからないものをセルの位置とともに表示します。`--hidden-policy exclude` などを付けて変換した場合は、同じオプションを付けてください。
+
 ## ライブラリとしての利用
 
 `excel2md` は Python ライブラリとしても利用できます。

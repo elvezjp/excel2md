@@ -1,7 +1,7 @@
 """変更全体の見直しで見つかった不具合の回帰確認。"""
 import openpyxl
 import pytest
-from openpyxl.styles import Border, PatternFill, Side
+from openpyxl.styles import Alignment, Border, PatternFill, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.hyperlink import Hyperlink
 
@@ -90,3 +90,10 @@ def test_percent_divide_100(convert, ws):
     ws["A1"].number_format, ws["A2"].number_format = "#,##0.0%", "0.0%"
     markdown = convert(ws.parent, percent_format="numeric", percent_divide_100=True)
     assert "12.345" in markdown and "0.011" in markdown and "0.0110" not in markdown
+
+
+def test_markdown_syntax_in_an_outline_is_escaped(convert, ws):
+    ws["A1"], ws["B2"], ws["B3"] = "一覧", "---", "# x"
+    ws["B2"].alignment = ws["B3"].alignment = Alignment(indent=1)
+    markdown = convert(ws.parent)
+    assert "- \\---" in markdown and "- \\# x" in markdown

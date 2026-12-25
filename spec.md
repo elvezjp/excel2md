@@ -61,6 +61,9 @@ excel2md/
 ├── mermaid_tables.py     # テーブルからのMermaid生成
 ├── image_extraction.py   # 画像抽出
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
+├── csv_metadata.py       # CSV Markdownの検証用メタデータ
+├── markdown_text.py      # 検証のためのMarkdownの読み取り
+├── verify_markdown.py    # 出力の検証（excel2md-verify）
 └── csv_export.py         # CSV Markdown出力
 ```
 
@@ -110,7 +113,10 @@ cli.py
 | shapes_text.py | フローチャートに含めない図形の文章化（文字、吹き出しの指す先、線でのつながり） |
 | image_extraction.py | DrawingML解析による画像抽出 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
-| csv_export.py | CSV形式Markdown出力、検証用メタデータ生成 |
+| csv_export.py | CSV形式Markdown出力 |
+| csv_metadata.py | CSV Markdownの末尾に付ける検証用メタデータの生成と更新 |
+| markdown_text.py | 変換したMarkdownを、シートごとの文字列へ戻す |
+| verify_markdown.py | 変換したMarkdownに元の内容が残っているかの検証 |
 | output.py | 警告・情報メッセージの `excel2md` ロガーへの出力と、変換ごとの警告の収集 |
 
 ---
@@ -282,6 +288,21 @@ csv_markdown_enabled=false（既定）時の出力形式。
 - 変換できる内容がなければ、どちらの形式でもファイルを作らず、CLIは終了コード2で終了する
 - 標準出力で画像を書き出さない場合、画像は未変換要素として報告する（§7.3）
 - ライブラリとして使う場合、出力先を指定しなければファイルを一切作らない
+
+---
+
+### 3.3 出力の検証
+
+`excel2md-verify ブック Markdown [Markdown ...] [変換オプション]` は、変換した Markdown に元の内容が残っているかを調べる。標準Markdownと CSV Markdown のどちらも対象にする。
+
+- **調べる内容**: 出力範囲のセルの値と、図形の文字が、同じシートの部分にあること。同じ値が複数あれば、その数だけあることを求める。Markdown からリンクする画像ファイルがあること。CSV Markdown では、行数と列数も比べる
+- **調べない内容**: 並び順、図形のつながり、色の注記、グラフ、コメント、入力規則
+- **変換オプション**: `--hidden-policy exclude` など、変換したときに指定したものを同じように指定する。`--config` で YAML または JSON のファイルからも指定できる（YAML には PyYAML が必要）
+- **シート分割**: 全部のファイルを渡すと、すべてのシートがそろっているかも調べる。1つだけ渡すと、そのシートだけを調べ、調べていないシートを表示する
+- **終了コード**: 0 は問題なし、1 は見つからない内容がある、2 は検証できなかった場合
+- `--update-metadata` は CSV Markdown だけに使える
+
+レイアウト解析と Markdown の生成（§4.2、§4.3）を使わずにブックを読み直すため、そこでの欠落を見つけられる。セルの値の書式（§5.1）は変換と同じ処理を使うため、書式の誤りは見つけられない。
 
 ---
 
@@ -843,6 +864,7 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | test_runner_regression.py | 変換処理の回帰確認 |
 | test_table_detection.py | 印刷領域・結合セル |
 | test_workbook_loader.py | ブックの読み込み |
+| test_verify_markdown.py | 出力の検証（excel2md-verify） |
 | test_xlsm_support.py | .xlsm |
 
 #### 11.1.2 テストの原則
