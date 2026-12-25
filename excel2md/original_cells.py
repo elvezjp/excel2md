@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from openpyxl.styles.numbers import BUILTIN_FORMATS, is_date_format
+from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH
 
 from .drawing_index import resolve_target
 from .drawing_shapes import iter_shapes
@@ -59,6 +60,7 @@ class OriginalWorkbook:
         targets = {i: path for i, kind, path in self._relationships("xl/workbook.xml") if kind == "worksheet"}
         properties = next(_find(root, "workbookPr"), None)
         self.date1904 = properties is not None and properties.get("date1904") in ("1", "true")
+        self._epoch = MAC_EPOCH if self.date1904 else WINDOWS_EPOCH
         all_names = [sheet.get("name") for sheet in _find(root, "sheet")]
         self._paths = {sheet.get("name"): targets[_relation_id(sheet)] for sheet in _find(root, "sheet")
                        if _relation_id(sheet) in targets}
@@ -177,7 +179,7 @@ class OriginalWorkbook:
         if kind == "d":
             return OriginalValue("date", text, number_format, is_iso=True)
         is_date = is_date_format(number_format) and int(style) not in self._number_only_styles
-        is_date = is_date or serial_to_date(float(text), number_format) is not None
+        is_date = is_date or serial_to_date(float(text), number_format, self._epoch) is not None
         return OriginalValue("date" if is_date else "number", text, number_format)
 
     def _read_drawing(self, path: str, sheet: OriginalSheet) -> None:
