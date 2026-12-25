@@ -64,7 +64,7 @@ This generates:
 - `input_csv.md`: CSV markdown format (default)
 - `input_images/`: Image directory (if images exist)
 
-`input_csv.md` is a single file with an explanation of the format before the CSV of the sheets, and the result of the check after it. The following is an excerpt from converting a dummy design document made for this project (`…` marks omitted parts). The explanations in the output are in Japanese.
+`input_csv.md` is a single file with an explanation of the format before the CSV of the sheets, and the result of the check after it. The following is an excerpt of the output (`…` marks omitted parts). The explanations in the output are in Japanese.
 
 ````markdown
 ## 見積計算
@@ -112,8 +112,6 @@ excel2md input.xlsx --value-mode both --excel-number-format --mermaid-enabled --
 - Give the resulting `input_csv.md` to AI. The rows and columns of the CSV match the cells of the original, so you can go back to the original by address, as in "the unit price that differs is B5 of the design document". If the CSV does not start at A1, the metadata at the end (「Excel範囲」) shows the address of its top-left cell
 - If the metadata at the end says `FAILED`, or lists information not included (「出力していない情報」), check that part in the original Excel file
 - For documents with many shapes, `--shape-svg` writes drawings that people can compare with the original
-
-We checked the effect of the shape information with 36 questions about dummy design documents made for this project (6 sheets), answered once each by Claude Haiku and Sonnet. The numbers of correct answers were 0 and 2 without shapes, 31 for both with Mermaid only, and 35 and 36 with the position descriptions added. These are not results from real design documents. The questions, the dummy documents and the scoring results are not included in this repository.
 
 ### Common Examples
 
