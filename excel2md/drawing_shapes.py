@@ -18,6 +18,7 @@ from .image_extraction import _DRAWINGML_NS
 
 Point = Tuple[float, float]
 Transform = Callable[[Point], Point]
+Rect = Tuple[float, float, float, float]
 
 _XDR = "{%s}" % _DRAWINGML_NS["xdr"]
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
@@ -39,7 +40,10 @@ class Shape:
     element: ET.Element
     id: str
     text: str
-    rect: Optional[Tuple[float, float, float, float]]
+    rect: Optional[Rect]
+    transform: Transform
+    # アンカーが示す左上の位置 ((列, 列内の距離), (行, 行内の距離))。rect の左上と一致する図形だけに付ける
+    anchor_corner: Optional[Tuple[Tuple[int, float], Tuple[int, float]]] = None
 
 
 @dataclass
@@ -151,7 +155,7 @@ def _group_transform(group, outer: Transform) -> Transform:
                                  y + (p[1] - child_y) * scale_y)))
 
 
-def _map_points(element, transform: Transform, unit_points: List[Point]) -> List[Point]:
+def map_points(element, transform: Transform, unit_points: List[Point]) -> List[Point]:
     """図形の枠を (0,0)-(1,1) とした点を、シート上の座標に変換する。"""
     xfrm = element.find("xdr:spPr/a:xfrm", _DRAWINGML_NS)
     box = _xfrm_values(xfrm) if xfrm is not None else None
@@ -163,11 +167,25 @@ def _map_points(element, transform: Transform, unit_points: List[Point]) -> List
 
 
 def shape_rect(element, transform: Transform):
-    points = _map_points(element, transform, [(0, 0), (1, 0), (1, 1), (0, 1)])
+    points = map_points(element, transform, [(0, 0), (1, 0), (1, 1), (0, 1)])
     if not points:
         return None
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def anchor_corner(element, anchor, in_group: bool):
+    """rect の左上に対応する、アンカーの列と行。回転やグループで一致しない場合は None。"""
+    xfrm = element.find("xdr:spPr/a:xfrm", _DRAWINGML_NS)
+    if in_group or xfrm is None or _number(xfrm.get("rot")) != 0:
+        return None
+    values = [anchor.findtext(f"xdr:from/xdr:{tag}", None, _DRAWINGML_NS)
+              for tag in ("col", "colOff", "row", "rowOff")]
+    try:
+        column, column_offset, row, row_offset = (int(v) for v in values)
+    except (TypeError, ValueError):
+        return None
+    return (column, column_offset), (row, row_offset)
 
 
 def _connector_unit_path(element) -> List[Point]:
@@ -204,7 +222,7 @@ def read_line(element, transform: Transform) -> Line:
     return Line(
         start_id=connected_id("stCxn"), end_id=connected_id("endCxn"),
         start_arrow=has_arrow("headEnd"), end_arrow=has_arrow("tailEnd"),
-        path=_map_points(element, transform, _connector_unit_path(element)),
+        path=map_points(element, transform, _connector_unit_path(element)),
     )
 
 
@@ -237,12 +255,12 @@ def _path_distance(p: Point, path: List[Point]) -> float:
     return min(_point_segment_distance(p, a, b) for a, b in zip(path, path[1:]))
 
 
-def _contains(outer, inner) -> bool:
+def contains(outer, inner) -> bool:
     return (outer != inner and outer[0] <= inner[0] and outer[1] <= inner[1]
             and outer[2] >= inner[2] and outer[3] >= inner[3])
 
 
-def _point_rect_distance(p: Point, rect, filled: bool) -> float:
+def point_rect_distance(p: Point, rect, filled: bool) -> float:
     left, top, right, bottom = rect
     dx, dy = max(left - p[0], 0, p[0] - right), max(top - p[1], 0, p[1] - bottom)
     if dx or dy or filled:
@@ -254,11 +272,11 @@ def _shape_at(point: Point, shapes: List[Shape]) -> Optional[str]:
     """端点が触れている図形。同じくらい近い図形が複数あれば None。"""
     touching = []
     for shape in shapes:
-        if _point_rect_distance(point, shape.rect, filled=True) > _ENDPOINT_TOLERANCE:
+        if point_rect_distance(point, shape.rect, filled=True) > _ENDPOINT_TOLERANCE:
             continue
         # 他の図形を囲む枠は、内側ではなく枠線に触れたときだけ対象にする
-        is_frame = any(_contains(shape.rect, other.rect) for other in shapes)
-        distance = _point_rect_distance(point, shape.rect, filled=not is_frame)
+        is_frame = any(contains(shape.rect, other.rect) for other in shapes)
+        distance = point_rect_distance(point, shape.rect, filled=not is_frame)
         if distance <= _ENDPOINT_TOLERANCE:
             touching.append((is_frame, distance, shape.id))
     touching.sort(key=lambda t: t[:2])

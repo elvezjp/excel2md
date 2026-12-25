@@ -1,0 +1,119 @@
+"""図形の位置の説明 (mermaid_shape_positions) のテスト。
+
+仕様書参照: spec_appendix.md §C.4.6
+図形の座標はピクセル。列幅と行の高さは既定値 (列61px、行20px) のまま使う。
+"""
+import pytest
+
+from tests.test_drawing_shapes import SOLID_LINE, group, label, line, shape, to_mermaid  # noqa: F401
+
+COL, ROW = 61, 20
+
+
+def at(column, row):
+    """0から始まる列と行の、左上の座標。"""
+    return column * COL, row * ROW
+
+
+def callout(kind, tip, x, y, w=100, h=40):
+    (tx, ty) = tip
+    if kind.startswith("wedge"):
+        values = {"adj1": (tx - x - w / 2) / w, "adj2": (ty - y - h / 2) / h}
+    else:
+        values = {"adj4": (tx - x) / w, "adj3": (ty - y) / h}
+    adjust = "".join(f'<a:gd name="{n}" fmla="val {round(v * 100000)}"/>' for n, v in values.items())
+    return shape(9, "注記", x, y, w, h, kind=kind, adjust=adjust)
+
+
+@pytest.fixture
+def positions(to_mermaid):  # noqa: F811
+    def convert(*elements, **kwargs):
+        out = to_mermaid(*elements, mermaid_shape_positions=True, **kwargs)
+        block, text = out.split("\n```\n\n")
+        assert block.startswith("```mermaid\n")
+        return text
+    return convert
+
+
+def test_not_output_unless_requested(to_mermaid):  # noqa: F811
+    assert to_mermaid(shape(2, "A", 0, 0)).endswith("\n```")
+
+
+def test_cell_range_and_same_row(positions):
+    out = positions(shape(2, "①", *at(0, 3), 20, 20), cells={"C4": "取引先名", "C5": "別の行"})
+    assert "- `s2`「①」: 四角、A4。同じ行のセル: C4「取引先名」" in out
+    assert "別の行" not in out
+
+
+def test_frame_lists_cells_and_shapes_inside(positions):
+    red = '<a:noFill/>' + SOLID_LINE.replace("000000", "FF0000") % ""
+    out = positions(shape(2, "", *at(1, 1), COL * 4, ROW * 6, look=red),
+                    shape(3, "A", *at(2, 3), 40, 20), cells={"B2": "数量", "B4": "単価", "B9": "枠の外"})
+    assert ("- `s2`（文字なし）: 四角、枠線 赤(#FF0000)、B2:E7。中の図形: `s3`「A」。"
+            "範囲内のセル: B2「数量」、B4「単価」") in out
+    assert "枠の外" not in out
+
+
+def test_many_cells_are_counted_not_dropped_silently(positions):
+    out = positions(shape(2, "枠", 0, 0, COL * 2, ROW * 20), cells={f"A{r}": f"値{r}" for r in range(1, 16)})
+    assert "A10「値10」 ほか5セル" in out
+
+
+@pytest.mark.parametrize("kind", ["wedgeRectCallout", "wedgeRoundRectCallout", "borderCallout1"])
+def test_callout_tip_points_to_a_row(positions, kind):
+    tip = (COL * 2 + 10, ROW * 5 + 10)
+    out = positions(callout(kind, tip, 400, 10), cells={"B6": "納期"})
+    assert "吹き出しの先: C6。先と同じ行のセル: B6「納期」" in out
+
+
+def test_callout_tip_points_to_a_shape(positions):
+    out = positions(shape(2, "A", 0, 200), callout("wedgeRectCallout", (50, 220), 400, 10))
+    assert "吹き出しの先: A12、`s2`「A」" in out
+
+
+def test_ranges_are_right_even_if_the_book_font_widens_columns(positions):
+    # 標準フォントの違いで、列の実際の幅が72pxになっているブック。
+    # グループ内の図形にはセル番地がないため、他の図形のアンカーから求める
+    wide = shape(2, "目印", 720, 0)
+    inner = group(648, 0, 60, 20, (648, 0, 60, 20), shape(3, "中", 648, 0, 60, 20))
+    out = positions(wide, inner, corners={0: (10, 0)})
+    assert "`s2`「目印」: 四角、K1:L2" in out
+    assert "`s3`「中」: 四角、J1" in out
+
+
+def test_rotated_shape_does_not_mislead_the_columns(positions):
+    rotated = shape(2, "縦", 100, 100, 200, 20, attrs='rot="5400000"')
+    out = positions(rotated, shape(3, "A", *at(8, 0), 40, 20), corners={0: (3, 0)})
+    assert "`s3`「A」: 四角、I1" in out
+
+
+def test_shape_without_position_is_still_listed(positions):
+    broken = shape(2, "A", 0, 0).replace("<a:xfrm ", "<a:old ").replace("</a:xfrm>", "</a:old>")
+    assert "- `s2`「A」: 四角" in positions(broken)
+
+
+def test_attached_line_text_is_not_listed(positions):
+    out = positions(shape(2, "A", 0, 0), shape(3, "B", 300, 0), line(4, 100, 20, 200, 0, 2, 3),
+                    label(5, "はい", 180, 0))
+    assert "s5" not in out and out.count("\n- ") == 2
+
+
+def test_long_and_multiline_cell_text_stays_on_one_line(positions):
+    out = positions(shape(2, "①", 0, 0, 20, 20), cells={"C1": "一行目\n" + "長" * 100})
+    assert "C1「一行目 " + "長" * 36 + "…」" in out
+
+
+def test_small_mark_on_an_input_cell_shows_the_item_name_beside_it(positions):
+    out = positions(shape(2, "", *at(4, 5), COL, ROW), cells={"B6": "残業理由", "E6": "[ ]"})
+    assert "範囲内のセル: E6「[ ]」。同じ行のセル: B6「残業理由」" in out
+
+
+def test_callout_into_a_table_shows_the_column_heading(positions):
+    table = {"B2": "単価", "C2": "金額", "B3": 10, "C3": 20, "B4": 30, "C4": 40}
+    out = positions(callout("wedgeRectCallout", (COL * 2 + 5, ROW * 3 + 5), 400, 200), cells=table)
+    assert "先と同じ行のセル: B4「30」、C4「40」。列の先頭のセル: C2「金額」" in out
+
+
+def test_frame_over_several_rows_lists_only_its_own_cells(positions):
+    out = positions(shape(2, "", *at(1, 0), COL, ROW * 3), cells={"A1": "外", "B1": "甲", "B3": "乙"})
+    assert "範囲内のセル: B1「甲」、B3「乙」" in out and "外" not in out

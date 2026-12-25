@@ -143,7 +143,10 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir)
                     f.write("- ExcelのShape（図形）を検出し、Mermaid記法のフローチャートとして出力しています\n")
                     f.write("- 各シートのCSVブロックの前に、検出されたShapeがMermaidコードブロックで記載されます\n")
                     f.write("- Shape間の接続（コネクタ）も矢印として表現されます\n")
-                    f.write("- 「推定」と付いた矢印は、Excelで接続が設定されておらず、線の位置からつながり先を判断したものです\n\n")
+                    f.write("- 「推定」と付いた矢印は、Excelで接続が設定されておらず、線の位置からつながり先を判断したものです\n")
+                    if opts.get("mermaid_shape_positions", False):
+                        f.write("- 「図形の位置」には、図形ごとの種類、セル範囲、色、枠の中の図形、吹き出しの先、近くのセルの文字を記載しています\n")
+                    f.write("\n")
 
                 # About Verification Metadata (level 3)
                 include_metadata = opts.get("csv_include_metadata", True)

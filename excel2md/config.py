@@ -71,6 +71,7 @@ class ConversionConfig:
     mermaid_dedupe_edges: bool = True
     mermaid_node_id_policy: str = "auto"
     mermaid_group_column_behavior: str = "subgraph"
+    mermaid_shape_positions: bool = False
     mermaid_columns: str = "From,To,Label,Group,Note"  # CSV string; expanded to dict in to_opts_dict()
     mermaid_heuristic_min_rows: int = 3
     mermaid_heuristic_arrow_ratio: float = 0.3
@@ -149,6 +150,7 @@ class ConversionConfig:
             "mermaid_dedupe_edges": self.mermaid_dedupe_edges,
             "mermaid_node_id_policy": self.mermaid_node_id_policy,
             "mermaid_group_column_behavior": self.mermaid_group_column_behavior,
+            "mermaid_shape_positions": self.mermaid_shape_positions,
             "mermaid_columns": self._parse_mermaid_columns(),
             "mermaid_heuristic_min_rows": self.mermaid_heuristic_min_rows,
             "mermaid_heuristic_arrow_ratio": self.mermaid_heuristic_arrow_ratio,

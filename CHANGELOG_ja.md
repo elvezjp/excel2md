@@ -24,6 +24,7 @@
 - 準備（六角形）の図形が1つでもあると、Mermaidの文法エラーで図全体が描画されない問題を修正
 
 ### 追加
+- `--mermaid-shape-positions` — 図形ごとのセル範囲、枠の中の図形、吹き出しの先、色などを、Mermaidの後に出力するオプション（既定はオフ）。×印や赤枠がどの項目にあるかなど、Mermaidでは表せない位置関係を補う ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `excel2md.drawing_shapes` — 図形と線の読み取り、つながり先の判断を行うモジュール
 
 ## [2.3.0] - 2026-07-02

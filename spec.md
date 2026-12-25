@@ -41,6 +41,7 @@ excel2md/
 ├── table_formatting.py   # テーブル形式判定・Markdown生成
 ├── mermaid_generator.py  # Mermaidフローチャート生成
 ├── drawing_shapes.py     # DrawingML図形・線の読み取りとつながりの解決
+├── shape_positions.py    # 図形の位置の説明の生成
 ├── image_extraction.py   # 画像抽出・ファイル出力
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
 └── csv_export.py         # CSV Markdown出力
@@ -60,6 +61,8 @@ cli.py
         ├─→ mermaid_generator.py
         │     ├─→ table_formatting.py
         │     ├─→ drawing_shapes.py
+        │     ├─→ shape_positions.py
+        │     │     └─→ drawing_shapes.py
         │     └─→ drawing_index.py
         ├─→ image_extraction.py
         │     └─→ drawing_index.py
@@ -81,6 +84,7 @@ cli.py
 | table_formatting.py | 出力形式（コード/Mermaid/テキスト/ネスト/テーブル）の判定と生成 |
 | mermaid_generator.py | Mermaidコードの生成（図形検出、ヒューリスティック検出対応） |
 | drawing_shapes.py | グループ内を含む図形と線の読み取り、位置によるつながり先と線の文字の判断 |
+| shape_positions.py | 図形とセル、図形同士の位置関係の説明の生成 |
 | image_extraction.py | DrawingML解析による画像抽出、ファイル出力 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
 | csv_export.py | CSV形式Markdown出力、検証用メタデータ生成 |
@@ -158,6 +162,7 @@ cli.py
 | mermaid_diagram_type | flowchart | 図の種類（flowchart / sequence / state） |
 | mermaid_direction | TD | フロー方向（TD / LR / BT / RL） |
 | mermaid_keep_source_table | true | 元テーブルも出力 |
+| mermaid_shape_positions | false | 図形の位置の説明を出力（shapesモードのみ） |
 
 **CSV Markdown関連**
 
@@ -475,6 +480,20 @@ DrawingMLの図形（Shape）とコネクタ（Connector）を解析してMermai
 | flowChartDocument | `[("テキスト")]` | 文書 |
 | その他 | `["テキスト"]` | 処理 |
 
+**図形の位置の説明**
+
+`mermaid_shape_positions=true` の場合、Mermaidコードブロックの直後に、図形ごとの説明を箇条書きで出力する。画面項目の図の×印、赤枠、吹き出しなど、Mermaidでは表せない位置関係を補うためのもの。
+
+```
+図形の位置（先頭はMermaidのノードID）:
+
+- `Web`「Webサーバー」: 四角、C6:I8
+- `_9`（文字なし）: ×印、塗り 赤(#FF0000)、E7:G9。同じ行のセル: C8「旧区分」
+- `_10`「見積確定後は変更不可」: 吹き出し、S12:AA14。吹き出しの先: N13、`_8`（文字なし）
+```
+
+セル番地とセルの文字をそのまま書き、意味の解釈はしない。規則は付録C.4.6を参照。
+
 #### 7.1.2 column_headers検出モード
 
 テーブルのヘッダー行を解析し、フロー定義列（From, To, Label等）を特定する。
@@ -663,6 +682,7 @@ excel2md/
     ├── test_csv_markdown.py     # CSVマークダウン出力関連
     ├── test_mermaid.py          # Mermaid変換関連
     ├── test_drawing_shapes.py   # 図形と線の読み取り関連
+    ├── test_shape_positions.py  # 図形の位置の説明関連
     ├── test_hyperlink.py        # ハイパーリンク処理関連
     └── test_integration.py      # 統合テスト
 ```

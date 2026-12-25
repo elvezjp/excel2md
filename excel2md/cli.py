@@ -31,6 +31,8 @@ def build_argparser():
     p.add_argument("--no-mermaid-dedupe-edges", dest="mermaid_dedupe_edges", action="store_false")
     p.add_argument("--mermaid-node-id-policy", choices=["auto","shape_id","explicit"], default="auto")
     p.add_argument("--mermaid-group-column-behavior", choices=["subgraph","ignore"], default="subgraph")
+    p.add_argument("--mermaid-shape-positions", action="store_true", default=False,
+                   help="Describe shape positions (cell ranges, callout targets, colors) after the Mermaid block")
     p.add_argument("--mermaid-columns", default="From,To,Label,Group,Note")
     p.add_argument("--mermaid-heuristic-min-rows", type=int, default=3)
     p.add_argument("--mermaid-heuristic-arrow-ratio", type=float, default=0.3)

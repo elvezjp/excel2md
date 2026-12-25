@@ -61,6 +61,7 @@ def _build_opts_dict_inline(args):
         "mermaid_dedupe_edges": getattr(args, "mermaid_dedupe_edges", True),
         "mermaid_node_id_policy": getattr(args, "mermaid_node_id_policy", "auto"),
         "mermaid_group_column_behavior": getattr(args, "mermaid_group_column_behavior", "subgraph"),
+        "mermaid_shape_positions": getattr(args, "mermaid_shape_positions", False),
         "mermaid_columns": (lambda s: {
             "from": (s.split(",")[0].strip() if len(s.split(",")) > 0 else "From"),
             "to": (s.split(",")[1].strip() if len(s.split(",")) > 1 else "To"),

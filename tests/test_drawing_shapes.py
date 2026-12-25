@@ -27,10 +27,10 @@ def xfrm(x, y, w, h, attrs="", child=""):
             f'<a:ext cx="{emu(w)}" cy="{emu(h)}"/>{child}</a:xfrm>')
 
 
-def shape(id_, text, x, y, w=100, h=40, kind="rect", plain=False):
-    look = "<a:noFill/><a:ln><a:noFill/></a:ln>" if plain else SOLID_LINE % ""
+def shape(id_, text, x, y, w=100, h=40, kind="rect", plain=False, look=None, adjust="", attrs=""):
+    look = look or ("<a:noFill/><a:ln><a:noFill/></a:ln>" if plain else SOLID_LINE % "")
     return (f'<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="{id_}" name="図形 {id_}"/><xdr:cNvSpPr/></xdr:nvSpPr>'
-            f'<xdr:spPr>{xfrm(x, y, w, h)}<a:prstGeom prst="{kind}"><a:avLst/></a:prstGeom>{look}</xdr:spPr>'
+            f'<xdr:spPr>{xfrm(x, y, w, h, attrs)}<a:prstGeom prst="{kind}"><a:avLst>{adjust}</a:avLst></a:prstGeom>{look}</xdr:spPr>'
             f'<xdr:txBody><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></xdr:txBody></xdr:sp>')
 
 
@@ -58,16 +58,20 @@ def group(x, y, w, h, child_box, *children):
 
 @pytest.fixture
 def to_mermaid(tmp_path):
-    def convert(*elements):
+    def convert(*elements, cells=None, corners=None, **opts):
+        """corners は、要素の番号 → アンカーの左上 (列, 行)。"""
         source, path = tmp_path / "source.xlsx", tmp_path / "book.xlsx"
         workbook = openpyxl.Workbook()
         workbook.active.title = "図"
+        for address, value in (cells or {}).items():
+            workbook.active[address] = value
         workbook.save(source)
         corner = ("<xdr:col>{0}</xdr:col><xdr:colOff>0</xdr:colOff>"
-                  "<xdr:row>{0}</xdr:row><xdr:rowOff>0</xdr:rowOff>")
+                  "<xdr:row>{1}</xdr:row><xdr:rowOff>0</xdr:rowOff>")
+        starts = [(corners or {}).get(i, (0, 0)) for i in range(len(elements))]
         anchors = "".join(
-            f"<xdr:twoCellAnchor><xdr:from>{corner.format(0)}</xdr:from><xdr:to>{corner.format(1)}</xdr:to>"
-            f"{e}<xdr:clientData/></xdr:twoCellAnchor>" for e in elements)
+            f"<xdr:twoCellAnchor><xdr:from>{corner.format(*start)}</xdr:from><xdr:to>{corner.format(start[0] + 1, start[1] + 1)}</xdr:to>"
+            f"{e}<xdr:clientData/></xdr:twoCellAnchor>" for e, start in zip(elements, starts))
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(path, "w") as dst:
             for name in src.namelist():
                 dst.writestr(name, src.read(name))
@@ -77,7 +81,7 @@ def to_mermaid(tmp_path):
                          "</Relationships>")
             dst.writestr("xl/drawings/drawing1.xml", f"<xdr:wsDr {NS}>{anchors}</xdr:wsDr>")
         return _v14_extract_shapes_to_mermaid(
-            str(path), openpyxl.load_workbook(path).active, {"mermaid_node_id_policy": "shape_id"})
+            str(path), openpyxl.load_workbook(path).active, {"mermaid_node_id_policy": "shape_id", **opts})
     return convert
 
 

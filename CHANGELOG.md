@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A single preparation (hexagon) shape produced invalid Mermaid syntax and prevented the whole diagram from rendering
 
 ### Added
+- `--mermaid-shape-positions` — describes each shape's cell range, enclosed shapes, callout target, and color after the Mermaid block (off by default), covering positional information Mermaid cannot express, such as which item a cross mark or red frame is on ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `excel2md.drawing_shapes` — module that reads shapes and lines and resolves what each line connects
 
 ## [2.3.0] - 2026-07-02

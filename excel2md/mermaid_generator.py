@@ -9,6 +9,7 @@ from .drawing_index import WorkbookDrawingIndex
 from .drawing_shapes import (
     Line,
     Shape,
+    anchor_corner,
     attach_labels,
     is_line,
     is_plain_text,
@@ -18,6 +19,7 @@ from .drawing_shapes import (
     shape_rect,
 )
 from .image_extraction import _DRAWINGML_NS
+from .shape_positions import describe_positions
 from .table_formatting import is_code_block
 
 import re as _re
@@ -208,7 +210,8 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                         shape_type = "connector"
 
                 nodes.append({"id": _id, "name": name, "text": text, "bbox": bbox, "type": shape_type})
-                shapes.append(Shape(sp, _id, own_text, shape_rect(sp, transform)))
+                shapes.append(Shape(sp, _id, own_text, shape_rect(sp, transform), transform,
+                                    anchor_corner(sp, anc, in_group)))
             else:
                 lines_found.append(read_line(element, transform))
 
@@ -224,7 +227,8 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
         resolve_line_ends(lines_found, [s for s in shapes if id(s) not in plain_keys])
         attached, unattached = attach_labels(lines_found, plain_texts, set(text_of))
         attached_keys = {id(s) for s in attached}
-        nodes = [n for n, s in zip(nodes, shapes) if id(s) not in attached_keys]
+        nodes, shapes = (list(kept) for kept in zip(
+            *((n, s) for n, s in zip(nodes, shapes) if id(s) not in attached_keys)))
 
         # Build Mermaid code
         direction = opts.get("mermaid_direction", "TD")
@@ -256,7 +260,8 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
 
         # Map original IDs to sanitized IDs
         node_map = {}
-        for n in nodes:
+        node_names = []
+        for n, shape in zip(nodes, shapes):
             display = n["text"] or n["name"] or n["id"]
             shape_type = n.get("type", "process")
 
@@ -277,6 +282,8 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                 nid = n["id"]
 
             node_map[n["id"]] = nid
+            own_text = " ".join(shape.text.split())
+            node_names.append(f"`{nid}`「{own_text}」" if own_text else f"`{nid}`（文字なし）")
             lines.append(format_node(nid, display, shape_type))
 
         def one_line(text: str) -> str:
@@ -316,6 +323,9 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
         lines.extend(comments)
 
         lines.append("```")
+        if opts.get("mermaid_shape_positions", False):
+            lines += ["", "図形の位置（先頭はMermaidのノードID）:", ""]
+            lines += describe_positions(ws, shapes, node_names, grid)
         return "\n".join(lines)
 
     except Exception as e:
