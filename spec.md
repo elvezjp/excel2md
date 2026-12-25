@@ -83,9 +83,22 @@ cli.py
         ├─→ image_extraction.py
         │     └─→ drawing_index.py
         ├─→ drawing_index.py
+        ├─→ strikethrough.py
+        │     ├─→ cell_utils.py
+        │     ├─→ table_detection.py
+        │     └─→ workbook_loader.py
+        ├─→ formula_list.py
+        │     ├─→ cell_utils.py
+        │     ├─→ table_detection.py
+        │     └─→ workbook_loader.py
         └─→ csv_export.py
               ├─→ cell_utils.py
               │     └─→ number_format.py
+              ├─→ table_detection.py
+              ├─→ workbook_loader.py
+              ├─→ strikethrough.py
+              ├─→ formula_list.py
+              ├─→ front_matter.py
               ├─→ verify_csv_markdown.py
               │     ├─→ cell_utils.py
               │     ├─→ workbook_loader.py
@@ -104,6 +117,9 @@ cli.py
 | モジュール | 責務 |
 |-----------|------|
 | cli.py | コマンドライン引数の解析、オプション辞書の構築 |
+| config.py | 変換の設定と既定値（`ConversionConfig`） |
+| converter.py | ライブラリとしての変換（`ExcelConverter`、`convert_to_markdown`） |
+| exceptions.py | 変換エラーの例外型 |
 | runner.py | 処理フロー全体の制御、各モジュールの呼び出し順序管理 |
 | cell_utils.py | セル値の取得、日付・数値・通貨のフォーマット、制御文字除去 |
 | workbook_loader.py | openpyxlによるワークブック読み込み、座標変換（A1形式⇔数値） |
@@ -179,14 +195,14 @@ cli.py
 
 | オプション | 既定値 | 説明 |
 |-----------|--------|------|
-| hyperlink_mode | inline | リンク出力形式（inline / inline_plain / footnote / both / text_only） |
+| hyperlink_mode | footnote | リンク出力形式（inline / inline_plain / footnote / both / text_only） |
 
 **テーブル検出・表示**
 
 | オプション | 既定値 | 説明 |
 |-----------|--------|------|
-| header_detection | true | 先頭行をヘッダーとして検出 |
-| align_detection | true | 数値列の右寄せ検出 |
+| header_detection | first_row | 先頭行をヘッダーとして検出（none / first_row / heuristic） |
+| align_detection | numbers_right | 数値列の右寄せ検出（none / numbers_right） |
 | numbers_right_threshold | 0.8 | 右寄せ判定の数値比率閾値 |
 | hidden_policy | ignore | 隠れ行・列の処理（ignore / include / exclude）。excludeは空のセルとして扱い、ignoreとincludeは表示されている行・列と同じく出力する。read_only=trueでは隠れ行・列を読めないため、excludeは警告を出して無効になる |
 
@@ -195,7 +211,7 @@ cli.py
 | オプション | 既定値 | 説明 |
 |-----------|--------|------|
 | mermaid_enabled | false | Mermaid生成の有効化 |
-| mermaid_detect_mode | none | 検出モード（none / column_headers / heuristic / shapes） |
+| mermaid_detect_mode | shapes | 検出モード（none / column_headers / heuristic / shapes）。CSV Markdownは shapes だけに対応し、column_headers と heuristic では警告を出してMermaidを出力しない |
 | mermaid_diagram_type | flowchart | 図の種類（flowchart / sequence / state） |
 | mermaid_direction | TD | フロー方向（TD / LR / BT / RL） |
 | mermaid_keep_source_table | true | 元テーブルも出力 |
@@ -795,7 +811,13 @@ excel2md/
     ├── test_verify_against_original.py    # 原本との照合関連
     ├── test_original_content.py # 値の置き換わりと、知らせない欠落の防止関連
     ├── test_hyperlink.py        # ハイパーリンク処理関連
-    └── test_integration.py      # 統合テスト
+    ├── test_image_extraction.py # 画像抽出関連
+    ├── test_drawing_index.py    # 図形と画像の参照先の索引関連
+    ├── test_config.py           # 設定とコマンドラインオプションの一致関連
+    ├── test_converter.py        # ライブラリとしての変換関連
+    ├── test_public_api.py       # 公開する名前関連
+    ├── test_xlsm_support.py     # .xlsm関連
+    └── test_runner_regression.py # 処理フローの回帰テスト
 ```
 
 #### 11.1.2 テストの原則
@@ -929,8 +951,8 @@ uv run python excel_to_md.py test_standard.xlsx --hyperlink-mode footnote
 
 **Sheet5「画像」の確認**
 - [ ] `test_standard_images/` ディレクトリが作成される
-- [ ] PNG画像が `Sheet5_img_1.png` として抽出される
-- [ ] JPEG画像が `Sheet5_img_2.jpg` として抽出される
+- [ ] PNG画像が `画像_img_1.png` として抽出される
+- [ ] JPEG画像が `画像_img_2.jpg` として抽出される
 - [ ] CSVに `![alt](test_standard_images/...)` 形式でリンクが出力される
 
 ```bash
@@ -952,8 +974,8 @@ uv run python excel_to_md.py test_mermaid.xlsx --mermaid-enabled --mermaid-detec
 
 **Sheet2「テーブルフロー」の確認**
 ```bash
-uv run python excel_to_md.py test_mermaid.xlsx --mermaid-enabled --mermaid-detect-mode column_headers
-uv run python excel_to_md.py test_mermaid.xlsx --mermaid-enabled --mermaid-detect-mode column_headers --no-mermaid-keep-source-table
+uv run python excel_to_md.py test_mermaid.xlsx --no-csv-markdown-enabled --mermaid-enabled --mermaid-detect-mode column_headers
+uv run python excel_to_md.py test_mermaid.xlsx --no-csv-markdown-enabled --mermaid-enabled --mermaid-detect-mode column_headers --no-mermaid-keep-source-table
 ```
 - [ ] From/To/Label列からMermaidコードが生成される
 - [ ] `--no-mermaid-keep-source-table` で元テーブルが出力されない
