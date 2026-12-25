@@ -97,6 +97,8 @@ excel2md includes the following security measures:
 - Provides `--read-only` for openpyxl read-only loading when preferred
 - Limits cell processing with the `max_cells_per_table` option
 - Sanitizes Markdown output to prevent injection attacks
+- Rejects XML with a DTD, files that unzip to a huge size, and huge merged ranges before loading, and limits the number of cells processed (`--max-uncompressed-mb` / `--max-cells-per-sheet`)
+- CSV values are not rewritten. Values starting with `=`, `+`, `-` or `@` may be evaluated as formulas if you import the output into a spreadsheet application; import such columns as text
 
 ### Output Security
 

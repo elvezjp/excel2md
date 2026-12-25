@@ -13,7 +13,7 @@ from .config import ConversionConfig
 from .converter import ExcelConverter, convert_to_markdown
 
 # Library-level exception types (issue #36)
-from .exceptions import ExcelConversionError, WorkbookOpenError
+from .exceptions import ExcelConversionError, WorkbookLimitError, WorkbookOpenError
 
 # Backward-compatible re-exports for the v1.x public API surface
 # (see issue #15 — these symbols moved into submodules in v2.x and stopped
@@ -26,6 +26,7 @@ __all__ = [
     "ExcelConverter",
     "convert_to_markdown",
     "ExcelConversionError",
+    "WorkbookLimitError",
     "WorkbookOpenError",
     "is_code_block",
     "build_code_block_from_rows",

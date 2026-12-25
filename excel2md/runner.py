@@ -10,7 +10,7 @@ from typing import List, Tuple, Optional
 from . import __version__ as VERSION
 from .config import ConversionConfig
 from .output import warn, info
-from .workbook_loader import bounding_area, load_workbook_safe, get_print_areas
+from .workbook_loader import bounding_area, fit_areas, load_workbook_safe, get_print_areas
 from .drawing_index import WorkbookDrawingIndex
 from .mermaid_generator import _v14_extract_shapes_to_mermaid
 from .table_detection import build_merged_lookup, grid_to_tables, union_rects
@@ -57,7 +57,9 @@ def run(input_path: str, output_path: Optional[str], args):
     config = args if isinstance(args, ConversionConfig) else ConversionConfig.from_args(args)
 
     # ワークブック読み込み
-    wb = load_workbook_safe(input_path, read_only=config.read_only)
+    wb = load_workbook_safe(
+        input_path, read_only=config.read_only, max_uncompressed_mb=config.max_uncompressed_mb
+    )
     sheets = wb.sheetnames
     if config.hidden_policy == "exclude":
         sheets = [name for name in sheets if wb[name].sheet_state == "visible"]
@@ -178,6 +180,12 @@ def run(input_path: str, output_path: Optional[str], args):
             if not emit_normal_md and opts.get("image_extraction", True):
                 image_cells = find_image_cells(ws, drawing_index)
             areas = get_print_areas(ws, opts["no_print_area_mode"], image_cells=image_cells)
+            areas, truncated_sheet = fit_areas(ws, areas, image_cells, config.max_cells_per_sheet)
+            if truncated_sheet:
+                last_row = max(area[2] for area in areas)
+                unconverted.append(f"{last_row + 1}行目以降（セル数の上限を超えたため）")
+                if emit_normal_md:
+                    current_md_lines.append(format_report(unconverted[-1:]) + "\n")
             if not areas:
                 if emit_normal_md:
                     current_md_lines.append("（テーブルなし）\n\n---\n")

@@ -120,9 +120,15 @@ def _anchor_bbox(anchor) -> Optional[List[int]]:
     col = _int(anchor, f"{_XDR}from/{_XDR}col")
     if row is None or col is None:
         return None
+    # 不正な値で処理範囲が際限なく広がらないよう、Excel の行数・列数に収める
+    row, col = min(max(row, 0), 1048575), min(max(col, 0), 16383)
     end_row = _int(anchor, f"{_XDR}to/{_XDR}row")
     end_col = _int(anchor, f"{_XDR}to/{_XDR}col")
-    return [row, col, row if end_row is None else end_row, col if end_col is None else end_col]
+    return [
+        row, col,
+        row if end_row is None else min(max(end_row, row), 1048575),
+        col if end_col is None else min(max(end_col, col), 16383),
+    ]
 
 
 def _xfrm(element) -> Tuple[Optional[ET.Element], Optional[Rect]]:

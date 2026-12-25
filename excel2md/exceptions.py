@@ -15,6 +15,13 @@ class ExcelConversionError(Exception):
     """
 
 
+class WorkbookLimitError(ExcelConversionError):
+    """Raised when a workbook looks unsafe or exceeds a resource limit (issue #54).
+
+    展開後のサイズ、結合セルの総数、DTD の有無を、読み込みの前に検査する。
+    """
+
+
 class WorkbookOpenError(ExcelConversionError):
     """Raised when a workbook cannot be opened (bad path / corrupt bytes / etc.).
 

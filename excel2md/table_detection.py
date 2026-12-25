@@ -22,7 +22,7 @@ def collect_hidden(ws):
             try:
                 # 連続する非表示列は先頭列の1件にまとめて保存され、範囲は min/max が持つ
                 first = getattr(d, "min", None) or column_index_from_string(key)
-                last = getattr(d, "max", None) or first
+                last = min(getattr(d, "max", None) or first, 16384)  # Excel の列数の上限
                 hidden_cols_idx.update(range(first, last + 1))
             except Exception:
                 pass
@@ -214,7 +214,7 @@ def union_rects(rects: List[Tuple[int,int,int,int]]) -> List[Tuple[int,int,int,i
     return out_rects
 
 def grid_to_tables(ws, area, hidden_policy="ignore", opts=None, merged_lookup=None):
-    """Return list of logical tables; each table: dict with 'rects' (list of sheet-coord rects) and 'bbox'
+    """Return list of logical tables; each table: dict with 'bbox' and 'mask' (set of sheet-coord cells)
 
     Args:
         merged_lookup: Optional pre-built lookup from build_merged_lookup(ws, area).
@@ -352,8 +352,6 @@ def grid_to_tables(ws, area, hidden_policy="ignore", opts=None, merged_lookup=No
 
     tables = []
     for comp in comps:
-        rects_local = rectangles_for_component(comp, (len(grid), len(grid[0])))
-        rects_sheet = [(r0+t, c0+l, r0+b, c0+r) for (t,l,b,r) in rects_local]
         min_r = min(r for r,c in comp)
         max_r = max(r for r,c in comp)
         min_c = min(c for r,c in comp)
@@ -365,7 +363,7 @@ def grid_to_tables(ws, area, hidden_policy="ignore", opts=None, merged_lookup=No
         bbox_max_row = min(bbox[2], r1)
         bbox_max_col = min(bbox[3], c1)
         bbox = (bbox_min_row, bbox_min_col, bbox_max_row, bbox_max_col)
-        tables.append({"rects": rects_sheet, "bbox": bbox, "mask": mask})
+        tables.append({"bbox": bbox, "mask": mask})
     # sort by (top,left)
     tables.sort(key=lambda t: (t["bbox"][0], t["bbox"][1]))
     return tables
@@ -395,11 +393,10 @@ def build_merged_lookup(ws, area=None):
             if r0 < area_r0 or c0 < area_c0:
                 continue
 
+            # Leave out the cells outside the print area
+            r1, c1 = min(r1, area_r1), min(c1, area_c1)
+
         for R in range(r0, r1+1):
             for C in range(c0, c1+1):
-                if area is not None:
-                    area_r0, area_c0, area_r1, area_c1 = area
-                    if R < area_r0 or R > area_r1 or C < area_c0 or C > area_c1:
-                        continue  # This cell is outside print area
                 lookup[(R,C)] = (r0,c0)
     return lookup

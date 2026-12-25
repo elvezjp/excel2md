@@ -6,9 +6,11 @@
 
 from .exceptions import WorkbookOpenError
 from .output import warn, info
+from .package_check import check_package
 
 
-def load_workbook_safe(path, read_only=False):
+def load_workbook_safe(path, read_only=False, max_uncompressed_mb=0):
+    check_package(path, max_uncompressed_mb)
     try:
         from openpyxl import load_workbook
         # read_only=False で fill 等のスタイル参照を確実化
@@ -124,6 +126,44 @@ def get_print_areas(ws, mode: str, image_cells=()):
     fallback_area = (mr, mc, MR, MC)
     info(f"No print area set for sheet '{ws.title}', using used range: {fallback_area}")
     return [fallback_area]
+
+
+def fit_areas(ws, areas, image_cells=(), max_cells: int = 0):
+    """範囲が上限を超えるときに、処理できる大きさまで縮める (Issue #54)。
+
+    離れた1セルや書式だけで範囲が巨大になったシートでは、まず値のある範囲へ縮める。
+    それでも超える場合だけ、上限に収まる行数で打ち切る。
+
+    Returns:
+        (範囲のリスト, 打ち切って内容を失ったか)
+    """
+    def size(rects):
+        r0, c0, r1, c1 = bounding_area(rects)
+        return (r1 - r0 + 1) * (c1 - c0 + 1)
+
+    if not areas or not max_cells or size(areas) <= max_cells:
+        return areas, False
+
+    cells = getattr(ws, "_cells", None)  # read_only では得られない
+    if cells is not None:
+        used = [pos for pos, cell in cells.items() if cell.value is not None] + list(image_cells)
+        fitted = []
+        for r0, c0, r1, c1 in areas:
+            inside = [(r, c) for r, c in used if r0 <= r <= r1 and c0 <= c <= c1]
+            if inside:
+                rows, cols = [r for r, _ in inside], [c for _, c in inside]
+                fitted.append((min(rows), min(cols), max(rows), max(cols)))
+        r0, c0 = areas[0][:2]
+        areas = fitted or [(r0, c0, r0, c0)]
+        if size(areas) <= max_cells:
+            info(f"Range of sheet '{ws.title}' was reduced to the cells that have values")
+            return areas, False
+
+    top, left, _, right = bounding_area(areas)
+    last_row = top + max(1, max_cells // (right - left + 1)) - 1
+    warn(f"Sheet '{ws.title}' exceeds {max_cells:,} cells; rows after {last_row} were dropped "
+         "(change the limit with --max-cells-per-sheet)")
+    return [(r0, c0, min(r1, last_row), c1) for r0, c0, r1, c1 in areas if r0 <= last_row], True
 
 
 def bounding_area(areas):

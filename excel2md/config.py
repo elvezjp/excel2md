@@ -56,6 +56,8 @@ class ConversionConfig:
     numbers_right_threshold: float = 0.8
     max_sheet_count: int = 0                        # 0 = unlimited
     max_cells_per_table: int = 200000
+    max_cells_per_sheet: int = 2000000              # 0 = unlimited
+    max_uncompressed_mb: int = 1024                 # 0 = unlimited
     sort_tables: str = "document_order"
     footnote_scope: str = "book"                    # book / sheet
     locale: str = "ja-JP"

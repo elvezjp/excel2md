@@ -114,6 +114,8 @@ cli.py
 | no_print_area_mode | used_range | 印刷領域未設定時の処理（used_range / entire_sheet_range / skip_sheet） |
 | max_sheet_count | 無制限 | 処理対象シート数の上限 |
 | max_cells_per_table | 200000 | テーブルあたりの最大セル数 |
+| max_cells_per_sheet | 2000000 | シートあたりの最大セル数（0で無制限。§9.5） |
+| max_uncompressed_mb | 1024 | 展開後の合計サイズの上限（MB、0で無制限。§9.5） |
 | read_only | false | 読み取り専用モード（スタイル情報制限あり） |
 
 **セル値処理**
@@ -618,6 +620,19 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | 印刷領域超過 | Print area max_row (100) exceeds sheet max_row (50), limiting to 50 |
 | 画像抽出失敗 | Failed to extract image from media/image1.png: ... |
 | 非対応検出モード | mermaid_detect_mode='column_headers' is not supported for CSV markdown |
+
+### 9.5 資源の上限
+
+悪意のあるファイルや、離れたセルで範囲が巨大になったシートによる資源の枯渇を防ぐ。
+
+| 対象 | 上限 | 超えた場合 |
+|------|------|-----------|
+| 展開後の合計サイズ | max_uncompressed_mb（既定 1024 MB） | 読み込まずにエラー（WorkbookLimitError） |
+| 結合セルの総数 | 500万セル | 読み込まずにエラー |
+| DTD（エンティティ定義）を含むXML | 不可 | 読み込まずにエラー |
+| 1シートの処理範囲 | max_cells_per_sheet（既定 200万セル） | 値のある範囲へ縮め、なお超える行は打ち切って報告（§7.3） |
+
+出力するCSVの値は書き換えない。`=` `+` `-` `@` で始まる値を含む出力を表計算ソフトへ取り込むと、数式として評価されることがある。
 
 ---
 

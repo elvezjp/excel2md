@@ -12,6 +12,7 @@
 ### 追加
 - 変換できなかった図形・線・グラフ・SmartArt などを、警告と出力の両方で知らせる機能 ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - Mermaid: 図形に接続されていない線を近くの図形へ接続し、線の近くの短いテキストボックスを線のラベルにする
+- 悪意のあるブックによる資源の枯渇を防ぐ上限 ([#54](https://github.com/elvezjp/excel2md/issues/54))。DTD を含む XML、展開後に巨大になるファイル、巨大な結合セルは読み込む前に `WorkbookLimitError` とし、広すぎるシートは値のある範囲へ縮めるか、打ち切って報告する（`--max-uncompressed-mb` / `--max-cells-per-sheet`）
 
 ### 修正
 - 印刷領域が未設定のシートで、文字のある範囲の外に置かれた画像のリンクが CSV Markdown に出力されない問題を修正

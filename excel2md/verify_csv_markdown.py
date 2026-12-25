@@ -32,8 +32,9 @@ except ImportError:
 from excel2md.csv_export import coords_to_excel_range
 from excel2md.drawing_index import WorkbookDrawingIndex
 from excel2md.image_extraction import find_image_cells
+from excel2md.package_check import check_package
 from excel2md.table_detection import collect_hidden
-from excel2md.workbook_loader import bounding_area, get_print_areas
+from excel2md.workbook_loader import bounding_area, fit_areas, get_print_areas
 
 
 def parse_excel_metadata(excel_path: str, config: Optional[Dict] = None) -> Dict:
@@ -60,6 +61,7 @@ def parse_excel_metadata(excel_path: str, config: Optional[Dict] = None) -> Dict
     no_print_area_mode = config.get("no_print_area_mode", "used_range")
 
     try:
+        check_package(excel_path, config.get("max_uncompressed_mb", 1024))
         wb = openpyxl.load_workbook(excel_path, read_only=False, data_only=True)
         sheets_meta = []
 
@@ -72,6 +74,7 @@ def parse_excel_metadata(excel_path: str, config: Optional[Dict] = None) -> Dict
 
                 image_cells = find_image_cells(ws, drawing_index) if config.get("image_extraction", True) else []
                 areas = get_print_areas(ws, no_print_area_mode, image_cells=image_cells)
+                areas, _ = fit_areas(ws, areas, image_cells, config.get("max_cells_per_sheet", 2000000))
                 if not areas:
                     continue
 

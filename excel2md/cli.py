@@ -54,6 +54,8 @@ def build_argparser():
     p.add_argument("--numbers-right-threshold", type=float, default=0.8)
     p.add_argument("--max-sheet-count", type=int, default=0)
     p.add_argument("--max-cells-per-table", type=int, default=200000)
+    p.add_argument("--max-cells-per-sheet", type=int, default=2000000, help="Drop rows beyond this many cells per sheet (default: 2000000, 0: no limit)")
+    p.add_argument("--max-uncompressed-mb", type=int, default=1024, help="Refuse workbooks that unzip to more than this size (default: 1024, 0: no limit)")
     p.add_argument("--sort-tables", choices=["document_order"], default="document_order")
     p.add_argument("--footnote-scope", choices=["book","sheet"], default="book")
     p.add_argument("--locale", default="ja-JP")
