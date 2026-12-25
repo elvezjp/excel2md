@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Verification metadata now checks the output against the original Excel file**
+  - It used to compare the row and column counts of the output with themselves, so the status was always `OK` even when values were missing
+  - Every CSV cell is compared with the original value. Differences are reported as `FAILED` with the cell address and both values. Files that used to be `OK` may become `FAILED` (for example, formulas without a stored result)
+  - Information left out of the output, such as times of day, shapes, charts and comments, is listed
+  - The "検証フェーズ" line is now "検証方法", and "照合した値" and "エラー数" were added
+  - `excel2md-verify` performs the same check, and can now read single-sheet files with a description and files with Mermaid
 - **Edges are no longer created from shape proximity alone** (`--mermaid-enabled`, shapes mode) ([#53](https://github.com/elvezjp/excel2md/issues/53))
   - Drawings with few connected lines used to get non-existent edges, emitted as `-.->|inferred|`
   - Lines without a connection setting are now resolved from the position of their ends and marked `推定` (inferred). Lines and texts that cannot be resolved to a single target are reported in Mermaid comments
@@ -33,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--mermaid-shape-positions` — describes each shape's cell range, enclosed shapes, callout target, and color after the Mermaid block (off by default), covering positional information Mermaid cannot express, such as which item a cross mark or red frame is on ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `--shape-svg` — writes one SVG per sheet showing the shapes and nearby cells (off by default), for people to check the conversion against the original. The Markdown is unchanged ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `excel2md.drawing_shapes` — module that reads shapes and lines and resolves what each line connects
+- `excel2md.original_cells` — module that reads the values stored in the original workbook independently of the conversion, for verification
 
 ## [2.3.0] - 2026-07-02
 

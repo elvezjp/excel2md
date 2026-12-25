@@ -65,6 +65,7 @@ def run(input_path: str, output_path: Optional[str], args):
     csv_output_dir = opts.get("csv_output_dir") or str(Path(input_path).parent)
     csv_basename = Path(input_path).stem
     csv_markdown_data = {}
+    csv_areas = {}  # 出力するはずのシートと範囲（検証用）
 
     # CSV Markdown出力が有効な場合、通常Markdownは最終的に出力されず破棄されるため、
     # 通常Markdown用の組み立て（テーブル検出・抽出・形式判定・整形・脚注管理）を
@@ -227,7 +228,7 @@ def run(input_path: str, output_path: Optional[str], args):
                 # 仕様 §「印刷領域内のみが変換対象となる」を満たすため、設定された印刷領域を
                 # 画像位置で拡張しない。領域外の画像は extract_print_area_for_csv の範囲反復で
                 # 自然にフィルタされる。
-                csv_area = areas[0]
+                csv_area = csv_areas[sname] = areas[0]
                 merged_lookup = build_merged_lookup(ws, csv_area)
                 try:
                     csv_rows = extract_print_area_for_csv(ws, csv_area, opts, merged_lookup, cell_to_image)
@@ -297,7 +298,8 @@ def run(input_path: str, output_path: Optional[str], args):
                         csv_file = write_csv_markdown(
                             wb, single_sheet_data,
                             f"{output_basename}_{safe_sheet_name}",
-                            opts, csv_output_dir or str(output_dir)
+                            opts, csv_output_dir or str(output_dir),
+                            source_path=input_path, expected_areas={sname: csv_areas[sname]}
                         )
                         if csv_file:
                             output_files.append(csv_file)
@@ -305,7 +307,8 @@ def run(input_path: str, output_path: Optional[str], args):
                     return "\n".join([f"シートごとに分割してCSVマークダウン出力しました:"] + output_files)
                 else:
                     # 通常モード: 単一ファイルに全シート出力
-                    csv_file = write_csv_markdown(wb, csv_markdown_data, csv_basename, opts, csv_output_dir)
+                    csv_file = write_csv_markdown(wb, csv_markdown_data, csv_basename, opts, csv_output_dir,
+                                                  source_path=input_path, expected_areas=csv_areas)
                     return csv_file or "CSV markdown output completed"
             except Exception as e:
                 warn(f"CSV markdown output failed: {e}")

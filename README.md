@@ -175,6 +175,16 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | `--no-print-area-mode` | used_range | Behavior when print area not set |
 
 
+### Verifying the Output
+
+The CSV markdown ends with the result of comparing every CSV cell with the original Excel values. To check a file again later:
+
+```bash
+excel2md-verify input.xlsx input_csv.md
+```
+
+Differences are reported as `FAILED` with the cell address and both values.
+
 ### Advanced Options
 
 List all options:

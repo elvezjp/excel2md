@@ -173,6 +173,16 @@ uv sync
 | `--no-print-area-mode` | used_range | 印刷領域未設定時の動作 |
 
 
+### 変換結果の検証
+
+CSVマークダウンの末尾には、CSVの全セルを原本のExcelの値と照合した結果が付きます。変換した後のファイルは、次のコマンドで改めて照合できます。
+
+```bash
+excel2md-verify input.xlsx input_csv.md
+```
+
+違いがあれば `FAILED` と表示し、セルの番地と両方の値を示します。
+
 ### 高度なオプション
 
 全オプションの一覧:

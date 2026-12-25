@@ -8,7 +8,7 @@ import openpyxl
 import pytest
 
 from excel2md import convert_to_markdown
-from excel2md.drawing_index import _resolve_target
+from excel2md.drawing_index import resolve_target
 from excel2md.workbook_loader import get_print_areas
 from tests.test_drawing_shapes import NS, REL
 
@@ -123,4 +123,4 @@ def test_used_range_counts_images_as_content():
     ("../media/a.png", "xl/media/a.png"), ("/xl/media/a.png", "xl/media/a.png"),
     ("a.png", "xl/drawings/a.png")])
 def test_resolve_target(target, expected):
-    assert _resolve_target("xl/drawings", target) == expected
+    assert resolve_target("xl/drawings", target) == expected

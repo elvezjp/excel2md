@@ -30,7 +30,7 @@ _R_ID_ATTR = "{http://schemas.openxmlformats.org/officeDocument/2006/relationshi
 _DRAWING_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"
 
 
-def _resolve_target(base_dir: str, target: str) -> str:
+def resolve_target(base_dir: str, target: str) -> str:
     """リレーションの参照先を ZIP 内のパスにする。"/" で始まる絶対パスで書くツールもある。"""
     return posixpath.normpath(posixpath.join("/" + base_dir, target)).lstrip("/")
 
@@ -137,7 +137,7 @@ class WorkbookDrawingIndex:
             for rel in sheet_rels_root.findall(".//r:Relationship", _NS_PKG_REL):
                 if rel.get("Type") == _DRAWING_REL_TYPE:
                     target = rel.get("Target") or ""
-                    drawing_path = _resolve_target("xl/worksheets", target)
+                    drawing_path = resolve_target("xl/worksheets", target)
                     break
             if not drawing_path or drawing_path not in self._names:
                 continue
@@ -157,4 +157,4 @@ class WorkbookDrawingIndex:
             for rel in drawing_rels_root.findall(".//r:Relationship", _NS_PKG_REL):
                 if "image" in (rel.get("Type") or "").lower():
                     target = rel.get("Target") or ""
-                    info["image_rels"][rel.get("Id")] = _resolve_target(drawing_dir, target)
+                    info["image_rels"][rel.get("Id")] = resolve_target(drawing_dir, target)

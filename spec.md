@@ -46,7 +46,9 @@ excel2md/
 ├── shape_svg.py          # 図形の確認用SVGの生成
 ├── image_extraction.py   # 画像抽出・ファイル出力
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
-└── csv_export.py         # CSV Markdown出力
+├── csv_export.py         # CSV Markdown出力
+├── original_cells.py     # 原本に保存されている値の直接読み取り（検証用）
+└── verify_csv_markdown.py # CSV Markdownと原本の照合
 ```
 
 ### 2.2 モジュール依存関係
@@ -77,6 +79,8 @@ cli.py
         │     └─→ drawing_index.py
         ├─→ drawing_index.py
         └─→ csv_export.py
+              ├─→ verify_csv_markdown.py
+              │     └─→ original_cells.py
               └─→ output.py
 ```
 
@@ -98,7 +102,9 @@ cli.py
 | shape_svg.py | 図形とその周りのセルを描いた、人の確認用のSVGの生成とファイル出力 |
 | image_extraction.py | DrawingML解析による画像抽出、ファイル出力 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
-| csv_export.py | CSV形式Markdown出力、検証用メタデータ生成 |
+| csv_export.py | CSV形式Markdown出力 |
+| original_cells.py | ブック内のXMLから、セルの値、結合、リンク、画像と図形の有無を直接読み取り（変換とは別の経路） |
+| verify_csv_markdown.py | CSV Markdownと原本の照合、検証用メタデータ生成、`excel2md-verify` コマンド |
 | output.py | 警告・情報メッセージの標準エラー出力 |
 
 ---
@@ -231,6 +237,12 @@ csv_markdown_enabled=true（既定）時の出力形式。
 **出力範囲**
 - 印刷領域内のみを出力する。複数の印刷領域は、外接矩形として1つのCSVに統合する（領域の間にあるセルも含まれる）
 - 印刷領域が未設定で `no_print_area_mode=used_range` の場合は、値のあるセルと画像のあるセルを含む範囲を出力する
+
+**検証用メタデータ**
+- 書き出したファイルを読み直し、CSVの全セルを原本のExcelに保存されている値と照合する。原本の値は、変換とは別の経路で読む
+- ステータスは、設定に従って変換した値と一致すれば `OK`、違うセルや出力されていないシートがあれば `FAILED` とし、セルの番地と両方の値を書く
+- 設定や仕様によって出力していない情報（日時の時刻、図形、グラフ、コメントなど）は、ステータスを変えずに「出力していない情報」として書く
+- 規則は付録C.7を参照
 
 #### 3.2.2 通常Markdown
 
@@ -638,6 +650,7 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | 画像抽出エラー | 警告出力、次画像へ | 継続 |
 | 図形の位置の説明のエラー | 警告出力、説明なしでMermaidを出力 | 継続 |
 | 図形の確認用SVGのエラー | 警告出力、そのシートのSVGを省略 | 継続 |
+| 原本との照合で不一致 | 警告出力、検証用メタデータに `FAILED` と内容を記載 | 継続 |
 | メタデータ付記エラー | 警告出力、メタデータなしで出力 | 継続 |
 
 ### 9.4 代表的な警告メッセージ
@@ -716,6 +729,8 @@ excel2md/
     ├── test_drawing_shapes.py   # 図形と線の読み取り関連
     ├── test_shape_positions.py  # 図形の位置の説明関連
     ├── test_shape_svg.py        # 図形の確認用SVG関連
+    ├── test_print_areas_and_images.py     # 印刷領域の統合、画像リンク関連
+    ├── test_verify_against_original.py    # 原本との照合関連
     ├── test_hyperlink.py        # ハイパーリンク処理関連
     └── test_integration.py      # 統合テスト
 ```

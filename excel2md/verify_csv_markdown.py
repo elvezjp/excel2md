@@ -1,552 +1,445 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""CSV Markdown Verification Script.
+"""CSV Markdownと原本のExcelの照合。
 
-検証スクリプト - CSVマークダウンファイルの検証
-- スタンドアロンモード: CLI経由で検証実行
-- プログラマティックモード: Python API経由で検証実行
+- 変換時: append_verification_metadata() が、書き出したファイルを読み直して照合し、結果を末尾に書く
+- 単独: ``excel2md-verify`` コマンド、または verify_csv_markdown()
 
-仕様書参照: §3.2.1 CSV Markdown（検証用メタデータ）
+仕様書参照: spec.md §3.2.1、spec_appendix.md §C.7
 """
 
 import argparse
-import json
 import csv as csv_module
+import datetime
+import json
+import math
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-try:
-    import openpyxl
-except ImportError:
-    print("Error: openpyxl is required. Install with: pip install openpyxl", file=sys.stderr)
-    sys.exit(2)
+from openpyxl.styles.numbers import is_timedelta_format
+from openpyxl.utils import get_column_letter
+from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_excel
 
-try:
-    import yaml
-except ImportError:
-    # YAML is optional - if not available, just skip config file support
-    yaml = None
+from .cell_utils import format_date, normalize_numeric_text, normalize_text
+from .config import ConversionConfig
+from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
+from .output import warn
+
+Area = Tuple[int, int, int, int]
+
+_SECTION = "\n\n---\n\n## 検証用メタデータ\n\n"
+_SETTINGS_LABEL = "- **既定と異なる設定**: "
+_MAX_LISTED = 20
+_MAX_TEXT_LENGTH = 40
+
+# 出力される値に影響し、照合に必要な設定
+_SETTINGS = (
+    "no_print_area_mode", "merge_policy", "hyperlink_mode", "strip_whitespace",
+    "date_format_override", "date_default_format", "numeric_thousand_sep", "percent_format",
+    "currency_symbol", "percent_divide_100", "max_sheet_count", "mermaid_enabled",
+    "mermaid_detect_mode", "csv_apply_merge_policy", "csv_normalize_values", "image_extraction",
+)
 
 
-def parse_excel_metadata(excel_path: str, config: Optional[Dict] = None) -> Dict:
-    """Parse Excel file and extract metadata for validation.
+# ----------------------------------------------------------------------
+# CSV Markdownの読み取り
+# ----------------------------------------------------------------------
 
-    Args:
-        excel_path: Path to Excel file
-        config: Configuration dictionary (optional)
+def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
+    """CSV Markdownから、シートごとのCSVの行と、記録された設定を読む。
 
     Returns:
-        Dictionary with Excel metadata structure:
-        {
-            "sheet_count": int,
-            "sheets": [
-                {"name": str, "rows": int, "cols": int},
-                ...
-            ]
-        }
+        {"sheets": {シート名: [[セルの文字, ...], ...]}, "single": 1シート形式か, "settings": {...}}
     """
-    if config is None:
-        config = {}
+    lines = Path(csv_md_path).read_text(encoding="utf-8").split("\n")
+    title = lines[0][2:]
+    single = not title.startswith("CSV出力: ")  # シート名に「:」は使えない
+    heading = title if single else None
+    sheets: Dict[str, List[List[str]]] = {}
+    settings: Dict[str, Any] = {}
+    fence, block = None, []
+    for line in lines[1:]:
+        if fence is not None:
+            if line == "```":
+                if fence == "```csv" and heading is not None:
+                    sheets[heading] = list(csv_module.reader(block))
+                fence = None
+            else:
+                block.append(line)
+        elif line.startswith("```"):
+            fence, block = line, []
+        elif line.startswith("## ") and not single:
+            heading = line[3:]
+        elif line.startswith(_SETTINGS_LABEL):
+            try:
+                settings = json.loads(line[len(_SETTINGS_LABEL):].strip("`"))
+            except ValueError:
+                warn("Failed to read the settings recorded in the CSV markdown file")
+    return {"sheets": sheets, "single": single, "settings": settings}
 
-    # Default configuration
-    no_print_area_mode = config.get("no_print_area_mode", "used_range")
 
+# ----------------------------------------------------------------------
+# 照合
+# ----------------------------------------------------------------------
+
+def _shorten(text: str) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= _MAX_TEXT_LENGTH else text[:_MAX_TEXT_LENGTH] + "…"
+
+
+def _address(cell: Tuple[int, int]) -> str:
+    return f"{get_column_letter(cell[1])}{cell[0]}"
+
+
+def _expected_text(value: OriginalValue, opts: Dict[str, Any], date1904: bool) -> Tuple[str, bool]:
+    """設定に従って変換したときの文字と、時刻が省かれるか。"""
+    if value.kind != "date":
+        text = value.text.replace("x005F_", "") if value.kind == "string" else value.text
+        text = normalize_text(text, opts)
+        if opts["csv_normalize_values"]:
+            text = normalize_numeric_text(text, opts)
+        return re.sub("\r\n|\r|\n", " ", text), False
+    date = from_excel(float(value.text), MAC_EPOCH if date1904 else WINDOWS_EPOCH,
+                      timedelta=is_timedelta_format(value.number_format))
+    if not isinstance(date, datetime.datetime):
+        return str(date), False
+    text = format_date(date, opts)
+    has_time = date.time() != datetime.time()
+    return text, has_time and text == format_date(datetime.datetime.combine(date, datetime.time()), opts)
+
+
+def _same(value: OriginalValue, expected: str, actual: str) -> bool:
+    if actual == expected:
+        return True
+    if value.kind != "number":
+        return False
     try:
-        wb = openpyxl.load_workbook(excel_path, read_only=False, data_only=True)
-        sheets_meta = []
+        return math.isclose(float(actual), float(value.text), rel_tol=1e-14)
+    except ValueError:
+        return False
 
-        for sheet_name in wb.sheetnames:
-            ws = wb[sheet_name]
 
-            # Get print area
-            print_area = None
-            if hasattr(ws, 'print_area') and ws.print_area:
-                # Parse print area (format: "A1:D10" or "Sheet1!A1:D10")
-                pa_str = ws.print_area
-                if "!" in pa_str:
-                    pa_str = pa_str.split("!")[-1]
+def _is_linked(value: Optional[OriginalValue], expected: str, actual: str) -> bool:
+    """`文字 (リンク先)` または `[文字](リンク先)` の形で、文字が原本と同じか。"""
+    if not actual.endswith(")"):
+        return False
+    for start, separator in ((0, " ("), (1, "](")):
+        if start and not actual.startswith("["):
+            continue
+        for found in re.finditer(re.escape(separator), actual):
+            text = actual[start:found.start()]
+            if text == expected or (value is not None and _same(value, expected, text)):
+                return True
+    return False
 
-                # Parse range
-                match = re.match(r'([A-Z]+)(\d+):([A-Z]+)(\d+)', pa_str)
-                if match:
-                    def col_letter_to_num(col_str):
-                        num = 0
-                        for c in col_str:
-                            num = num * 26 + (ord(c) - ord('A') + 1)
-                        return num
 
-                    min_col = col_letter_to_num(match.group(1))
-                    min_row = int(match.group(2))
-                    max_col = col_letter_to_num(match.group(3))
-                    max_row = int(match.group(4))
-                    print_area = (min_row, min_col, max_row, max_col)
+def _image_texts(actual: str) -> Optional[str]:
+    """画像リンクの代替文字。画像リンクでなければ None。"""
+    match = re.match(r"!\[(.*?)\]\([^()\s]+\)(?= !\[|$)", actual)
+    return match[1] if match else None
 
-            # If no print area, use fallback mode
-            if not print_area:
-                if no_print_area_mode == "skip_sheet":
+
+def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area: Area,
+                  opts: Dict[str, Any], date1904: bool = False) -> Dict[str, Any]:
+    """1つのシートのCSVを、原本のセルの値と照合する。
+
+    Args:
+        rows: CSVの行。出力にシートが無ければ None
+        area: 出力するはずのセル範囲。1から始まる (最小行, 最小列, 最大行, 最大列)
+    """
+    top, left, bottom, right = area
+    excel_size = (bottom - top + 1, right - left + 1)
+    csv_size = (len(rows), max((len(r) for r in rows), default=0)) if rows is not None else (0, 0)
+    errors: List[str] = []
+    notes: List[str] = []
+    checked = 0
+    no_time: List[str] = []
+
+    inside = {cell: v for cell, v in original.values.items()
+              if top <= cell[0] <= bottom and left <= cell[1] <= right}
+    if rows is None:
+        errors.append("シートが出力されていない")
+    elif csv_size != excel_size or any(len(r) != excel_size[1] for r in rows):
+        errors.append(f"原本は{excel_size[0]}行{excel_size[1]}列、CSVは{csv_size[0]}行{csv_size[1]}列")
+    if original.print_area is None:
+        outside = [cell for cell, v in original.values.items() if cell not in inside and v.text.strip()]
+        if outside:
+            errors.append(f"出力範囲に入っていない値がある: {_list(outside)}")
+
+    spread = opts["csv_apply_merge_policy"] and opts["merge_policy"] != "top_left_only"
+    for r, row in enumerate(rows or []):
+        for c, actual in enumerate(row):
+            cell = (top + r, left + c)
+            value = inside.get(cell)
+            linked = cell in original.links
+            corner = original.merged.get(cell)
+            if corner is not None and corner != cell:
+                # 結合範囲の左上以外。左上が出力範囲の外なら空のまま
+                value = inside.get(corner) if spread else None
+                linked = linked or (spread and corner in original.links
+                                    and corner[0] >= top and corner[1] >= left)
+            expected, drops_time = "", False
+            if value is not None and value.kind != "missing":
+                try:
+                    expected, drops_time = _expected_text(value, opts, date1904)
+                except (ValueError, OverflowError):
+                    expected = value.text
+            checked += bool(expected)
+            if drops_time:
+                no_time.append(cell)
+
+            where = _address(cell)
+            if value is not None and value.kind == "missing":
+                errors.append(f"{where}: 数式の計算結果が原本に保存されていないため、値を出力できない")
+                continue
+            if cell in original.images and opts["image_extraction"]:
+                alt = _image_texts(actual)
+                if alt is None:
+                    errors.append(f"{where}: 画像のリンクがない")
+                elif expected and alt != expected:
+                    errors.append(f"{where}: 原本「{_shorten(expected)}」、CSV「{_shorten(actual)}」")
+                continue
+            if linked and opts["hyperlink_mode"] != "text_only":
+                if _is_linked(value, expected, actual):
                     continue
-                elif no_print_area_mode == "used_range":
-                    # Use used range (min/max row/col with data)
-                    min_row = ws.min_row
-                    max_row = ws.max_row
-                    min_col = ws.min_column
-                    max_col = ws.max_column
-                    print_area = (min_row, min_col, max_row, max_col)
-                elif no_print_area_mode == "entire_sheet_range":
-                    # Use entire sheet range
-                    print_area = (1, 1, ws.max_row, ws.max_column)
+                if _same(value, expected, actual) if value is not None else not actual:
+                    if actual or corner in (None, cell):
+                        errors.append(f"{where}: リンク先が出力されていない「{_shorten(actual)}」")
+                    continue
+            if value is None:
+                if actual:
+                    errors.append(f"{where}: 原本は空、CSV「{_shorten(actual)}」")
+            elif not _same(value, expected, actual):
+                shown = f"CSV「{_shorten(actual)}」" if actual else "CSVは空"
+                errors.append(f"{where}: 原本「{_shorten(expected)}」、{shown}")
 
-            if print_area:
-                min_row, min_col, max_row, max_col = print_area
-                rows = max_row - min_row + 1
-                cols = max_col - min_col + 1
+    if no_time:
+        notes.append(f"日時の時刻を省いたセル{len(no_time)}個: {_list(no_time)}")
+    if original.shape_count and not (opts["mermaid_enabled"] and opts["mermaid_detect_mode"] == "shapes"):
+        notes.append(f"図形と線{original.shape_count}個（`--mermaid-enabled` を付けると出力する）")
+    if original.chart_count:
+        notes.append(f"グラフなど{original.chart_count}個")
+    if original.comment_count:
+        notes.append(f"コメント{original.comment_count}個")
+    if original.images and not opts["image_extraction"]:
+        notes.append(f"画像のあるセル{len(original.images)}個: {_list(sorted(original.images))}")
+    if original.print_area and not _is_plain_range(original.print_area):
+        notes.append(f"印刷領域の設定 `{original.print_area}` を読めないため、範囲が原本と異なる場合がある")
 
-                # Convert coordinates to Excel range string (e.g., "A1:D10")
-                from openpyxl.utils import get_column_letter
-                start_cell = f"{get_column_letter(min_col)}{min_row}"
-                end_cell = f"{get_column_letter(max_col)}{max_row}"
-                excel_range = f"{start_cell}:{end_cell}"
-
-                sheets_meta.append({
-                    "name": sheet_name,
-                    "rows": rows,
-                    "cols": cols,
-                    "range": excel_range
-                })
-
-        wb.close()
-
-        return {
-            "sheet_count": len(sheets_meta),
-            "sheets": sheets_meta
-        }
-
-    except Exception as e:
-        print(f"Error parsing Excel file: {e}", file=sys.stderr)
-        raise
-
-
-def parse_csv_markdown(csv_md_path: str) -> Dict:
-    """Parse CSV markdown file and extract CSV data blocks.
-
-    Args:
-        csv_md_path: Path to CSV markdown file
-
-    Returns:
-        Dictionary with CSV metadata structure:
-        {
-            "sheet_count": int,
-            "sheets": [
-                {"name": str, "rows": int, "cols": int},
-                ...
-            ]
-        }
-    """
-    try:
-        with open(csv_md_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-
-        # Extract sheet sections (## SheetName)
-        # Pattern: ## SheetName followed by ```csv ... ```
-        sheet_pattern = re.compile(
-            r'##\s+(.+?)\n\s*```csv\n(.*?)\n```',
-            re.DOTALL
-        )
-
-        sheets_meta = []
-        for match in sheet_pattern.finditer(content):
-            sheet_name = match.group(1).strip()
-            csv_content = match.group(2)
-
-            # Parse CSV using csv.reader to handle RFC 4180 escaping
-            csv_reader = csv_module.reader(csv_content.splitlines())
-            rows = list(csv_reader)
-
-            # Count rows and columns
-            row_count = len(rows)
-            col_count = max(len(row) for row in rows) if rows else 0
-
-            sheets_meta.append({
-                "name": sheet_name,
-                "rows": row_count,
-                "cols": col_count
-            })
-
-        return {
-            "sheet_count": len(sheets_meta),
-            "sheets": sheets_meta
-        }
-
-    except Exception as e:
-        print(f"Error parsing CSV markdown file: {e}", file=sys.stderr)
-        raise
-
-
-def validate_metadata(excel_meta: Dict, csv_meta: Dict, excel_filename: str = None) -> Dict:
-    """Validate CSV markdown against Excel metadata.
-
-    Args:
-        excel_meta: Excel metadata dictionary
-        csv_meta: CSV metadata dictionary
-        excel_filename: Original Excel filename (optional)
-
-    Returns:
-        Validation result dictionary with structure:
-        {
-            "excel": {...},
-            "csv_output": {...},
-            "validation": {
-                "status": "OK" | "FAILED",
-                "errors": [...]
-            }
-        }
-    """
-    status = "OK"
-    errors = []
-
-    # Check sheet count
-    if excel_meta["sheet_count"] != csv_meta["sheet_count"]:
-        status = "FAILED"
-        errors.append(f"Excel has {excel_meta['sheet_count']} sheets but CSV has {csv_meta['sheet_count']} sheets")
-
-    # Check each sheet
-    excel_sheets = {s["name"]: s for s in excel_meta.get("sheets", [])}
-    csv_sheets = {s["name"]: s for s in csv_meta.get("sheets", [])}
-
-    # Check if all Excel sheets exist in CSV
-    for sheet_name in excel_sheets.keys():
-        if sheet_name not in csv_sheets:
-            status = "FAILED"
-            errors.append(f"Sheet '{sheet_name}' exists in Excel but not in CSV")
-
-    # Check dimensions for matching sheets
-    for sheet_name in excel_sheets.keys():
-        if sheet_name in csv_sheets:
-            e_sheet = excel_sheets[sheet_name]
-            c_sheet = csv_sheets[sheet_name]
-            if e_sheet["rows"] != c_sheet["rows"]:
-                status = "FAILED"
-                errors.append(f"Sheet '{sheet_name}': Excel has {e_sheet['rows']} rows but CSV has {c_sheet['rows']} rows")
-            if e_sheet["cols"] != c_sheet["cols"]:
-                status = "FAILED"
-                errors.append(f"Sheet '{sheet_name}': Excel has {e_sheet['cols']} cols but CSV has {c_sheet['cols']} cols")
-
-    # Add filename to excel_meta if provided
-    excel_meta_with_filename = excel_meta.copy()
-    if excel_filename:
-        excel_meta_with_filename["filename"] = excel_filename
-
+    def size(numbers):
+        return {"name": original.name, "rows": numbers[0], "cols": numbers[1]}
     return {
-        "excel": excel_meta_with_filename,
-        "csv_output": csv_meta,
-        "validation": {
-            "status": status,
-            "errors": errors
-        }
+        "name": original.name,
+        "status": "FAILED" if errors else "OK",
+        "excel": {**size(excel_size), "range": f"{_address((top, left))}:{_address((bottom, right))}"},
+        "csv": size(csv_size),
+        "checked_values": checked,
+        "errors": errors,
+        "notes": notes,
     }
 
 
-def update_metadata_section(csv_md_path: str, validation_result: Dict) -> None:
-    """Update validation metadata section in CSV markdown file.
+def _list(cells) -> str:
+    cells = list(cells)
+    rest = len(cells) - _MAX_LISTED
+    return "、".join(_address(c) for c in cells[:_MAX_LISTED]) + (f" ほか{rest}個" if rest > 0 else "")
+
+
+def _is_plain_range(print_area: str) -> bool:
+    ranges = re.sub(r"('(?:[^']|'')*'|[^'!,()]+)!", "", print_area)
+    return re.fullmatch(r"\$?[A-Z]+\$?\d+(:\$?[A-Z]+\$?\d+)?(,\$?[A-Z]+\$?\d+(:\$?[A-Z]+\$?\d+)?)*", ranges) is not None
+
+
+def _compare(excel_path: str, csv_md_path: str, areas: Dict[str, Area], opts: Dict[str, Any]) -> Dict[str, Any]:
+    """areas は、出力するはずのシートの名前と範囲。"""
+    parsed = parse_csv_markdown(csv_md_path)["sheets"]
+    with OriginalWorkbook(excel_path) as workbook:
+        sheets = [compare_sheet(workbook.sheet(name), parsed.get(name), area, opts, workbook.date1904)
+                  for name, area in areas.items()]
+    errors = [f"シート「{s['name']}」 {error}" for s in sheets for error in s["errors"]]
+    errors += [f"シート「{name}」 出力の対象ではないシートがCSVにある" for name in parsed if name not in areas]
+    settings = {name: opts[name] for name in _SETTINGS if opts[name] != _default_opts()[name]}
+    return {
+        "excel": {"filename": Path(excel_path).name, "sheet_count": len(sheets), "sheets": [s["excel"] for s in sheets]},
+        "csv_output": {"sheet_count": len(parsed), "sheets": [s["csv"] for s in sheets if s["name"] in parsed]},
+        "sheets": sheets,
+        "settings": settings,
+        "validation": {
+            "status": "FAILED" if errors else "OK",
+            "errors": errors,
+            "notes": [f"シート「{s['name']}」 {note}" for s in sheets for note in s["notes"]],
+        },
+    }
+
+
+def _default_opts() -> Dict[str, Any]:
+    return ConversionConfig().to_opts_dict()
+
+
+# ----------------------------------------------------------------------
+# 結果の書き込み
+# ----------------------------------------------------------------------
+
+def update_metadata_section(csv_md_path: str, result: Dict[str, Any], excel_filename: Optional[str] = None) -> None:
+    """照合の結果を、CSV Markdownの末尾の「検証用メタデータ」に書く。既にあれば置き換える。"""
+    content = Path(csv_md_path).read_text(encoding="utf-8")
+    start = content.rfind(_SECTION)
+    # 同じ名前のシートの見出しと区別するため、直後の項目まで確かめる
+    if start >= 0 and content.startswith("- **生成日時**: ", start + len(_SECTION)):
+        content = content[:start]
+
+    lines = [
+        f"- **生成日時**: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"- **元Excelファイル**: {excel_filename or result['excel']['filename']}",
+        f"- **CSVマークダウンファイル**: {Path(csv_md_path).name}",
+        "- **CSVモード**: csv_markdown",
+        "- **検証方法**: CSVの全セルを、原本のExcelに保存されている値と照合",
+    ]
+    if result["settings"]:
+        lines.append(f"{_SETTINGS_LABEL}`{json.dumps(result['settings'], ensure_ascii=False)}`")
+    total_cells = 0
+    for sheet in result["sheets"]:
+        excel, output = sheet["excel"], sheet["csv"]
+        cells = excel["rows"] * excel["cols"]
+        total_cells += cells
+        lines += [
+            "", f"### シート: {sheet['name']}", "",
+            f"- **Excel範囲**: {excel['range']}",
+            f"- **Excel行数**: {excel['rows']}",
+            f"- **Excel列数**: {excel['cols']}",
+            f"- **CSV行数**: {output['rows']}",
+            f"- **CSV列数**: {output['cols']}",
+            f"- **セル総数**: {cells}",
+            f"- **照合した値**: {sheet['checked_values']}",
+            f"- **ステータス**: {sheet['status']}",
+        ]
+        lines += [f"- **エラー**: {error}" for error in sheet["errors"][:_MAX_LISTED]]
+        rest = len(sheet["errors"]) - _MAX_LISTED
+        if rest > 0:
+            lines.append(f"- **エラー**: ほか{rest}件（`excel2md-verify` ですべて表示）")
+        lines += [f"- **出力していない情報**: {note}" for note in sheet["notes"]]
+    lines += [
+        "", "### 全体の検証結果", "",
+        f"- **総セル数**: {total_cells}",
+        f"- **照合した値**: {sum(s['checked_values'] for s in result['sheets'])}",
+        f"- **エラー数**: {len(result['validation']['errors'])}",
+        f"- **検証ステータス**: {result['validation']['status']}",
+    ]
+    Path(csv_md_path).write_text(content.rstrip() + _SECTION + "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def append_verification_metadata(csv_md_path: str, excel_path: str, areas: Dict[str, Area],
+                                 opts: Dict[str, Any], excel_filename: Optional[str] = None) -> Dict[str, Any]:
+    """変換の直後に、書き出したファイルを原本と照合して結果を書く。
 
     Args:
-        csv_md_path: Path to CSV markdown file
-        validation_result: Validation result dictionary
+        areas: 出力するはずのシートの名前と範囲
+        opts: 変換に使った設定
     """
-    from datetime import datetime
-
-    try:
-        with open(csv_md_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-
-        # Remove existing metadata section if present
-        # Pattern: --- followed by ## 検証用メタデータ ... until next --- or end of file
-        metadata_pattern = re.compile(
-            r'---\s*\n\s*##\s+検証用メタデータ.*?(?=\n---|$)',
-            re.DOTALL
-        )
-        content = metadata_pattern.sub('', content).rstrip()
-
-        # Build new markdown-formatted metadata section
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        excel_filename = validation_result["excel"].get("filename", "N/A")
-        csv_filename = Path(csv_md_path).name
-
-        metadata_lines = []
-        metadata_lines.append("\n\n---\n")
-        metadata_lines.append("\n## 検証用メタデータ\n\n")
-
-        # Basic information
-        metadata_lines.append(f"- **生成日時**: {timestamp}\n")
-        metadata_lines.append(f"- **元Excelファイル**: {excel_filename}\n")
-        metadata_lines.append(f"- **CSVマークダウンファイル**: {csv_filename}\n")
-        metadata_lines.append(f"- **CSVモード**: csv_markdown\n")
-        metadata_lines.append(f"- **検証フェーズ**: 1 (Basic - Row/Column Count)\n\n")
-
-        # Per-sheet validation results
-        total_cells = 0
-        excel_sheets = validation_result["excel"]["sheets"]
-        csv_sheets = validation_result["csv_output"]["sheets"]
-
-        for excel_sheet in excel_sheets:
-            sheet_name = excel_sheet["name"]
-            excel_range = excel_sheet.get("range", "N/A")
-            excel_rows = excel_sheet["rows"]
-            excel_cols = excel_sheet["cols"]
-            cell_count = excel_rows * excel_cols
-            total_cells += cell_count
-
-            # Find matching CSV sheet
-            csv_sheet = next((s for s in csv_sheets if s["name"] == sheet_name), None)
-            csv_rows = csv_sheet["rows"] if csv_sheet else 0
-            csv_cols = csv_sheet["cols"] if csv_sheet else 0
-
-            # Determine sheet status
-            sheet_status = "OK"
-            sheet_errors = []
-            if csv_rows != excel_rows:
-                sheet_status = "FAILED"
-                sheet_errors.append(f"Excel has {excel_rows} rows but CSV has {csv_rows} rows")
-            if csv_cols != excel_cols:
-                sheet_status = "FAILED"
-                sheet_errors.append(f"Excel has {excel_cols} cols but CSV has {csv_cols} cols")
-
-            metadata_lines.append(f"### シート: {sheet_name}\n\n")
-            metadata_lines.append(f"- **Excel範囲**: {excel_range}\n")
-            metadata_lines.append(f"- **Excel行数**: {excel_rows}\n")
-            metadata_lines.append(f"- **Excel列数**: {excel_cols}\n")
-            metadata_lines.append(f"- **CSV行数**: {csv_rows}\n")
-            metadata_lines.append(f"- **CSV列数**: {csv_cols}\n")
-            metadata_lines.append(f"- **セル総数**: {cell_count}\n")
-            metadata_lines.append(f"- **ステータス**: {sheet_status}\n")
-
-            # Add errors if any
-            for error in sheet_errors:
-                metadata_lines.append(f"- **エラー**: {error}\n")
-
-            metadata_lines.append("\n")
-
-        # Overall validation results
-        overall_status = validation_result["validation"]["status"]
-
-        metadata_lines.append("### 全体の検証結果\n\n")
-        metadata_lines.append(f"- **総セル数**: {total_cells}\n")
-        metadata_lines.append(f"- **検証ステータス**: {overall_status}\n")
-
-        # Add error list if failed
-        if overall_status == "FAILED" and validation_result["validation"].get("errors"):
-            metadata_lines.append("- **エラー一覧**:\n")
-            for error in validation_result["validation"]["errors"]:
-                metadata_lines.append(f"  - {error}\n")
-
-        # Append metadata to content
-        content += "".join(metadata_lines)
-
-        # Write updated content
-        with open(csv_md_path, 'w', encoding='utf-8') as f:
-            f.write(content)
-
-    except Exception as e:
-        print(f"Error updating metadata section: {e}", file=sys.stderr)
-        raise
+    result = _compare(excel_path, csv_md_path, areas, {**_default_opts(), **opts})
+    update_metadata_section(csv_md_path, result, excel_filename)
+    errors = result["validation"]["errors"]
+    if errors:
+        warn(f"CSV markdown does not match the original Excel file ({len(errors)} errors): {csv_md_path}")
+        for error in errors[:_MAX_LISTED]:
+            warn(f"  {error}")
+    return result
 
 
-def append_verification_metadata_from_data(
-    csv_md_path: str,
-    excel_filename: str,
-    csv_data_dict: Dict,
-    opts: Dict = None
-) -> None:
-    """Append verification metadata section to CSV markdown file from CSV data.
+# ----------------------------------------------------------------------
+# 単独での実行
+# ----------------------------------------------------------------------
 
-    This function is called by excel_to_md during CSV markdown generation.
+def _expected_areas(excel_path: str, opts: Dict[str, Any]) -> Dict[str, Area]:
+    from .workbook_loader import bounding_area, get_print_areas, load_workbook_safe
+    workbook = load_workbook_safe(excel_path)
+    areas = {}
+    with OriginalWorkbook(excel_path) as original:
+        for number, name in enumerate(workbook.sheetnames, start=1):
+            if opts["max_sheet_count"] and number > opts["max_sheet_count"]:
+                break
+            if name not in original.sheet_names:
+                continue
+            images = original.sheet(name).images if opts["image_extraction"] else ()
+            found = get_print_areas(workbook[name], opts["no_print_area_mode"], images)
+            if found:
+                areas[name] = bounding_area(found)
+    workbook.close()
+    return areas
+
+
+def verify_csv_markdown(excel_path: str, csv_markdown_path: str, config: Optional[Dict] = None) -> Dict[str, Any]:
+    """CSV Markdownを原本のExcelと照合する。
 
     Args:
-        csv_md_path: Path to CSV markdown file
-        excel_filename: Original Excel filename
-        csv_data_dict: Dictionary of {sheet_name: {"rows": [...], "range": "A1:D10", "area": (...)}}
-        opts: Options dictionary (optional)
-    """
-    from datetime import datetime
-
-    if opts is None:
-        opts = {}
-
-    try:
-        # Build metadata from csv_data_dict
-        excel_meta_sheets = []
-        csv_meta_sheets = []
-
-        for sheet_name, sheet_data in csv_data_dict.items():
-            rows = sheet_data["rows"] if isinstance(sheet_data, dict) else sheet_data
-            excel_range = sheet_data.get("range", "N/A") if isinstance(sheet_data, dict) else "N/A"
-
-            if rows:
-                row_count = len(rows)
-                col_count = max(len(row) for row in rows) if rows else 0
-                sheet_meta = {
-                    "name": sheet_name,
-                    "rows": row_count,
-                    "cols": col_count,
-                    "range": excel_range
-                }
-                excel_meta_sheets.append(sheet_meta)
-                csv_meta_sheets.append(sheet_meta)
-
-        excel_meta = {
-            "sheet_count": len(excel_meta_sheets),
-            "sheets": excel_meta_sheets,
-            "filename": excel_filename
-        }
-        csv_meta = {
-            "sheet_count": len(csv_meta_sheets),
-            "sheets": csv_meta_sheets
-        }
-
-        # Generate validation result
-        validation_result = validate_metadata(excel_meta, csv_meta, excel_filename)
-
-        # Append metadata section to file
-        update_metadata_section(csv_md_path, validation_result)
-
-    except Exception as e:
-        print(f"Warning: Failed to append verification metadata: {e}", file=sys.stderr)
-
-
-def verify_csv_markdown(
-    excel_path: str,
-    csv_markdown_path: str,
-    config: Optional[Dict] = None
-) -> Dict:
-    """Verify CSV markdown file against Excel source (programmatic API).
-
-    Args:
-        excel_path: Path to source Excel file
-        csv_markdown_path: Path to CSV markdown file
-        config: Optional configuration dictionary
+        config: 変換に使った設定 (ConversionConfig と同じ名前)。省略した項目は、
+                ファイルに記録された設定、既定値の順に使う
 
     Returns:
-        Validation result dictionary with structure:
-        {
-            "excel": {...},
-            "csv_output": {...},
-            "validation": {
-                "status": "OK" | "FAILED"
-            }
-        }
+        {"excel": {...}, "csv_output": {...}, "sheets": [...], "settings": {...},
+         "validation": {"status": "OK" または "FAILED", "errors": [...], "notes": [...]}}
     """
-    if config is None:
-        config = {}
-
-    # Parse Excel metadata
-    excel_meta = parse_excel_metadata(excel_path, config)
-
-    # Parse CSV markdown metadata
-    csv_meta = parse_csv_markdown(csv_markdown_path)
-
-    # Get Excel filename
-    from pathlib import Path
-    excel_filename = Path(excel_path).name
-
-    # Validate
-    validation_result = validate_metadata(excel_meta, csv_meta, excel_filename)
-
-    return validation_result
+    parsed = parse_csv_markdown(csv_markdown_path)
+    settings = {**parsed["settings"], **(config or {})}
+    unknown = [name for name in settings if name not in ConversionConfig.__dataclass_fields__]
+    if unknown:
+        warn(f"Unknown settings are ignored: {', '.join(unknown)}")
+    opts = ConversionConfig(**{k: v for k, v in settings.items() if k not in unknown}).to_opts_dict()
+    areas = _expected_areas(excel_path, opts)
+    if parsed["single"] and Path(csv_markdown_path).name != f"{Path(excel_path).stem}_csv.md":
+        # シートごとに分けたファイルでは、そのシートだけを照合する
+        areas = {name: area for name, area in areas.items() if name in parsed["sheets"]}
+    return _compare(excel_path, csv_markdown_path, areas, opts)
 
 
 def main():
     """CLI entry point for standalone mode."""
-    parser = argparse.ArgumentParser(
-        description="Verify CSV markdown file against Excel source"
-    )
+    parser = argparse.ArgumentParser(description="Verify CSV markdown file against Excel source")
     parser.add_argument("excel_file", help="Path to source Excel file")
     parser.add_argument("csv_markdown_file", help="Path to CSV markdown file")
-    parser.add_argument(
-        "--update-metadata",
-        action="store_true",
-        help="Write validation results to metadata section in CSV markdown file"
-    )
-    parser.add_argument(
-        "--verbose",
-        action="store_true",
-        help="Show detailed validation output"
-    )
-    parser.add_argument(
-        "--config",
-        default=None,
-        help="Path to config file (YAML format, optional)"
-    )
-
+    parser.add_argument("--update-metadata", action="store_true",
+                        help="Write validation results to metadata section in CSV markdown file")
+    parser.add_argument("--verbose", action="store_true", help="Show detailed validation output")
+    parser.add_argument("--config", default=None, help="Path to config file (YAML format, optional)")
     args = parser.parse_args()
 
-    # Check if files exist
-    if not Path(args.excel_file).exists():
-        print(f"Error: Excel file not found: {args.excel_file}", file=sys.stderr)
-        sys.exit(2)
+    for label, path in (("Excel", args.excel_file), ("CSV markdown", args.csv_markdown_file)):
+        if not Path(path).exists():
+            print(f"Error: {label} file not found: {path}", file=sys.stderr)
+            sys.exit(2)
 
-    if not Path(args.csv_markdown_file).exists():
-        print(f"Error: CSV markdown file not found: {args.csv_markdown_file}", file=sys.stderr)
-        sys.exit(2)
-
-    # Load config if provided
     config = {}
     if args.config:
-        if yaml is None:
+        try:
+            import yaml
+        except ImportError:
             print("Warning: PyYAML not installed, config file will be ignored", file=sys.stderr)
         else:
             try:
-                with open(args.config, 'r', encoding='utf-8') as f:
-                    config = yaml.safe_load(f) or {}
+                config = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
             except Exception as e:
                 print(f"Error loading config file: {e}", file=sys.stderr)
                 sys.exit(2)
 
     try:
-        # Run verification
-        validation_result = verify_csv_markdown(
-            args.excel_file,
-            args.csv_markdown_file,
-            config
-        )
-
-        # Display results
-        status = validation_result["validation"]["status"]
-
+        result = verify_csv_markdown(args.excel_file, args.csv_markdown_file, config)
+        validation = result["validation"]
+        print(f"Validation status: {validation['status']}")
+        for error in validation["errors"]:
+            print(f"  {error}")
+        for note in validation["notes"]:
+            print(f"  出力していない情報: {note}")
         if args.verbose:
-            print("=" * 60)
-            print("CSV Markdown Verification Results")
-            print("=" * 60)
-            print(f"\nExcel file: {args.excel_file}")
-            print(f"CSV markdown file: {args.csv_markdown_file}")
-            print(f"\nValidation status: {status}")
-            print("\nExcel metadata:")
-            print(json.dumps(validation_result["excel"], ensure_ascii=False, indent=2))
-            print("\nCSV output metadata:")
-            print(json.dumps(validation_result["csv_output"], ensure_ascii=False, indent=2))
-            print("=" * 60)
-        else:
-            print(f"Validation status: {status}")
-
-        # Update metadata if requested
+            print(json.dumps(result, ensure_ascii=False, indent=2))
         if args.update_metadata:
-            update_metadata_section(args.csv_markdown_file, validation_result)
+            update_metadata_section(args.csv_markdown_file, result)
             print(f"Metadata section updated in: {args.csv_markdown_file}")
-
-        # Exit code
-        if status == "OK":
-            sys.exit(0)
-        elif status == "FAILED":
-            sys.exit(1)
-        else:
-            sys.exit(2)
-
     except Exception as e:
         print(f"Error during verification: {e}", file=sys.stderr)
-        import traceback
-        traceback.print_exc()
         sys.exit(2)
+    sys.exit(0 if validation["status"] == "OK" else 1)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,236 @@
+# -*- coding: utf-8 -*-
+"""Excelファイルに保存されている値の読み取り (変換結果の検証用)。
+
+仕様書参照: spec_appendix.md §C.7
+
+変換と同じ読み取り方では、読み落としに気づけない。そのため openpyxl の読み込み結果は使わず、
+ブックの中のXMLから値を直接読む。
+"""
+
+import io
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+from dataclasses import dataclass, field
+from typing import Dict, Iterator, List, Optional, Set, Tuple
+
+from openpyxl.styles.numbers import BUILTIN_FORMATS, is_date_format
+
+from .drawing_index import resolve_target
+from .drawing_shapes import iter_shapes
+
+Cell = Tuple[int, int]
+_R_ID = re.compile(r"\{[^}]*\}id$")
+
+
+@dataclass
+class OriginalValue:
+    """セルに保存されている値。kind は string / number / boolean / error / date / missing。
+
+    missing は、数式はあるが計算結果が保存されていないことを示す。
+    """
+    kind: str
+    text: str
+    number_format: str = "General"
+
+
+@dataclass
+class OriginalSheet:
+    name: str
+    values: Dict[Cell, OriginalValue] = field(default_factory=dict)
+    merged: Dict[Cell, Cell] = field(default_factory=dict)  # 結合範囲のセル → 左上のセル
+    links: Set[Cell] = field(default_factory=set)
+    images: Set[Cell] = field(default_factory=set)
+    shape_count: int = 0
+    chart_count: int = 0
+    comment_count: int = 0
+    print_area: Optional[str] = None
+
+
+class OriginalWorkbook:
+    """xlsx / xlsm を直接読む。シートは sheet() を呼んだときに読む。"""
+
+    def __init__(self, source):
+        self._zip = zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source)
+        self._names = set(self._zip.namelist())
+        root = self._xml("xl/workbook.xml")
+        targets = {i: path for i, kind, path in self._relationships("xl/workbook.xml") if kind == "worksheet"}
+        properties = next(_find(root, "workbookPr"), None)
+        self.date1904 = properties is not None and properties.get("date1904") in ("1", "true")
+        all_names = [sheet.get("name") for sheet in _find(root, "sheet")]
+        self._paths = {sheet.get("name"): targets[_relation_id(sheet)] for sheet in _find(root, "sheet")
+                       if _relation_id(sheet) in targets}
+        self._print_areas = {all_names[int(d.get("localSheetId"))]: d.text for d in _find(root, "definedName")
+                             if d.get("name") == "_xlnm.Print_Area" and d.get("localSheetId", "").isdigit()
+                             and int(d.get("localSheetId")) < len(all_names)}
+        self._strings = self._read_strings()
+        self._formats = self._read_formats()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._zip.close()
+
+    @property
+    def sheet_names(self) -> List[str]:
+        """セルを持つシートの名前。グラフだけのシートは含まない。"""
+        return list(self._paths)
+
+    def sheet(self, name: str) -> OriginalSheet:
+        sheet = OriginalSheet(name, print_area=self._print_areas.get(name))
+        path = self._paths[name]
+        relations = {i: (kind, target) for i, kind, target in self._relationships(path)}
+        row_number = 0
+        with self._zip.open(path) as stream:
+            for _, element in ET.iterparse(stream):
+                tag = _local(element.tag)
+                if tag == "row":
+                    row_number = int(element.get("r", row_number + 1))
+                    self._read_row(element, row_number, sheet.values)
+                    element.clear()
+                elif tag == "mergeCell":
+                    cells = list(_cells_in(element.get("ref", "")))
+                    sheet.merged.update((cell, cells[0]) for cell in cells)
+                elif tag == "hyperlink" and (element.get("location") or relations.get(_relation_id(element))):
+                    sheet.links.update(_cells_in(element.get("ref", "")))
+        for kind, target in relations.values():
+            if kind == "drawing" and target in self._names:
+                self._read_drawing(target, sheet)
+            elif kind == "comments" and target in self._names:
+                sheet.comment_count += sum(1 for _ in _find(self._xml(target), "comment"))
+        return sheet
+
+    # ------------------------------------------------------------------
+
+    def _xml(self, path: str) -> ET.Element:
+        return ET.fromstring(self._zip.read(path))
+
+    def _relationships(self, path: str):
+        """(ID, 種類, ZIP内のパス) の一覧。"""
+        folder, _, name = path.rpartition("/")
+        relations = f"{folder}/_rels/{name}.rels"
+        if relations not in self._names:
+            return []
+        return [(r.get("Id"), (r.get("Type") or "").rsplit("/", 1)[-1], resolve_target(folder, r.get("Target") or ""))
+                for r in _find(self._xml(relations), "Relationship")]
+
+    def _read_strings(self) -> List[str]:
+        if "xl/sharedStrings.xml" not in self._names:
+            return []
+        return [_rich_text(item) for item in _find(self._xml("xl/sharedStrings.xml"), "si")]
+
+    def _read_formats(self) -> List[str]:
+        """書式の番号ごとの表示形式。"""
+        if "xl/styles.xml" not in self._names:
+            return []
+        root = self._xml("xl/styles.xml")
+        custom = {f.get("numFmtId"): f.get("formatCode", "General") for f in _find(root, "numFmt")}
+        formats = next(_find(root, "cellXfs"), [])
+        ids = [xf.get("numFmtId", "0") for xf in formats]
+        return [custom.get(i) or BUILTIN_FORMATS.get(int(i), "General") for i in ids]
+
+    def _read_row(self, row: ET.Element, row_number: int, values: Dict[Cell, OriginalValue]) -> None:
+        column = 0
+        for cell in row:
+            if _local(cell.tag) != "c":
+                continue
+            reference = cell.get("r")
+            column = _column_number(reference.rstrip("0123456789")) if reference else column + 1
+            value = self._read_cell(cell)
+            if value is not None:
+                values[row_number, column] = value
+
+    def _read_cell(self, cell: ET.Element) -> Optional[OriginalValue]:
+        kind = cell.get("t", "n")
+        text, has_formula, inline = None, False, None
+        for child in cell:
+            tag = _local(child.tag)
+            if tag == "v":
+                text = child.text
+            elif tag == "f":
+                has_formula = True
+            elif tag == "is":
+                inline = child
+        style = cell.get("s")
+        number_format = "General"
+        if style and int(style) < len(self._formats):
+            number_format = self._formats[int(style)]
+        if kind == "inlineStr":
+            return OriginalValue("string", _rich_text(inline)) if inline is not None else None
+        if text is None:
+            return OriginalValue("missing", "") if has_formula and kind != "str" else None
+        if kind == "s":
+            return OriginalValue("string", self._strings[int(text)])
+        if kind == "str":
+            return OriginalValue("string", text)
+        if kind == "b":
+            return OriginalValue("boolean", str(text.strip() == "1"))
+        if kind == "e":
+            return OriginalValue("error", text)
+        if kind == "d":
+            return OriginalValue("string", text)
+        return OriginalValue("date" if is_date_format(number_format) else "number", text, number_format)
+
+    def _read_drawing(self, path: str, sheet: OriginalSheet) -> None:
+        images = {i for i, kind, _ in self._relationships(path) if kind == "image"}
+        root = self._xml(path)
+        for element, anchor, _, _ in iter_shapes(root, ("sp", "cxnSp", "pic", "graphicFrame")):
+            tag = _local(element.tag)
+            if tag == "graphicFrame":
+                sheet.chart_count += 1
+            elif tag != "pic":
+                sheet.shape_count += 1
+            elif any(value in images for blip in _find(element, "blip") for value in blip.attrib.values()):
+                corner = next(_find(anchor, "from"), None)
+                position = [c.text for name in ("row", "col") for c in _find(corner, name)] if corner is not None else []
+                if len(position) == 2 and all((p or "").isdigit() for p in position):
+                    sheet.images.add((int(position[0]) + 1, int(position[1]) + 1))
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _find(root: ET.Element, name: str) -> Iterator[ET.Element]:
+    """名前空間を問わずに要素を探す (Strict形式では名前空間が異なる)。"""
+    return (e for e in root.iter() if _local(e.tag) == name)
+
+
+def _relation_id(element: ET.Element) -> Optional[str]:
+    return next((v for k, v in element.attrib.items() if _R_ID.search(k)), None)
+
+
+def _rich_text(item: ET.Element) -> str:
+    """文字列の要素の文字。ふりがな (rPh) は含めない。"""
+    parts = []
+    for child in item:
+        tag = _local(child.tag)
+        if tag == "t":
+            parts.append(child.text or "")
+        elif tag == "r":
+            parts += [t.text or "" for t in child if _local(t.tag) == "t"]
+    return "".join(parts)
+
+
+_columns: Dict[str, int] = {}
+
+
+def _column_number(letters: str) -> int:
+    if letters not in _columns:
+        number = 0
+        for letter in letters:
+            number = number * 26 + ord(letter) - 64
+        _columns[letters] = number
+    return _columns[letters]
+
+
+def _cells_in(reference: str) -> Iterator[Cell]:
+    first, _, last = reference.replace("$", "").partition(":")
+    corners = [re.fullmatch(r"([A-Z]+)(\d+)", c) for c in (first, last or first)]
+    if not all(corners):
+        return
+    (left, top), (right, bottom) = ((_column_number(c[1]), int(c[2])) for c in corners)
+    for row in range(top, bottom + 1):
+        for column in range(left, right + 1):
+            yield row, column

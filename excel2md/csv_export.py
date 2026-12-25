@@ -38,7 +38,7 @@ def format_timestamp():
     from datetime import datetime
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir):
+def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir, source_path=None, expected_areas=None):
     """Write CSV markdown file containing sheets' CSV data.
 
     Args:
@@ -50,6 +50,9 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir)
                             For normal mode: just file name (e.g., "file")
         opts: Options dictionary
         output_dir: Output directory path
+        source_path: Path to the original Excel file, needed for the verification metadata
+        expected_areas: {sheet_name: area} of the sheets that should be in the output
+                        (default: the areas of csv_data_dict)
 
     Returns:
         Path to created CSV markdown file, or None if failed
@@ -153,8 +156,9 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir)
                 if include_metadata:
                     f.write("### 検証用メタデータについて\n\n")
                     f.write(f"- このファイルの末尾に「検証用メタデータ」セクションが付記されています\n")
-                    f.write(f"- メタデータには各シートのExcel原本情報（範囲、行数、列数）とCSV出力結果の比較が含まれます\n")
+                    f.write(f"- メタデータには各シートのExcel原本情報（範囲、行数、列数）と、CSVの各セルを原本の値と照合した結果が含まれます\n")
                     f.write(f"- 検証ステータス（OK/FAILED）により、CSVとExcel原本の整合性を確認できます\n")
+                    f.write(f"- FAILEDの場合は、原本と異なるセルの番地と値を記載しています。CSVに出力していない図形などがあれば「出力していない情報」に記載しています\n")
                     f.write(f"- 詳細情報はファイル末尾の「検証用メタデータ」セクションを参照してください\n\n")
 
                 # Separator between overview and CSV sections
@@ -190,17 +194,18 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir)
 
         info(f"CSV markdown file created: {csv_md_path}")
 
-        # Append validation metadata if enabled (using verify_csv_markdown module)
-        if opts.get("csv_include_metadata", True):
+        # Check the written file against the original workbook and append the result
+        if opts.get("csv_include_metadata", True) and source_path is not None:
             try:
-                from .verify_csv_markdown import append_verification_metadata_from_data
+                from .verify_csv_markdown import append_verification_metadata
 
-                # Call verification module to append metadata
-                append_verification_metadata_from_data(
+                append_verification_metadata(
                     str(csv_md_path),
+                    source_path,
+                    expected_areas if expected_areas is not None else
+                    {name: data["area"] for name, data in csv_data_dict.items()},
+                    opts,
                     f"{excel_file_basename}.xlsx",
-                    csv_data_dict,
-                    opts
                 )
             except Exception as e:
                 warn(f"Failed to append verification metadata: {e}")

@@ -45,14 +45,11 @@ CONTROL_REMOVE_RANGES = [
 ]
 
 
+_CONTROL_REMOVE_RE = re.compile("[" + "".join(f"{chr(lo)}-{chr(hi)}" for lo, hi in CONTROL_REMOVE_RANGES) + "]")
+
+
 def remove_control_chars(text: str) -> str:
-    out = []
-    for ch in text:
-        code = ord(ch)
-        if any(lo <= code <= hi for lo, hi in CONTROL_REMOVE_RANGES):
-            continue
-        out.append(ch)
-    return "".join(out)
+    return _CONTROL_REMOVE_RE.sub("", text)
 
 
 def is_whitespace_only(s: str) -> bool:
@@ -175,6 +172,25 @@ def excel_is_date(cell) -> bool:
         return False
 
 
+def format_date(value, opts) -> str:
+    """Format a date or datetime with the configured date format."""
+    pyfmt = opts.get("date_format_override") or opts.get("date_default_format", "YYYY-MM-DD")
+    # Simple tokens: map to strftime
+    fmt_map = {
+        "YYYY": "%Y", "MM": "%m", "DD": "%d",
+        "HH": "%H", "mm": "%M", "ss": "%S",
+    }
+    for k, f in fmt_map.items():
+        pyfmt = pyfmt.replace(k, f)
+    return value.strftime(pyfmt)
+
+
+def normalize_text(text: str, opts) -> str:
+    """Normalize Unicode, control characters and surrounding whitespace."""
+    text = remove_control_chars(unicodedata.normalize("NFC", text))
+    return text.strip() if opts["strip_whitespace"] else text
+
+
 def format_value(cell, opts) -> str:
     """Display value with basic formatting."""
     v = cell.value
@@ -184,16 +200,7 @@ def format_value(cell, opts) -> str:
     if opts.get("detect_dates", True) and excel_is_date(cell):
         import datetime as _dt
         if isinstance(v, (_dt.datetime, _dt.date)):
-            fmt = opts.get("date_format_override") or opts.get("date_default_format", "YYYY-MM-DD")
-            # Simple tokens: map to strftime
-            fmt_map = {
-                "YYYY": "%Y", "MM": "%m", "DD": "%d",
-                "HH": "%H", "mm": "%M", "ss": "%S",
-            }
-            pyfmt = fmt
-            for k, f in fmt_map.items():
-                pyfmt = pyfmt.replace(k, f)
-            return v.strftime(pyfmt)
+            return format_date(v, opts)
     # Strings
     if isinstance(v, str):
         return v
@@ -205,10 +212,7 @@ def format_value(cell, opts) -> str:
 def cell_display_value(cell, opts) -> str:
     text = format_value(cell, opts)
     if isinstance(text, str):
-        text = unicodedata.normalize("NFC", text)
-        text = remove_control_chars(text)
-        if opts["strip_whitespace"]:
-            text = text.strip()
+        text = normalize_text(text, opts)
     return "" if text is None else str(text)
 
 
