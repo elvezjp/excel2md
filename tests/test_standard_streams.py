@@ -4,6 +4,7 @@
 仕様書参照: §3.1.3 標準入力と標準出力
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -19,11 +20,16 @@ STANDARD = FIXTURES / "test_standard.xlsx"
 MERMAID = FIXTURES / "test_mermaid.xlsx"
 
 
-def excel2md(*args, cwd, stdin=None):
-    """別のプロセスで実行する。標準入力を渡さない場合は空にする。"""
+def excel2md(*args, cwd, stdin=None, encoding="cp1252"):
+    """別のプロセスで実行する。標準入力を渡さない場合は空にする。
+
+    既定では、日本語を表せない環境 (英語版のWindowsなど) と同じ文字コードにして、
+    `-o -` の出力がそれに左右されないことも確かめる。
+    """
     code = f"import sys; sys.path.insert(0, {str(REPOSITORY)!r}); from excel2md.cli import main; main()"
     return subprocess.run([sys.executable, "-c", code, *map(str, args)], cwd=cwd,
-                          input=stdin or b"", capture_output=True)
+                          input=stdin or b"", capture_output=True,
+                          env={**os.environ, "PYTHONIOENCODING": encoding})
 
 
 def without_time(text):
@@ -69,7 +75,8 @@ def test_file_to_standard_output(tmp_path):
 
 
 def test_standard_input_to_files(tmp_path):
-    result = excel2md("-", "--input-name", "remote:folder/設計書.xlsx", cwd=tmp_path, stdin=STANDARD.read_bytes())
+    result = excel2md("-", "--input-name", "remote:folder/設計書.xlsx", cwd=tmp_path,
+                      stdin=STANDARD.read_bytes(), encoding="utf-8")
     assert result.returncode == 0
     assert result.stdout.decode().strip() == "設計書_csv.md"
     text = (tmp_path / "設計書_csv.md").read_text(encoding="utf-8")
@@ -79,7 +86,8 @@ def test_standard_input_to_files(tmp_path):
 
 
 def test_split_by_sheet_from_standard_input(tmp_path):
-    result = excel2md("-", "--input-name", "a.xlsx", "--split-by-sheet", cwd=tmp_path, stdin=STANDARD.read_bytes())
+    result = excel2md("-", "--input-name", "a.xlsx", "--split-by-sheet", cwd=tmp_path,
+                      stdin=STANDARD.read_bytes(), encoding="utf-8")
     assert result.returncode == 0
     names = {p.name for p in tmp_path.glob("*.md")}
     assert names and all(re.fullmatch(r"a_.+_csv\.md", name) for name in names)
