@@ -15,6 +15,7 @@ from .attachments import convert_attachments
 from .config import ConversionConfig
 from .csv_export import extract_print_area_for_csv, render_csv_markdown
 from .drawing_index import WorkbookDrawingIndex
+from .drawing_shapes import DrawingItem, connections, flowchart_shapes
 from .exceptions import OutputError
 from .formulas import apply_formulas
 from .image_extraction import find_image_cells, load_images, sanitize_sheet_name
@@ -22,6 +23,7 @@ from .layout import analyze
 from .mermaid_generator import _v14_extract_shapes_to_mermaid
 from .output import info, warn
 from .plain_markdown import Footnotes, SheetRenderer
+from .shapes_text import shapes_to_text
 from .table_detection import build_merged_lookup, union_rects
 from .unconverted import describe_unconverted, format_report
 from .workbook_loader import (
@@ -111,15 +113,19 @@ class _WorkbookConverter:
         """グラフなどセルの外にある内容の Markdown と、変換できなかった要素の報告 (Issue #53) を返す。"""
         drawing = self.index.drawing(ws.title)
         parts, converted = convert_attachments(self.workbook, ws.title, self.index, self.opts, areas)
+        in_flowchart: List[DrawingItem] = []
+        if shapes_converted:
+            in_flowchart = flowchart_shapes(drawing)
+            for link in connections(drawing):
+                in_flowchart += [link.line, *link.labels]
+        shapes, written = shapes_to_text(ws, drawing, in_flowchart)
+        if shapes:
+            parts.insert(0, shapes)
         report = describe_unconverted(
-            drawing, shapes_converted=shapes_converted, images_converted=self.config.image_extraction,
-            converted=converted,
+            drawing, images_converted=self.config.image_extraction, converted=converted + in_flowchart + written,
         )
         if report:
-            hint = ""
-            if not self.config.mermaid_enabled and drawing.of("shape", "connector"):
-                hint = " (use --mermaid-enabled to convert shapes)"
-            warn(f"Sheet '{ws.title}' has content that was not converted: {' / '.join(report)}{hint}")
+            warn(f"Sheet '{ws.title}' has content that was not converted: {' / '.join(report)}")
         return parts, report
 
     def _areas(self, ws, image_cells=()) -> Tuple[List[Area], List[str]]:

@@ -19,6 +19,13 @@ _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _ANCHORS = {_XDR + name for name in ("twoCellAnchor", "oneCellAnchor", "absoluteAnchor")}
 _LINE_PRESETS = {"line", "straightConnector1"}
 
+# 塗りつぶした矢印の図形と、その向き (0: 右 / 1: 下 / 2: 左 / 3: 上)
+_BLOCK_ARROWS = {
+    "rightArrow": 0, "notchedRightArrow": 0, "stripedRightArrow": 0, "leftRightArrow": 0,
+    "downArrow": 1, "leftArrow": 2, "upArrow": 3, "upDownArrow": 1,
+}
+_TWO_WAY_ARROWS = {"leftRightArrow", "upDownArrow"}
+
 # コネクタの端が図形に接続されていないとき、図形の縁からこの距離までなら接続とみなす
 _SNAP_EMU = 150000  # 約4mm
 
@@ -51,6 +58,12 @@ class DrawingItem:
     end_point: Optional[Tuple[float, float]] = None
     start_arrow: bool = False
     end_arrow: bool = False
+    tip: Optional[Tuple[float, float]] = None  # 吹き出しの先端
+
+    @property
+    def is_note(self) -> bool:
+        """説明の文章に使われる図形 (テキストボックスと吹き出し)。"""
+        return self.is_text_box or "callout" in self.preset.lower()
 
 
 @dataclass
@@ -59,6 +72,21 @@ class Drawing:
 
     def of(self, *kinds: str) -> List[DrawingItem]:
         return [item for item in self.items if item.kind in kinds]
+
+
+@dataclass
+class Connection:
+    """線でつながれた図形の組。向きのある線は source から target へ向かう。"""
+
+    line: DrawingItem
+    source: DrawingItem
+    target: DrawingItem
+    arrow: str  # Mermaid の記法: --> / <--> / ---
+    labels: List[DrawingItem] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        return "\n".join(text for text in [self.line.text, *(box.text for box in self.labels)] if text)
 
 
 @dataclass
@@ -87,6 +115,7 @@ def parse_drawing(xml_data: bytes) -> Drawing:
         for element in _content(anchor):
             _collect(element, bbox, _Frame(), None, drawing.items)
     _connect_loose_ends(drawing)
+    _connect_block_arrows(drawing)
     return drawing
 
 
@@ -225,6 +254,10 @@ def _collect(element, bbox, frame: _Frame, group_rect: Optional[Rect], out: List
             item.kind = "connector"
         if item.kind == "connector":
             _read_connector(element, xfrm, item)
+        elif item.rect is not None and xfrm is not None:
+            item.tip = _callout_tip(geometry, item.preset, item.rect, xfrm)
+            if item.preset in _BLOCK_ARROWS:
+                _read_block_arrow(xfrm, item)
     out.append(item)
 
 
@@ -260,6 +293,57 @@ def _read_connector(element, xfrm, item: DrawingItem) -> None:
         if xfrm.get("flipV") in ("1", "true"):
             y0, y1 = y1, y0
         item.start_point, item.end_point = (x0, y0), (x1, y1)
+
+
+def _callout_tip(geometry, preset: str, rect: Rect, xfrm) -> Optional[Tuple[float, float]]:
+    """吹き出しの先端の位置。先端を動かしていない吹き出しと、回転した吹き出しは対象外。"""
+    if "callout" not in preset.lower() or preset.endswith("ArrowCallout") or xfrm.get("rot", "0") != "0":
+        return None
+    values = {}
+    for guide in geometry.iter(_A + "gd"):
+        formula = (guide.get("fmla") or "").split()
+        if len(formula) == 2 and formula[0] == "val":
+            try:
+                values[guide.get("name", "")] = float(formula[1]) / 100000
+            except ValueError:
+                return None
+    if preset.startswith(("wedge", "cloud")):
+        names, center = ("adj1", "adj2"), 0.5  # 中心からの距離
+    else:  # 線の付いた吹き出し。折れ点の縦・横が順に並び、最後が先端
+        points = len(values) // 2
+        names, center = (f"adj{points * 2}", f"adj{points * 2 - 1}"), 0.0
+    if names[0] not in values or names[1] not in values:
+        return None
+    x, y = values[names[0]] + center, values[names[1]] + center
+    if xfrm.get("flipH") in ("1", "true"):
+        x = 1 - x
+    if xfrm.get("flipV") in ("1", "true"):
+        y = 1 - y
+    return rect[0] + x * (rect[2] - rect[0]), rect[1] + y * (rect[3] - rect[1])
+
+
+def _read_block_arrow(xfrm, item: DrawingItem) -> None:
+    """塗りつぶした矢印の図形の、軸の両端を求める。"""
+    if item.rect is None:
+        return
+    try:
+        quarter, rest = divmod(int(xfrm.get("rot", "0")), 5400000)
+    except ValueError:
+        return
+    x0, y0, x1, y1 = item.rect
+    if rest or x0 >= x1 or y0 >= y1:
+        return
+    direction = _BLOCK_ARROWS[item.preset]
+    if xfrm.get("flipH" if direction % 2 == 0 else "flipV") in ("1", "true"):
+        direction += 2
+    direction = (direction + quarter) % 4
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    if quarter % 2:  # 位置は回転前の幅と高さで記録されている
+        width, height = y1 - y0, x1 - x0
+        x0, x1, y0, y1 = cx - width / 2, cx + width / 2, cy - height / 2, cy + height / 2
+        item.rect = (x0, y0, x1, y1)
+    ends = [((x0, cy), (x1, cy)), ((cx, y0), (cx, y1)), ((x1, cy), (x0, cy)), ((cx, y1), (cx, y0))]
+    item.start_point, item.end_point = ends[direction]
 
 
 def _text(element) -> str:
@@ -299,6 +383,38 @@ def _connect_loose_ends(drawing: Drawing) -> None:
             ]
             if candidates:
                 setattr(line, id_name, min(candidates)[2])
+
+
+def _connect_block_arrows(drawing: Drawing) -> None:
+    """2つの図形の間に置かれた矢印の図形を、両者を結ぶ線とみなす。"""
+    shapes = [s for s in drawing.of("shape") if s.preset not in _BLOCK_ARROWS and s.rect is not None and s.id]
+    for arrow in drawing.of("shape"):
+        if arrow.start_point is None or arrow.end_point is None or arrow.rect is None:
+            continue
+        (sx, sy), (ex, ey) = arrow.start_point, arrow.end_point
+        length = abs(ex - sx) + abs(ey - sy)
+        axis = 0 if sy == ey else 1  # 0: 横向き / 1: 縦向き
+        across = arrow.start_point[1 - axis]
+        found = []
+        for point, other in ((arrow.start_point, arrow.end_point), (arrow.end_point, arrow.start_point)):
+            outward = 1 if point[axis] > other[axis] else -1
+            candidates = []
+            for n, shape in enumerate(shapes):
+                rect = shape.rect
+                if rect is None or not rect[1 - axis] <= across <= rect[3 - axis]:
+                    continue
+                edge = rect[axis] if outward > 0 else rect[axis + 2]
+                gap = (edge - point[axis]) * outward
+                # 矢印の端が図形に少し重なる場合と、矢印の長さまで離れた場合を含める
+                if -length / 2 < gap <= max(length, _SNAP_EMU):
+                    candidates.append((abs(gap), n))
+            if candidates:
+                found.append(shapes[min(candidates)[1]])
+        if len(found) == 2 and found[0] is not found[1]:
+            arrow.kind = "connector"
+            arrow.start_id, arrow.end_id = found[0].id, found[1].id
+            arrow.end_arrow = True
+            arrow.start_arrow = arrow.preset in _TWO_WAY_ARROWS
 
 
 def _line_points(line: DrawingItem) -> List[Tuple[float, float]]:
@@ -344,3 +460,38 @@ def attach_labels(drawing: Drawing) -> Dict[int, List[DrawingItem]]:
         if near:
             labels.setdefault(min(near)[1], []).append(box)
     return labels
+
+
+def connections(drawing: Drawing) -> List[Connection]:
+    """両端の図形が分かる線を、文書内の順に返す。"""
+    shapes = {s.id: s for s in drawing.of("shape") if s.id}
+    labels = attach_labels(drawing)
+    result = []
+    for n, line in enumerate(drawing.of("connector")):
+        source, target = shapes.get(line.start_id), shapes.get(line.end_id)
+        if source is None or target is None:
+            continue
+        arrow = "-->" if line.end_arrow else "---"
+        if line.start_arrow and line.end_arrow:
+            arrow = "<-->"
+        elif line.start_arrow:
+            source, target, arrow = target, source, "-->"
+        result.append(Connection(line, source, target, arrow, labels.get(n, [])))
+    return result
+
+
+def flowchart_shapes(drawing: Drawing) -> List[DrawingItem]:
+    """フローチャートに出力する図形。フローチャートとみなせない図では空になる。
+
+    線につながっていない吹き出しやテキストボックス、文字のない図形は含めない。
+    """
+    shapes = drawing.of("shape")
+    links = connections(drawing)
+    if not links:
+        # 線が1本もなくても、フローチャート用の図形が主体なら位置関係から流れを推定する
+        parts = [s for s in shapes if not s.is_note and s.text]
+        flow = [s for s in parts if s.preset.startswith("flowChart")]
+        return parts if not drawing.of("connector") and len(parts) > 1 and len(flow) * 2 >= len(parts) else []
+    linked = {id(s) for link in links for s in (link.source, link.target)}
+    labels = {id(box) for link in links for box in link.labels}
+    return [s for s in shapes if id(s) in linked or (s.text and not s.is_note and id(s) not in labels)]

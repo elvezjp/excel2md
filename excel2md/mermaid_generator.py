@@ -5,7 +5,7 @@
 """
 
 from .drawing_index import WorkbookDrawingIndex
-from .drawing_shapes import Drawing, attach_labels
+from .drawing_shapes import Drawing, connections, flowchart_shapes
 from .output import warn
 from .table_formatting import is_code_block
 
@@ -153,35 +153,21 @@ def _nearby_cell_text(ws, bbox) -> str:
 
 
 def _shapes_to_flowchart(drawing: Drawing, ws, opts) -> Optional[str]:
-    labels = attach_labels(drawing)
-    label_boxes = {id(box) for boxes in labels.values() for box in boxes}
-    nodes: List[Dict[str, Any]] = []
-    for n, item in enumerate(drawing.of("shape")):
-        if id(item) in label_boxes:
-            continue
-        nodes.append({
-            "id": f"s{item.id}" if item.id else f"local{n}",
+    shapes = flowchart_shapes(drawing)
+    if not shapes:
+        return None
+    ids = {id(item): f"s{item.id}" if item.id else f"local{n}" for n, item in enumerate(shapes)}
+    nodes: List[Dict[str, Any]] = [
+        {
+            "id": ids[id(item)],
             "text": item.text or _nearby_cell_text(ws, item.bbox) or item.name,
             "bbox": item.bbox,
             "type": _PRESET_SHAPES.get(item.preset, "process"),
-        })
-    if not nodes:
-        return None
-
-    connectors = drawing.of("connector")
-    edges = []
-    for n, line in enumerate(connectors):
-        if not (line.start_id and line.end_id):
-            continue
-        source, target = f"s{line.start_id}", f"s{line.end_id}"
-        arrow = "-->" if line.end_arrow else "---"
-        if line.start_arrow and line.end_arrow:
-            arrow = "<-->"
-        elif line.start_arrow:
-            source, target, arrow = target, source, "-->"
-        label = "\n".join(box.text for box in labels.get(n, []))
-        edges.append((source, target, arrow, label))
-    if not connectors:
+        }
+        for item in shapes
+    ]
+    edges = [(ids[id(c.source)], ids[id(c.target)], c.arrow, c.label) for c in connections(drawing)]
+    if not edges:
         # 線が1本も無い図だけ、上下の位置関係から流れを推定する
         edges = [(e["from"], e["to"], "-.->", "inferred") for e in _v14_infer_edges(nodes, [])]
 

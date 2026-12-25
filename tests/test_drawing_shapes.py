@@ -91,8 +91,10 @@ class TestConnectors:
         )
         lines = mermaid_lines(path)
         assert '_ -->|"はい"| B' in lines and '_ -->|"いいえ"| C' in lines
-        assert any('"注記"' in line for line in lines)
-        assert not any('["はい"]' in line for line in lines)
+        assert not any("注記" in line or '["はい"]' in line for line in lines)
+        text = convert(path, "--mermaid-enabled")
+        assert "### 図形\n\n- A1: 注記\n" in text
+        assert "変換できなかった要素" not in text
 
 
 class TestNodes:
@@ -105,10 +107,76 @@ class TestNodes:
         assert lines[1:6] == ['N0{{"N0"}}', 'N1[/"N1"/]', 'N2[("N2")]', 'N3[["N3"]]', 'N4(("N4"))']
 
     def test_reserved_id_and_line_break(self, tmp_path):
-        path = save_with_drawing(tmp_path / "e.xlsx", anchor(shape(2, "end")), anchor(shape(3, "1行目\n2行目")))
+        path = save_with_drawing(tmp_path / "e.xlsx", anchor(shape(2, "end")), anchor(shape(3, "1行目\n2行目")),
+                                  anchor(connector(4, 2, 3)))
         lines = mermaid_lines(path)
         assert 'end_["end"]' in lines
         assert '_1_2_["1行目<br/>2行目"]' in lines
+
+
+class TestBlockArrows:
+    @pytest.mark.parametrize("preset, options, expected", [
+        ("rightArrow", "", "左 → 右"), ("leftArrow", "", "右 → 左"), ("leftRightArrow", "", "左 ↔ 右"),
+        ("rightArrow", 'flipH="1"', "右 → 左"), ("rightArrow", 'rot="10800000"', "右 → 左"),
+    ])
+    def test_between_two_shapes(self, tmp_path, preset, options, expected):
+        arrow = shape(4, "送付", 3, 0, 2, 2, preset).replace("<a:xfrm ", f"<a:xfrm {options}")
+        path = save_with_drawing(
+            tmp_path / "b.xlsx", anchor(shape(9, "全体の枠", -1, -1, 12, 6)),
+            anchor(shape(2, "左")), anchor(shape(3, "右", 6, 0), 6), anchor(arrow, 3),
+        )
+        assert f"- {expected}（送付）\n" in convert(path)
+
+    def test_rotated_to_vertical(self, tmp_path):
+        # 幅4・高さ1の矢印を90度回すと、中心 (1, 5) のまま縦に y=3..7 を占める
+        arrow = shape(4, "", -1, 4.5, 4, 1, "rightArrow").replace("<a:xfrm ", '<a:xfrm rot="5400000"').replace(".0\"", '"')
+        path = save_with_drawing(tmp_path / "v.xlsx", anchor(shape(2, "上")), anchor(shape(3, "下", 0, 8), 0, 8), anchor(arrow))
+        assert mermaid_lines(path)[-1] == "_ --> __2"
+
+    def test_alone(self, tmp_path):
+        path = save_with_drawing(
+            tmp_path / "a.xlsx", anchor(shape(2, "説明")), anchor(shape(3, "", 3, 0, 2, 2, "rightArrow"), 3))
+        text = convert(path)
+        assert "- A1: 説明" in text and "つながり" not in text
+        assert "> - 文字のない図形 1件（「図形 3」 D1）" in text
+
+
+class TestNotes:
+    def _callout(self, preset, *adjust, extra=""):
+        guides = "".join(f'<a:gd name="adj{n}" fmla="val {value}"/>' for n, value in enumerate(adjust, 1))
+        return shape(2, "必須項目です", 0, 0, 10, 2, preset).replace(
+            f'<a:prstGeom prst="{preset}"/>', f'<a:prstGeom prst="{preset}"><a:avLst>{guides}</a:avLst></a:prstGeom>',
+        ).replace("<a:xfrm ", f"<a:xfrm {extra}")
+
+    # 図形は A1 から幅 1,000,000・高さ 200,000 EMU。標準の列幅は 609,600、行の高さは 190,500 EMU
+    @pytest.mark.parametrize("callout, cell", [
+        (("wedgeRectCallout", 100000, 250000), "C4"),  # 中心から右へ 1.0 倍、下へ 2.5 倍
+        (("borderCallout1", 50000, 0, 300000, 150000), "C4"),
+        (("borderCallout2", 0, 0, 0, 0, 300000, 100000), "B4"),
+    ])
+    def test_callout_points_at_a_cell(self, tmp_path, callout, cell):
+        path = save_with_drawing(tmp_path / "c.xlsx", anchor(self._callout(*callout)))
+        assert f"- A1（{cell} への吹き出し）: 必須項目です\n" in convert(path)
+
+    def test_callout_points_at_a_picture(self, tmp_path):
+        path = save_with_drawing(
+            tmp_path / "p.xlsx", anchor(self._callout("wedgeRectCallout", 0, 250000)),
+            anchor(picture(3, "rId1", 4, 4, 4, 4), 4, 4), images=[PNG],
+        )
+        assert "「図 3」 への吹き出し）: 必須項目です" in convert(path)
+
+    def test_no_flowchart_is_made_from_notes(self, tmp_path):
+        path = save_with_drawing(
+            tmp_path / "n.xlsx", anchor(shape(2, "説明1", text_box=True)), anchor(shape(3, "説明2", 0, 5), 0, 5))
+        text = convert(path, "--mermaid-enabled")
+        assert "```mermaid" not in text
+        assert "- A1: 説明1\n- A6: 説明2\n" in text
+
+    def test_flow_is_guessed_only_from_flowchart_shapes(self, tmp_path):
+        path = save_with_drawing(
+            tmp_path / "g.xlsx", anchor(shape(2, "A", preset="flowChartProcess")),
+            anchor(shape(3, "B", 0, 5, preset="flowChartProcess"), 0, 5))
+        assert mermaid_lines(path)[-1] == "A -.->|inferred| B"
 
 
 class TestUnconverted:
@@ -125,15 +193,15 @@ class TestUnconverted:
     def test_reported_in_body_and_stderr(self, tmp_path, capsys):
         path = self._book(tmp_path)
         text = convert(path)
-        assert "> - 図形 2件（「開始」 A1、「終了」 A6）\n> - 線 1件\n" in text
+        assert "### 図形\n\n- A1: 開始\n- A6: 終了\n\nつながり:\n\n- 開始 → 終了\n" in text
         assert "> - SmartArt 1件（「組織図」 D4）" in text
         err = capsys.readouterr().err
-        assert "not converted: 図形 2件" in err and "--mermaid-enabled" in err
+        assert "not converted: SmartArt 1件" in err
 
     def test_converted_shapes_are_not_reported(self, tmp_path):
         path = self._book(tmp_path)
         text = convert(path, "--mermaid-enabled")
-        assert "図形 2件" not in text and "SmartArt 1件" in text
+        assert "### 図形" not in text and "SmartArt 1件" in text
         result = verify_csv_markdown(str(path), str(tmp_path / "u_csv.md"))
         assert result["validation"]["status"] == "OK", result["validation"]
 

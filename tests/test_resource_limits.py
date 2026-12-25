@@ -31,7 +31,7 @@ def book(tmp_path):
 
 
 @pytest.mark.parametrize("member", ["xl/worksheets/sheet1.xml", "xl/workbook.xml", "xl/styles.xml"])
-@pytest.mark.parametrize("padding", [b"", b"<!--" + b"x" * 200_000 + b"-->"])
+@pytest.mark.parametrize("padding", [b"", b"<!--" + b"x" * 200_000 + b"-->"], ids=["short", "long"])
 def test_dtd_is_rejected(book, member, padding):
     dtd = padding + b'<!DOCTYPE x [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]>'
 

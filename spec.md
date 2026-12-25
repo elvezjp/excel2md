@@ -43,6 +43,7 @@ excel2md/
 ├── plain_markdown.py     # 標準Markdownの生成
 ├── table_formatting.py   # GFMテーブルの生成・ソースコードの判定
 ├── drawing_shapes.py     # DrawingML（図形・画像等）の解析
+├── shapes_text.py        # 図形の文字とつながりの出力
 ├── attachments.py        # グラフ・SmartArt・コメントの出力
 ├── unconverted.py        # 未変換要素の報告
 ├── number_format.py      # Excel表示形式の反映
@@ -67,6 +68,8 @@ cli.py
         ├─→ mermaid_generator.py
         │     ├─→ table_formatting.py
         │     └─→ drawing_index.py
+        ├─→ shapes_text.py
+        │     └─→ drawing_shapes.py
         ├─→ image_extraction.py
         │     └─→ drawing_index.py
         ├─→ drawing_index.py
@@ -88,6 +91,7 @@ cli.py
 | plain_markdown.py | まとまりごとの標準Markdownの生成（見出し、段落、箇条書き、表、リンク、脚注） |
 | table_formatting.py | GFMテーブルの生成、ソースコードの判定 |
 | mermaid_generator.py | Mermaidコードの生成（図形検出、ヒューリスティック検出対応） |
+| shapes_text.py | フローチャートに含めない図形の文章化（文字、吹き出しの指す先、線でのつながり） |
 | image_extraction.py | DrawingML解析による画像抽出 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
 | csv_export.py | CSV形式Markdown出力、検証用メタデータ生成 |
@@ -484,7 +488,12 @@ DrawingMLの図形（Shape）とコネクタ（Connector）を解析してMermai
 - 向きは矢じりに従う（終点側 `-->`、始点側は向きを逆にした `-->`、両側 `<-->`、なし `---`）
 - 図形に接続されていない端は、約4mm以内にある図形へ接続する（重なる場合は小さい図形を優先）
 - 線のすぐ近くにある20文字以内のテキストボックスは、その線のラベルとする
-- 接続線が1本もない図に限り、上下の位置関係から推定した流れを `-.->|inferred|` で出力する
+- 2つの図形の間に置かれたブロック矢印（右矢印、下矢印、左右矢印など）は、両者をつなぐ線とみなし、中の文字をラベルとする
+
+**フローチャートに含める図形**
+- 線でつながった図形と、文字のある図形を含める
+- 線につながっていないテキストボックスと吹き出しは含めず、文章として出力する（§7.4）
+- 接続線が1本もない図は、フローチャート用の図形（flowChart で始まる種類）が半分以上の場合に限り、上下の位置関係から推定した流れを `-.->|inferred|` で出力する。それ以外はすべて文章として出力する
 
 **図形タイプマッピング**
 
@@ -551,16 +560,18 @@ group列が指定され、mermaid_group_column_behavior="subgraph"の場合、�
 シートに次の要素があり、出力に含められなかった場合は、件数・名前・位置を標準エラー出力の警告と、
 シートのCSVブロックの後（通常Markdownではシートの冒頭）の引用で知らせる。
 
-- 図形と接続線（shapesモードのMermaid変換を行わなかった場合）、つながる図形が分からない接続線
+- 文字がなく、線でもつながっていない図形
+- つながる図形が分からない接続線
 - グラフ、SmartArt、その他の描画オブジェクト
 - 画像（image_extraction=false の場合、および実体を参照できない場合）
 
-### 7.4 グラフ・SmartArt・コメント
+### 7.4 図形の文章・グラフ・SmartArt・コメント
 
 シートの内容の後に、次の順で出力する。CSV Markdownと通常Markdownで共通。
 
 | 対象 | 出力 |
 |------|------|
+| 図形 | `### 図形` と、`- A1: 文字` の一覧。吹き出しは先端の指すセルや図形を `- A1（C4 への吹き出し）: 文字` のように示す。線でのつながりは `- 開始 → 終了（ラベル）` の形で示す。Mermaidに出力した図形は除く |
 | グラフ | `### グラフ: タイトル（種類）`、軸の名前、項目と系列の値の表。値はファイル内の控えを使い、なければ参照先のセルから読む。項目名が異なる系列は表を分ける |
 | SmartArt | `### SmartArt: 名前` と、親子関係に沿った入れ子の箇条書き |
 | コメント | `### コメント` と、`- A1（作成者）: 本文` の一覧。スレッド形式の返信も含む。印刷領域の外は除く |
@@ -721,7 +732,7 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | test_converter.py | Pythonからの変換 |
 | test_csv_markdown.py | CSV Markdown出力 |
 | test_drawing_index.py | 図形情報の読み取り |
-| test_drawing_shapes.py | 図形・接続線の解釈 |
+| test_drawing_shapes.py | 図形・接続線の解釈、図形の文章化 |
 | test_formulas.py | 数式 |
 | test_hyperlink.py | ハイパーリンク |
 | test_image_extraction.py | 画像抽出 |

@@ -27,38 +27,30 @@ def _describe(label: str, items: List[DrawingItem]) -> str:
     return f"{label} {len(items)}件" + (f"（{listed}）" if listed else "")
 
 
-def describe_unconverted(
-    drawing: Drawing, *, shapes_converted: bool, images_converted: bool, converted: Iterable[DrawingItem] = ()
-) -> List[str]:
+def describe_unconverted(drawing: Drawing, *, images_converted: bool, converted: Iterable[DrawingItem] = ()) -> List[str]:
     """出力に含まれない要素を、種類ごとに1文ずつ返す。
 
     Args:
         drawing: シートの描画オブジェクト
-        shapes_converted: 図形を Mermaid に変換したか
         images_converted: 画像を出力したか
-        converted: 個別に変換できた要素 (グラフと SmartArt)
+        converted: 出力に含めた図形・線・グラフ・SmartArt
     """
     done = {id(item) for item in converted}
-    report = []
-    connectors = drawing.of("connector")
-    if shapes_converted:
-        loose = [c for c in connectors if not (c.start_id and c.end_id)]
-        if loose:
-            report.append(_describe("つながる図形が分からない線", loose))
-    else:
-        shapes = drawing.of("shape")
-        if shapes:
-            report.append(_describe("図形", shapes))
-        if connectors:
-            report.append(f"線 {len(connectors)}件")
+
+    def rest(kind: str) -> List[DrawingItem]:
+        return [item for item in drawing.of(kind) if id(item) not in done]
+
     pictures = drawing.of("picture")
     if images_converted:
         pictures = [p for p in pictures if not p.rel_id or not p.cell]
+    report = []
     for label, items in (
+        ("文字のない図形", rest("shape")),
+        ("つながる図形が分からない線", rest("connector")),
         ("画像", pictures),
-        ("グラフ", [item for item in drawing.of("chart") if id(item) not in done]),
-        ("SmartArt", [item for item in drawing.of("diagram") if id(item) not in done]),
-        ("その他のオブジェクト", drawing.of("other")),
+        ("グラフ", rest("chart")),
+        ("SmartArt", rest("diagram")),
+        ("その他のオブジェクト", rest("other")),
     ):
         if items:
             report.append(_describe(label, items))
