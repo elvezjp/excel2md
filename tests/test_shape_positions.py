@@ -3,6 +3,7 @@
 仕様書参照: spec_appendix.md §C.4.6
 図形の座標はピクセル。列幅と行の高さは既定値 (列61px、行20px) のまま使う。
 """
+import openpyxl
 import pytest
 
 from tests.test_drawing_shapes import SOLID_LINE, group, label, line, shape, to_mermaid  # noqa: F401
@@ -140,3 +141,11 @@ def test_command_line_option(tmp_path):
     assert ConversionConfig().to_opts_dict()["mermaid_shape_positions"] is False
     assert build_argparser().parse_args(["a.xlsx"]).mermaid_shape_positions is False
     assert build_argparser().parse_args(["a.xlsx", "--mermaid-shape-positions"]).mermaid_shape_positions is True
+
+
+def test_read_only_warns_and_keeps_the_diagram(to_mermaid, monkeypatch, capsys):  # noqa: F811
+    load = openpyxl.load_workbook
+    monkeypatch.setattr(openpyxl, "load_workbook", lambda path: load(path, read_only=True))
+    out = to_mermaid(shape(2, "A", 0, 0), mermaid_shape_positions=True)
+    assert 's2["A"]' in out and "図形の位置" not in out
+    assert "not available with --read-only" in capsys.readouterr().err

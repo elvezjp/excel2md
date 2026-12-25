@@ -157,7 +157,7 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | `--mermaid-detect-mode` | shapes | Detection mode: `shapes`, `column_headers`, `heuristic` |
 | `--mermaid-direction` | TD | Flowchart direction: `TD`, `LR`, `BT`, `RL` |
 | `--mermaid-keep-source-table` | true | Output original table along with Mermaid |
-| `--mermaid-shape-positions` | false | After the Mermaid block, describe each shape's cell range, enclosed shapes, callout target, and color (with `--mermaid-enabled` in `shapes` mode) |
+| `--mermaid-shape-positions` | false | After the Mermaid block, describe each shape's cell range, enclosed shapes, callout target, and color (with `--mermaid-enabled` in `shapes` mode; not available with `--read-only`) |
 
 ### Table Processing
 

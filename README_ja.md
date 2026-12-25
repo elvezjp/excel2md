@@ -155,7 +155,7 @@ uv sync
 | `--mermaid-detect-mode` | shapes | 検出モード: `shapes`, `column_headers`, `heuristic` |
 | `--mermaid-direction` | TD | フローチャート方向: `TD`, `LR`, `BT`, `RL` |
 | `--mermaid-keep-source-table` | true | 元のテーブルもMermaidと一緒に出力 |
-| `--mermaid-shape-positions` | false | 図形ごとのセル範囲、枠の中の図形、吹き出しの先、色などをMermaidの後に出力（`--mermaid-enabled`の`shapes`モードで有効） |
+| `--mermaid-shape-positions` | false | 図形ごとのセル範囲、枠の中の図形、吹き出しの先、色などをMermaidの後に出力（`--mermaid-enabled`の`shapes`モードで有効。`--read-only`では出力されない） |
 
 ### テーブル処理
 

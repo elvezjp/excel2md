@@ -200,6 +200,9 @@ def describe_positions(ws, shapes: List[Shape], names: List[str], cells: Dict[Tu
         names: shapes と同じ順の、Mermaidでの呼び名
         cells: 空でないセルの文字。キーは0から始まる (行, 列)
     """
+    if not hasattr(ws, "column_dimensions"):
+        # 列幅が分からないまま既定値で求めると、違うセルを書いてしまう
+        raise ValueError("column widths are not available with --read-only")
     grid = _CellGrid(ws, shapes)
     by_row: Dict[int, List[int]] = {}
     for row, column in cells:
