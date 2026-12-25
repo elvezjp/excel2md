@@ -14,9 +14,12 @@ import zipfile
 from dataclasses import dataclass, field
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
+from openpyxl.formula.translate import Translator
 from openpyxl.styles.numbers import BUILTIN_FORMATS, is_date_format
+from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH
 
+from .cell_utils import data_table_formula
 from .drawing_index import resolve_target
 from .drawing_shapes import iter_shapes
 from .number_format import JAPANESE_BUILTIN_FORMATS, serial_to_date
@@ -35,6 +38,7 @@ class OriginalValue:
     text: str
     number_format: str = "General"
     is_iso: bool = False  # 日時が通し番号ではなく ISO 8601 の文字で保存されているか
+    formula: Optional[str] = None
 
 
 @dataclass
@@ -88,6 +92,7 @@ class OriginalWorkbook:
         sheet = OriginalSheet(name, print_area=self._print_areas.get(name))
         path = self._paths[name]
         relations = {i: (kind, target) for i, kind, target in self._relationships(path)}
+        self._shared_formulas: Dict[str, Translator] = {}
         row_number = 0
         with self._zip.open(path) as stream:
             for _, element in ET.iterparse(stream):
@@ -152,8 +157,27 @@ class OriginalWorkbook:
             reference = cell.get("r")
             column = _column_number(reference.rstrip("0123456789")) if reference else column + 1
             value = self._read_cell(cell)
+            formula = self._read_formula(cell, f"{get_column_letter(column)}{row_number}")
+            if formula is not None:
+                value = value or OriginalValue("string", "")
+                value.formula = formula
             if value is not None:
                 values[row_number, column] = value
+
+    def _read_formula(self, cell: ET.Element, address: str) -> Optional[str]:
+        formula = next((child for child in cell if _local(child.tag) == "f"), None)
+        if formula is None:
+            return None
+        if formula.get("t") == "dataTable":
+            return data_table_formula(formula.attrib)
+        if formula.get("t") == "shared":
+            # 数式は最初のセルだけにあり、ほかのセルでは参照をずらして使う
+            index = formula.get("si")
+            if formula.text:
+                self._shared_formulas[index] = Translator(f"={formula.text}", address)
+            elif index in self._shared_formulas:
+                return self._shared_formulas[index].translate_formula(address)
+        return f"={formula.text or ''}"
 
     def _read_cell(self, cell: ET.Element) -> Optional[OriginalValue]:
         kind = cell.get("t", "n")

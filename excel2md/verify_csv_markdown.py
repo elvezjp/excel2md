@@ -39,7 +39,7 @@ _SETTINGS = (
     "date_format_override", "date_default_format", "numeric_thousand_sep", "percent_format",
     "currency_symbol", "percent_divide_100", "max_sheet_count", "mermaid_enabled",
     "mermaid_detect_mode", "csv_apply_merge_policy", "csv_normalize_values", "image_extraction",
-    "excel_number_format", "locale", "hidden_policy",
+    "excel_number_format", "locale", "hidden_policy", "value_mode",
 )
 
 # 省かれる情報の種類と、その説明
@@ -173,7 +173,10 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
     checked = 0
     omissions: Dict[str, List[Tuple[int, int]]] = {}
 
-    inside = {cell: v for cell, v in original.values.items()
+    values = original.values
+    if opts["value_mode"] == "formula":
+        values = {cell: OriginalValue("string", v.formula) if v.formula else v for cell, v in values.items()}
+    inside = {cell: v for cell, v in values.items()
               if top <= cell[0] <= bottom and left <= cell[1] <= right}
     if rows is None:
         errors.append("シートが出力されていない")
@@ -199,7 +202,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                 linked = linked or (spread and corner in original.links
                                     and corner[0] >= top and corner[1] >= left)
             if cell in hidden:
-                if value is not None and corner in (None, cell):
+                if value is not None and value.text.strip() and corner in (None, cell):
                     hidden_values.append(cell)
                 value, linked = None, False
             expected, omitted = "", None

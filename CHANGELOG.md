@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `--split-by-sheet`, sheets with similar names such as `Spec(1)` and `Spec.1.` overwrote each other's file and only one was left. A number such as `_2` is now added from the second one on. Image file names are fixed in the same way
 - Print areas given as whole columns (`$A:$C`) or whole rows (`$1:$5`) were ignored and the whole used range was output. With `--read-only`, every print area was ignored. Both are fixed
 - `--hidden-policy exclude` had no effect on CSV Markdown. The values in hidden rows and columns are now left empty, and the rows and columns themselves are kept. When adjacent columns were hidden together, only the first one was excluded; this is fixed for standard Markdown too
+- `--value-mode formula` wrote the calculated results instead of the formulas. This is fixed
 - Converting a workbook with a chart sheet stopped with an error. The other sheets are converted now, and the chart sheets that were not converted are named in the output and in a warning
 - Dates stored with the built-in Japanese formats (such as `yyyy年m月d日`), and formats showing only the weekday or the Japanese era year, were written as serial numbers such as `46113`. They are now written like other dates (`2026-04-01`)
 - Fixed the CSV code block being closed early by a row containing only backticks

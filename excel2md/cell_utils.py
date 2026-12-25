@@ -10,6 +10,7 @@ import unicodedata
 from typing import Any, Dict, Optional
 
 from openpyxl.utils.datetime import WINDOWS_EPOCH
+from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 
 from .number_format import JAPANESE_BUILTIN_FORMATS, DisplayText, display_text, serial_to_date
 
@@ -218,11 +219,30 @@ def number_format_of(cell) -> str:
     return code
 
 
+def data_table_formula(attributes: Dict[str, Any]) -> str:
+    """データテーブル (What-If分析) の数式。Excelが表示する形にする。"""
+    first, second = attributes.get("r1") or "", attributes.get("r2") or ""
+    if attributes.get("dt2D") in ("1", "true"):
+        return f"=TABLE({first},{second})"
+    return f"=TABLE({first},)" if attributes.get("dtr") in ("1", "true") else f"=TABLE(,{first})"
+
+
+def formula_text(value: Any) -> str:
+    """数式のセルの値を文字にする。"""
+    if isinstance(value, ArrayFormula):
+        return value.text or ""
+    if isinstance(value, DataTableFormula):
+        return data_table_formula(vars(value))
+    return str(value)
+
+
 def format_value(cell, opts) -> str:
     """Display value with basic formatting."""
     v = cell.value
     if v is None:
         return ""
+    if cell.data_type == "f":
+        return formula_text(v)
     if opts.get("excel_number_format", False) and cell.data_type != "e":
         shown = format_as_excel(v, number_format_of(cell), opts, cell.parent.parent.epoch)
         if shown is not None:

@@ -20,14 +20,14 @@ _PRINT_AREA_RANGE = re.compile(
     r"\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|(?P<columns>\$?[A-Z]{1,3}:\$?[A-Z]{1,3})|(?P<rows>\$?\d+:\$?\d+)")
 
 
-def load_workbook_safe(path, read_only=False):
+def load_workbook_safe(path, read_only=False, data_only=True):
     try:
         from openpyxl import load_workbook
         # read_only=False で fill 等のスタイル参照を確実化
         with warnings.catch_warnings():
             # 列全体などの印刷領域は _restore_print_areas() で読む
             warnings.filterwarnings("ignore", message="Print area cannot be set")
-            wb = load_workbook(filename=path, read_only=read_only, data_only=True)
+            wb = load_workbook(filename=path, read_only=read_only, data_only=data_only)
     except Exception as e:
         # Issue #36: ライブラリ利用者のプロセスを sys.exit で落とさず、例外で伝播する。
         # CLI 経路では cli.main() がこの例外を catch して exit code 2 に翻訳する。

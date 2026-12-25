@@ -38,7 +38,7 @@ def run(input_path: str, output_path: Optional[str], args):
     config = args if isinstance(args, ConversionConfig) else ConversionConfig.from_args(args)
 
     # ワークブック読み込み
-    wb = load_workbook_safe(input_path, read_only=config.read_only)
+    wb = load_workbook_safe(input_path, read_only=config.read_only, data_only=config.value_mode != "formula")
     sheets = wb.sheetnames
 
     split_by_sheet = config.split_by_sheet

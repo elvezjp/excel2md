@@ -151,7 +151,7 @@ cli.py
 
 | オプション | 既定値 | 説明 |
 |-----------|--------|------|
-| value_mode | display | 値取得モード（display / formula / both） |
+| value_mode | display | 値取得モード（display / formula / both）。formulaは、数式のあるセルに、計算結果ではなく数式（`=A1*2` など）を出力する |
 | merge_policy | top_left_only | 結合セル処理（top_left_only / repeat / expand / warn） |
 | strip_whitespace | true | 前後空白の除去 |
 | date_format_override | なし | 日付フォーマット強制指定 |
@@ -752,6 +752,7 @@ excel2md/
     ├── test_shape_positions.py  # 図形の位置の説明関連
     ├── test_shape_svg.py        # 図形の確認用SVG関連
     ├── test_chart_sheets.py     # グラフだけのシート関連
+    ├── test_value_mode.py       # 数式の出力関連
     ├── test_hidden_policy.py    # 非表示の行と列関連
     ├── test_sheet_file_names.py # シートごとのファイル名関連
     ├── test_print_areas_and_images.py     # 印刷領域の統合、画像リンク関連
