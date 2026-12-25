@@ -473,7 +473,7 @@ def test_table_labels_with_symbols_do_not_break_the_diagram(tmp_path):
     import openpyxl
     from excel2md import convert_to_markdown
     workbook = openpyxl.Workbook()
-    for row in [["From", "To", "Label", "Group"], ["a", "end", "OK(はい)", "G(1)"], ["a", 'b"c"', "次へ", ""], ["b", "a", "x|y", ""]]:
+    for row in [["From", "To", "Label", "Group"], ["a", "end", "OK(はい)", "G(1)"], ["a", 'b"c"', "次へ", ""], ["b", "a", "x|y", ""], ["b", "二行\nの名前", "上\n下", ""]]:
         workbook.active.append(row)
     workbook.save(tmp_path / "book.xlsx")
     out = convert_to_markdown(str(tmp_path / "book.xlsx"), csv_markdown_enabled=False, mermaid_enabled=True,
@@ -481,3 +481,4 @@ def test_table_labels_with_symbols_do_not_break_the_diagram(tmp_path):
     assert 'subgraph "G(1)"' in out and 'end_["end"]' in out and 'a -->|"OK(はい)"| end_' in out
     assert '["b&quot;c&quot;"]' in out and "a -->|次へ| b_c_" in out
     assert 'b -->|"x|y"| a' in out
+    assert '["二行\nの名前"]' in out and 'b -->|"上\n下"| ' in out

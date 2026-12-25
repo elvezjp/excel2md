@@ -505,7 +505,7 @@ def build_mermaid(md_rows, opts, colmap):
         text = str(text or "")
         if opts.get("markdown_escape_level", "safe") != "minimal":
             text = _re.sub(r"\\(.)", r"\1", text)
-        return text.replace("\\|", "|")
+        return text.replace("\\|", "|").replace("<br>", "\n")
 
     def plain_or_quoted(text):
         """記号を含む文字は、Mermaidの文法エラーになるため引用符で囲む。"""
