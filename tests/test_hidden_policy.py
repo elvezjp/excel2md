@@ -10,7 +10,7 @@ from excel2md.verify_csv_markdown import verify_csv_markdown
 @pytest.fixture
 def convert(tmp_path):
     def run(edit, **options):
-        """A1:F4 の各セルに番地を入れ、C〜E列と3行目を非表示にしたブックを変換する。"""
+        """A1:F4 の各セルに、そのセルの番地を入れ、C〜E列と3行目を非表示にしたブックを変換する。"""
         workbook = openpyxl.Workbook()
         sheet = workbook.active
         for row in sheet["A1:F4"]:

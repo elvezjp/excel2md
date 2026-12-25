@@ -25,7 +25,7 @@ def new(text):
 @pytest.fixture
 def convert(tmp_path):
     def run(cells, struck=(), edit=None, sheets=("表",), shared=False, status="OK", **options):
-        """cells は最初のシートの値、struck はセル全体に取り消し線を付ける番地。"""
+        """cells は最初のシートの値、struck はセル全体に取り消し線を付けるセルの番地。"""
         workbook = openpyxl.Workbook()
         workbook.active.title = sheets[0]
         for name in sheets[1:]:

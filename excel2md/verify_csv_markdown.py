@@ -361,7 +361,7 @@ def _formula_errors(expected: List[str], actual: List[str]) -> List[str]:
         if listed[0].get(address) != listed[1].get(address):
             original, output = (f"「{shorten_text(lines[address])}」" if address in lines else "なし" for lines in listed)
             errors.append(f"{address}の数式が違う: 原本{original}、出力{output}")
-    return errors or ["数式の一覧の件数、並び、または左上の番地が違う"]
+    return errors or ["数式の一覧の件数、並び、または左上のセルの番地が違う"]
 
 
 def _hidden_cells(original: OriginalSheet, area: Area) -> Set[Tuple[int, int]]:

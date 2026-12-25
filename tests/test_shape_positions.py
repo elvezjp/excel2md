@@ -81,7 +81,7 @@ def test_callout_tip_points_to_a_shape(positions):
 
 def test_ranges_are_right_even_if_the_book_font_widens_columns(positions):
     # 標準フォントの違いで、列の実際の幅が72pxになっているブック。
-    # グループ内の図形にはセル番地がないため、他の図形のアンカーから求める
+    # グループ内の図形にはセルの番地がないため、他の図形のアンカーから求める
     wide = shape(2, "目印", 720, 0, 144, 40)
     inner = group(648, 0, 60, 20, (648, 0, 60, 20), shape(3, "中", 648, 0, 60, 20))
     out = positions(wide, inner, corners={0: (10, 0)}, ends={0: (12, 2)})

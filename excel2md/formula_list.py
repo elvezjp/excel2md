@@ -21,7 +21,7 @@ LABEL = "- **数式**: "
 def formula_lines(formulas: Dict[Cell, str], area: Area = None) -> List[str]:
     """最初に件数、続けてセルごとの `D2: =B2*C2`。数式がなければ空のリスト。
 
-    area はCSVの範囲。CSVがA1から始まらない場合は、左上の番地も書く。
+    area はCSVの範囲。CSVがA1から始まらない場合は、左上のセルの番地も書く。
     """
     if not formulas:
         return []

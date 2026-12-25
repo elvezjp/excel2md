@@ -118,7 +118,7 @@ def a1_from_rc(r: int, c: int) -> str:
 
 
 def csv_origin_note(area) -> str:
-    """CSVがA1から始まらない場合に、番地とCSVの位置を対応させるための説明。"""
+    """CSVがA1から始まらない場合に、セルの番地とCSVの位置を対応させるための説明。"""
     return "" if tuple(area[:2]) == (1, 1) else f"（CSVの左上は{a1_from_rc(*area[:2])}）"
 
 
