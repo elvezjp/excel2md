@@ -1,0 +1,319 @@
+# -*- coding: utf-8 -*-
+"""DrawingML図形の読み取りと、線のつながりの解決。
+
+仕様書参照: spec_appendix.md §C.4
+
+Excelの線は、図形に接続されている場合 (stCxn / endCxn) と、図形の近くに置かれて
+いるだけの場合がある。後者は端点の位置からつながり先を求め、位置だけで判断した
+ことを `inferred` で示す。1つに決められないときは推測せず、不明のまま返す。
+"""
+
+import math
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Iterator, List, Optional, Set, Tuple
+
+from .image_extraction import _DRAWINGML_NS
+
+Point = Tuple[float, float]
+Transform = Callable[[Point], Point]
+
+_XDR = "{%s}" % _DRAWINGML_NS["xdr"]
+
+_EMU_PER_PIXEL = 9525
+# 線の端が図形に「触れている」とみなす距離
+_ENDPOINT_TOLERANCE = 10 * _EMU_PER_PIXEL
+# 文字が線の「そばにある」とみなす、文字の枠から線までの距離
+_LABEL_TOLERANCE = 15 * _EMU_PER_PIXEL
+# 2番目に近い線がこの倍率より近ければ、どちらの線の文字か決められないとみなす
+_LABEL_AMBIGUITY_RATIO = 1.5
+
+
+@dataclass
+class Shape:
+    """線以外の図形。rect は (左, 上, 右, 下) で単位はEMU。"""
+    element: ET.Element
+    id: str
+    rect: Optional[Tuple[float, float, float, float]]
+
+
+@dataclass
+class Line:
+    """線。path は始点から終点までの折れ線で、位置情報が無ければ空。"""
+    start_id: Optional[str]
+    end_id: Optional[str]
+    start_arrow: bool
+    end_arrow: bool
+    path: List[Point]
+    inferred: bool = False
+    labels: List[str] = field(default_factory=list)
+
+    @property
+    def has_arrow(self) -> bool:
+        return self.start_arrow or self.end_arrow
+
+    @property
+    def is_resolved(self) -> bool:
+        return self.start_id is not None and self.end_id is not None
+
+
+def iter_shapes(root: ET.Element) -> Iterator[Tuple[ET.Element, ET.Element, Transform, bool]]:
+    """図形と線を、グループの中も含めて (要素, アンカー, 座標変換, グループ内か) で返す。"""
+    anchors = (root.findall(".//xdr:twoCellAnchor", _DRAWINGML_NS)
+               + root.findall(".//xdr:oneCellAnchor", _DRAWINGML_NS))
+    for anchor in anchors:
+        yield from _walk(anchor, anchor, lambda p: p, False)
+
+
+def _walk(parent, anchor, transform, in_group):
+    for child in parent:
+        if child.tag in (_XDR + "sp", _XDR + "cxnSp"):
+            yield child, anchor, transform, in_group
+        elif child.tag == _XDR + "grpSp":
+            yield from _walk(child, anchor, _group_transform(child, transform), True)
+
+
+def _xfrm_values(xfrm, off_tag="a:off", ext_tag="a:ext"):
+    off = xfrm.find(off_tag, _DRAWINGML_NS)
+    ext = xfrm.find(ext_tag, _DRAWINGML_NS)
+    if off is None or ext is None:
+        return None
+    return (float(off.get("x", 0)), float(off.get("y", 0)),
+            float(ext.get("cx", 0)), float(ext.get("cy", 0)))
+
+
+def _box_transform(xfrm, x, y, w, h) -> Transform:
+    """反転してから回転する。どちらも枠の中心が基準。"""
+    flip_h = xfrm.get("flipH") in ("1", "true")
+    flip_v = xfrm.get("flipV") in ("1", "true")
+    angle = math.radians(float(xfrm.get("rot", 0)) / 60000)
+    cx, cy = x + w / 2, y + h / 2
+
+    def apply(p: Point) -> Point:
+        dx, dy = p[0] - cx, p[1] - cy
+        if flip_h:
+            dx = -dx
+        if flip_v:
+            dy = -dy
+        return (cx + dx * math.cos(angle) - dy * math.sin(angle),
+                cy + dx * math.sin(angle) + dy * math.cos(angle))
+    return apply
+
+
+def _group_transform(group, outer: Transform) -> Transform:
+    xfrm = group.find("xdr:grpSpPr/a:xfrm", _DRAWINGML_NS)
+    box = _xfrm_values(xfrm) if xfrm is not None else None
+    child_box = _xfrm_values(xfrm, "a:chOff", "a:chExt") if xfrm is not None else None
+    if box is None or child_box is None:
+        return outer
+    x, y, w, h = box
+    child_x, child_y, child_w, child_h = child_box
+    scale_x = w / child_w if child_w else 1.0
+    scale_y = h / child_h if child_h else 1.0
+    turn = _box_transform(xfrm, x, y, w, h)
+    return lambda p: outer(turn((x + (p[0] - child_x) * scale_x,
+                                 y + (p[1] - child_y) * scale_y)))
+
+
+def _map_points(element, transform: Transform, unit_points: List[Point]) -> List[Point]:
+    """図形の枠を (0,0)-(1,1) とした点を、シート上の座標に変換する。"""
+    xfrm = element.find("xdr:spPr/a:xfrm", _DRAWINGML_NS)
+    box = _xfrm_values(xfrm) if xfrm is not None else None
+    if box is None or (box[2] == 0 and box[3] == 0):
+        return []
+    x, y, w, h = box
+    turn = _box_transform(xfrm, x, y, w, h)
+    return [transform(turn((x + ux * w, y + uy * h))) for ux, uy in unit_points]
+
+
+def shape_rect(element, transform: Transform):
+    points = _map_points(element, transform, [(0, 0), (1, 0), (1, 1), (0, 1)])
+    if not points:
+        return None
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _connector_unit_path(element) -> List[Point]:
+    """線の種類ごとの折れ方。曲線は同じ折れ方の折れ線で近似する。"""
+    geometry = element.find("xdr:spPr/a:prstGeom", _DRAWINGML_NS)
+    kind = geometry.get("prst", "") if geometry is not None else ""
+    adjust: Dict[str, float] = {}
+    for guide in element.iterfind(".//a:gd", _DRAWINGML_NS):
+        parts = guide.get("fmla", "").split()
+        if len(parts) == 2 and parts[0] == "val":
+            adjust[guide.get("name")] = float(parts[1]) / 100000
+    a1, a2, a3 = (adjust.get(name, 0.5) for name in ("adj1", "adj2", "adj3"))
+    if kind.endswith("Connector2"):
+        return [(0, 0), (1, 0), (1, 1)]
+    if kind.endswith("Connector3"):
+        return [(0, 0), (a1, 0), (a1, 1), (1, 1)]
+    if kind.endswith("Connector4"):
+        return [(0, 0), (a1, 0), (a1, a2), (1, a2), (1, 1)]
+    if kind.endswith("Connector5"):
+        return [(0, 0), (a1, 0), (a1, a2), (a3, a2), (a3, 1), (1, 1)]
+    return [(0, 0), (1, 1)]
+
+
+def read_line(element, transform: Transform) -> Line:
+    def connected_id(tag):
+        connection = element.find(f".//a:{tag}", _DRAWINGML_NS)
+        value = connection.get("id") if connection is not None else None
+        return f"s{value}" if value else None
+
+    def has_arrow(tag):
+        end = element.find(f"xdr:spPr/a:ln/a:{tag}", _DRAWINGML_NS)
+        return end is not None and end.get("type", "none") != "none"
+
+    return Line(
+        start_id=connected_id("stCxn"), end_id=connected_id("endCxn"),
+        start_arrow=has_arrow("headEnd"), end_arrow=has_arrow("tailEnd"),
+        path=_map_points(element, transform, _connector_unit_path(element)),
+    )
+
+
+def is_plain_text(element) -> bool:
+    """枠線も塗りも無い、文字だけの図形か (テキストボックスは塗りがあってもよい)。"""
+    properties = element.find("xdr:spPr", _DRAWINGML_NS)
+    if properties is None:
+        return False
+    outline = properties.find("a:ln", _DRAWINGML_NS)
+    style = element.find("xdr:style/a:lnRef", _DRAWINGML_NS)
+    if outline is not None and outline.find("a:noFill", _DRAWINGML_NS) is not None:
+        no_outline = True
+    else:
+        no_outline = outline is None and (style is None or style.get("idx") == "0")
+    if not no_outline:
+        return False
+    non_visual = element.find("xdr:nvSpPr/xdr:cNvSpPr", _DRAWINGML_NS)
+    is_text_box = non_visual is not None and non_visual.get("txBox") in ("1", "true")
+    return is_text_box or properties.find("a:noFill", _DRAWINGML_NS) is not None
+
+
+def _point_segment_distance(p: Point, a: Point, b: Point) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = dx * dx + dy * dy
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length)) if length else 0.0
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
+def _path_distance(p: Point, path: List[Point]) -> float:
+    return min(_point_segment_distance(p, a, b) for a, b in zip(path, path[1:]))
+
+
+def _contains(outer, inner) -> bool:
+    return (outer != inner and outer[0] <= inner[0] and outer[1] <= inner[1]
+            and outer[2] >= inner[2] and outer[3] >= inner[3])
+
+
+def _point_rect_distance(p: Point, rect, filled: bool) -> float:
+    left, top, right, bottom = rect
+    dx, dy = max(left - p[0], 0, p[0] - right), max(top - p[1], 0, p[1] - bottom)
+    if dx or dy or filled:
+        return math.hypot(dx, dy)
+    return min(p[0] - left, right - p[0], p[1] - top, bottom - p[1])
+
+
+def _shape_at(point: Point, shapes: List[Shape]) -> Optional[str]:
+    """端点が触れている図形。同じくらい近い図形が複数あれば None。"""
+    rects = [s.rect for s in shapes]
+    touching = []
+    for shape in shapes:
+        # 他の図形を囲む枠は、内側ではなく枠線に触れたときだけ対象にする
+        is_frame = any(_contains(shape.rect, r) for r in rects)
+        distance = _point_rect_distance(point, shape.rect, filled=not is_frame)
+        if distance <= _ENDPOINT_TOLERANCE:
+            touching.append((is_frame, distance, shape.id))
+    touching.sort(key=lambda t: t[:2])
+    if not touching:
+        return None
+    if len(touching) > 1 and touching[0][:2] == touching[1][:2]:
+        return None
+    return touching[0][2]
+
+
+def resolve_line_ends(lines: List[Line], shapes: List[Shape]) -> None:
+    """接続が設定されていない端を、位置からつながり先に結び付ける。"""
+    located = [s for s in shapes if s.rect is not None]
+    # シーケンス図の縦線のように、片側だけ図形につながる矢印なしの線。
+    # この線に触れる矢印は、縦線の持ち主の図形につながるとみなす。
+    owners = []
+    for line in lines:
+        if line.has_arrow or not line.path:
+            continue
+        ends = [line.start_id or _shape_at(line.path[0], located),
+                line.end_id or _shape_at(line.path[-1], located)]
+        found = [e for e in ends if e]
+        if len(found) == 1:
+            owners.append((line, found[0]))
+
+    def find(point: Point) -> Optional[str]:
+        direct = _shape_at(point, located)
+        if direct:
+            return direct
+        near = {owner for line, owner in owners
+                if _path_distance(point, line.path) <= _ENDPOINT_TOLERANCE}
+        return near.pop() if len(near) == 1 else None
+
+    owner_lines = [line for line, _ in owners]
+    for line in lines:
+        if line.is_resolved or not line.path or any(line is o for o in owner_lines):
+            continue
+        start = line.start_id or find(line.path[0])
+        end = line.end_id or find(line.path[-1])
+        if start is not None and start == end:
+            continue
+        line.start_id, line.end_id = start, end
+        line.inferred = line.is_resolved
+
+
+def attach_labels(lines: List[Line], texts: List[Tuple[Shape, str]]) -> Tuple[Set[str], Dict[str, List[Line]]]:
+    """線のそばの文字を線に付ける。
+
+    Returns:
+        (線に付けた文字の図形ID, 1本に決められなかった文字の図形ID → 候補の線)
+    """
+    candidates = [line for line in lines if line.path and line.is_resolved]
+    attached: Set[str] = set()
+    ambiguous: Dict[str, List[Line]] = {}
+    for shape, text in texts:
+        left, top, right, bottom = shape.rect
+        center = ((left + right) / 2, (top + bottom) / 2)
+        half_w, half_h = (right - left) / 2, (bottom - top) / 2
+
+        def is_near(line):
+            return _path_touches_rect(line.path, center, half_w + _LABEL_TOLERANCE,
+                                      half_h + _LABEL_TOLERANCE)
+
+        near = sorted(((_path_distance(center, line.path), i) for i, line in enumerate(candidates)
+                       if is_near(line)))
+        if not near:
+            continue
+        if len(near) > 1 and near[1][0] <= near[0][0] * _LABEL_AMBIGUITY_RATIO:
+            limit = near[0][0] * _LABEL_AMBIGUITY_RATIO
+            ambiguous[shape.id] = [candidates[i] for d, i in near if d <= limit]
+            continue
+        candidates[near[0][1]].labels.append(text)
+        attached.add(shape.id)
+    return attached, ambiguous
+
+
+def _path_touches_rect(path: List[Point], center: Point, half_w: float, half_h: float) -> bool:
+    return any(_segment_touches_rect(a, b, center, half_w, half_h) for a, b in zip(path, path[1:]))
+
+
+def _segment_touches_rect(a: Point, b: Point, center: Point, half_w: float, half_h: float) -> bool:
+    """線分が矩形と交わるか (Liang-Barsky法)。"""
+    t0, t1 = 0.0, 1.0
+    for axis, half in ((0, half_w), (1, half_h)):
+        delta = b[axis] - a[axis]
+        low, high = center[axis] - half - a[axis], center[axis] + half - a[axis]
+        if delta == 0:
+            if low > 0 or high < 0:
+                return False
+            continue
+        enter, leave = sorted((low / delta, high / delta))
+        t0, t1 = max(t0, enter), min(t1, leave)
+        if t0 > t1:
+            return False
+    return True

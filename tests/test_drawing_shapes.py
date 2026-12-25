@@ -1,0 +1,186 @@
+"""図形と線の読み取り (drawing_shapes / shapesモードのMermaid) のテスト。
+
+仕様書参照: spec_appendix.md §C.4
+座標はピクセルで書き、DrawingMLへ書き出すときにEMUへ変換する。
+"""
+import zipfile
+
+import openpyxl
+import pytest
+
+from excel2md.mermaid_generator import _v14_extract_shapes_to_mermaid
+
+NS = ('xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
+      'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"')
+REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+SOLID_LINE = '<a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill>%s</a:ln>'
+
+
+def emu(value):
+    return int(value * 9525)
+
+
+def xfrm(x, y, w, h, attrs="", child=""):
+    return (f'<a:xfrm {attrs}><a:off x="{emu(x)}" y="{emu(y)}"/>'
+            f'<a:ext cx="{emu(w)}" cy="{emu(h)}"/>{child}</a:xfrm>')
+
+
+def shape(id_, text, x, y, w=100, h=40, kind="rect", plain=False):
+    look = "<a:noFill/><a:ln><a:noFill/></a:ln>" if plain else SOLID_LINE % ""
+    return (f'<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="{id_}" name="図形 {id_}"/><xdr:cNvSpPr/></xdr:nvSpPr>'
+            f'<xdr:spPr>{xfrm(x, y, w, h)}<a:prstGeom prst="{kind}"><a:avLst/></a:prstGeom>{look}</xdr:spPr>'
+            f'<xdr:txBody><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></xdr:txBody></xdr:sp>')
+
+
+def label(id_, text, x, y, w=40, h=20):
+    return shape(id_, text, x, y, w, h, plain=True)
+
+
+def line(id_, x, y, w, h, start=None, end=None, head=False, tail=True,
+         attrs="", kind="straightConnector1"):
+    ends = ('<a:headEnd type="triangle"/>' if head else "") + ('<a:tailEnd type="triangle"/>' if tail else "")
+    links = ((f'<a:stCxn id="{start}" idx="0"/>' if start else "")
+             + (f'<a:endCxn id="{end}" idx="0"/>' if end else ""))
+    return (f'<xdr:cxnSp><xdr:nvCxnSpPr><xdr:cNvPr id="{id_}" name="線 {id_}"/>'
+            f'<xdr:cNvCxnSpPr>{links}</xdr:cNvCxnSpPr></xdr:nvCxnSpPr>'
+            f'<xdr:spPr>{xfrm(x, y, w, h, attrs)}<a:prstGeom prst="{kind}"><a:avLst/></a:prstGeom>'
+            f'{SOLID_LINE % ends}</xdr:spPr></xdr:cxnSp>')
+
+
+def group(x, y, w, h, child_box, *children):
+    cx, cy, cw, ch = child_box
+    child = (f'<a:chOff x="{emu(cx)}" y="{emu(cy)}"/><a:chExt cx="{emu(cw)}" cy="{emu(ch)}"/>')
+    return (f'<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="900" name="グループ"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr>'
+            f'<xdr:grpSpPr>{xfrm(x, y, w, h, child=child)}</xdr:grpSpPr>{"".join(children)}</xdr:grpSp>')
+
+
+@pytest.fixture
+def to_mermaid(tmp_path):
+    def convert(*elements):
+        source, path = tmp_path / "source.xlsx", tmp_path / "book.xlsx"
+        workbook = openpyxl.Workbook()
+        workbook.active.title = "図"
+        workbook.save(source)
+        corner = ("<xdr:col>{0}</xdr:col><xdr:colOff>0</xdr:colOff>"
+                  "<xdr:row>{0}</xdr:row><xdr:rowOff>0</xdr:rowOff>")
+        anchors = "".join(
+            f"<xdr:twoCellAnchor><xdr:from>{corner.format(0)}</xdr:from><xdr:to>{corner.format(1)}</xdr:to>"
+            f"{e}<xdr:clientData/></xdr:twoCellAnchor>" for e in elements)
+        with zipfile.ZipFile(source) as src, zipfile.ZipFile(path, "w") as dst:
+            for name in src.namelist():
+                dst.writestr(name, src.read(name))
+            dst.writestr("xl/worksheets/_rels/sheet1.xml.rels",
+                         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                         f'<Relationship Id="rId1" Type="{REL}/drawing" Target="../drawings/drawing1.xml"/>'
+                         "</Relationships>")
+            dst.writestr("xl/drawings/drawing1.xml", f"<xdr:wsDr {NS}>{anchors}</xdr:wsDr>")
+        return _v14_extract_shapes_to_mermaid(
+            str(path), openpyxl.load_workbook(path).active, {"mermaid_node_id_policy": "shape_id"})
+    return convert
+
+
+A = shape(2, "A", 0, 0)
+B = shape(3, "B", 300, 0)
+
+
+class TestArrowDirection:
+    @pytest.mark.parametrize("head, tail, expected", [
+        (False, True, "s2 --> s3"),
+        (True, False, "s3 --> s2"),
+        (True, True, "s2 <--> s3"),
+        (False, False, "s2 --- s3"),
+    ])
+    def test_direction_follows_arrowheads(self, to_mermaid, head, tail, expected):
+        out = to_mermaid(A, B, line(4, 100, 20, 200, 0, 2, 3, head=head, tail=tail))
+        assert f"  {expected}\n" in out
+
+
+class TestGroups:
+    def test_all_shapes_and_lines_in_nested_groups_are_read(self, to_mermaid):
+        inner = group(300, 0, 100, 40, (300, 0, 100, 40), B)
+        out = to_mermaid(group(0, 0, 400, 40, (0, 0, 400, 40), A, inner, line(4, 100, 20, 200, 0, 2, 3)))
+        assert 's2["A"]' in out and 's3["B"]' in out and "s2 --> s3" in out
+
+    def test_group_scale_and_offset_are_applied(self, to_mermaid):
+        # グループ内の座標は (0,0)-(50,20) だが、シート上では (300,0)-(400,40) にある
+        scaled = group(300, 0, 100, 40, (0, 0, 50, 20), shape(3, "B", 0, 0, 50, 20))
+        out = to_mermaid(A, scaled, line(4, 100, 20, 200, 0))
+        assert 's2 -->|"推定"| s3' in out
+
+
+class TestUnconnectedLines:
+    def test_ends_touching_shapes_are_resolved_and_marked(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 105, 20, 190, 0))
+        assert 's2 -->|"推定"| s3' in out
+
+    def test_flipped_line_keeps_its_direction(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 100, 20, 200, 0, attrs='flipH="1"'))
+        assert 's3 -->|"推定"| s2' in out
+
+    def test_rotated_elbow_connector(self, to_mermaid):
+        # 90度回転した線。枠は (150,-50)-(250,150) を縦横入れ替えた位置に描かれる
+        top, bottom = shape(2, "A", 250, -40), shape(3, "B", 50, 100)
+        out = to_mermaid(top, bottom, line(4, 150, -50, 100, 200, attrs='rot="5400000"', kind="bentConnector3"))
+        assert 's2 -->|"推定"| s3' in out
+
+    def test_unresolved_arrow_is_reported_not_guessed(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 100, 20, 120, 0))
+        assert "-->" not in out
+        assert "%% つながり先を特定できない線: 「A」 → 不明" in out
+
+    def test_equally_close_shapes_are_not_guessed(self, to_mermaid):
+        overlapping = shape(5, "C", 300, 10)
+        out = to_mermaid(A, B, overlapping, line(4, 100, 20, 200, 0))
+        assert "「A」 → 不明" in out
+
+    def test_shape_inside_a_frame_wins_over_the_frame(self, to_mermaid):
+        frame = shape(5, "枠", 295, -50, 200, 200)
+        out = to_mermaid(A, frame, B, line(4, 100, 20, 200, 0))
+        assert 's2 -->|"推定"| s3' in out
+
+    def test_arrow_touching_a_lifeline_belongs_to_its_owner(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 50, 40, 0, 200, start=2, tail=False),
+                         line(5, 350, 40, 0, 200, start=3, tail=False), line(6, 50, 120, 300, 0))
+        assert 's2 -->|"推定"| s3' in out
+        assert "%%" not in out
+
+    def test_nearby_shapes_are_not_connected_without_a_line(self, to_mermaid):
+        out = to_mermaid(A, B, shape(5, "C", 0, 60))
+        assert "--" not in out and "-.-" not in out
+
+
+class TestLineLabels:
+    def test_text_beside_a_line_becomes_its_label(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 100, 20, 200, 0, 2, 3), label(5, "[はい]", 180, 0))
+        assert 's2 -->|"&#91;はい&#93;"| s3' in out
+        assert "s5[" not in out
+        assert "%% 線の文字は、図形の位置から対応付けたもの（推定）" in out
+
+    def test_label_on_an_inferred_line(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 100, 20, 200, 0), label(5, "はい", 180, 0))
+        assert 's2 -->|"はい（推定）"| s3' in out
+
+    def test_label_follows_the_bend_of_the_line(self, to_mermaid):
+        # 折れ線は x=200 で縦に下りる。直線とみなすと遠い位置にある文字
+        low = shape(3, "B", 300, 300)
+        out = to_mermaid(A, low, line(4, 100, 20, 200, 300, 2, 3, kind="bentConnector3"),
+                         label(5, "はい", 205, 40))
+        assert 's2 -->|"はい"| s3' in out
+
+    def test_ambiguous_text_stays_a_node_and_is_reported(self, to_mermaid):
+        # 2本の線のちょうど中間にある文字
+        out = to_mermaid(A, B, line(4, 100, 5, 200, 0, 2, 3), line(6, 100, 35, 200, 0, 3, 2),
+                         label(5, "どちら", 180, 10))
+        assert 's5["どちら"]' in out
+        assert "|" not in out
+        assert "%% どの線の文字か特定できない: 「どちら」" in out
+
+    def test_distant_text_and_outlined_shapes_stay_nodes(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 100, 20, 200, 0, 2, 3), label(5, "注記", 180, 200),
+                         shape(6, "処理", 180, 0, 40, 20))
+        assert 's5["注記"]' in out and 's6["処理"]' in out
+        assert "s2 --> s3" in out
+
+    def test_connected_text_box_stays_a_node(self, to_mermaid):
+        out = to_mermaid(A, label(3, "B", 300, 10), line(4, 100, 20, 200, 0, 2, 3))
+        assert 's3["B"]' in out and "s2 --> s3" in out

@@ -40,6 +40,7 @@ excel2md/
 ├── table_extraction.py   # テーブル抽出・セル値取得
 ├── table_formatting.py   # テーブル形式判定・Markdown生成
 ├── mermaid_generator.py  # Mermaidフローチャート生成
+├── drawing_shapes.py     # DrawingML図形・線の読み取りとつながりの解決
 ├── image_extraction.py   # 画像抽出・ファイル出力
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
 └── csv_export.py         # CSV Markdown出力
@@ -58,6 +59,7 @@ cli.py
         ├─→ table_formatting.py
         ├─→ mermaid_generator.py
         │     ├─→ table_formatting.py
+        │     ├─→ drawing_shapes.py
         │     └─→ drawing_index.py
         ├─→ image_extraction.py
         │     └─→ drawing_index.py
@@ -78,6 +80,7 @@ cli.py
 | table_extraction.py | テーブルデータの抽出、結合セル処理、ハイパーリンク処理 |
 | table_formatting.py | 出力形式（コード/Mermaid/テキスト/ネスト/テーブル）の判定と生成 |
 | mermaid_generator.py | Mermaidコードの生成（図形検出、ヒューリスティック検出対応） |
+| drawing_shapes.py | グループ内を含む図形と線の読み取り、位置によるつながり先と線の文字の判断 |
 | image_extraction.py | DrawingML解析による画像抽出、ファイル出力 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
 | csv_export.py | CSV形式Markdown出力、検証用メタデータ生成 |
@@ -445,6 +448,20 @@ DrawingMLの図形（Shape）とコネクタ（Connector）を解析してMermai
 **検出対象**
 - xdr:sp（Shape）: フローチャートの処理ボックス
 - xdr:cxnSp（Connector）: ノード間の接続線
+- xdr:grpSp（Group）: グループ内の図形と線も、入れ子を含めてすべて対象とする
+
+**線の出力**
+
+| Excelの線 | Mermaidの出力 |
+|----------|---------------|
+| 終点に矢印 | `A --> B` |
+| 始点に矢印 | `B --> A` |
+| 両端に矢印 | `A <--> B` |
+| 矢印なし | `A --- B` |
+| 接続が設定されておらず、位置からつながり先を判断した線 | `A -->\|"推定"\| B` |
+| そばに文字がある線 | `A -->\|"文字"\| B`（つながりも位置から判断した場合は `文字（推定）`） |
+
+図形同士が近いだけでは線を作らない。つながり先や線の文字を1つに決められない場合は、推測せずMermaidのコメント（`%%`）で知らせる。判断の規則は付録C.4を参照。
 
 **図形タイプマッピング**
 
@@ -645,6 +662,7 @@ excel2md/
     ├── test_markdown_output.py  # Markdown出力関連
     ├── test_csv_markdown.py     # CSVマークダウン出力関連
     ├── test_mermaid.py          # Mermaid変換関連
+    ├── test_drawing_shapes.py   # 図形と線の読み取り関連
     ├── test_hyperlink.py        # ハイパーリンク処理関連
     └── test_integration.py      # 統合テスト
 ```

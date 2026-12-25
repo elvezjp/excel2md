@@ -6,6 +6,16 @@
 
 from .output import warn
 from .drawing_index import WorkbookDrawingIndex
+from .drawing_shapes import (
+    Line,
+    Shape,
+    attach_labels,
+    is_plain_text,
+    iter_shapes,
+    read_line,
+    resolve_line_ends,
+    shape_rect,
+)
 from .image_extraction import _DRAWINGML_NS
 from .table_formatting import is_code_block
 
@@ -88,7 +98,8 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                     grid[(r_idx-1, c_idx-1)] = str(val).strip()  # 0-based
 
         nodes: List[Dict[str, Any]] = []
-        edges: List[Dict[str, Any]] = []
+        shapes: List[Shape] = []
+        lines_found: List[Line] = []
         tmp_id = 1
 
         def get_id(cnv):
@@ -157,13 +168,11 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                 return longest if len(longest) >= 4 else "\n".join(uniq[:4])
             return ''
 
-        # Scan anchors
-        anchors = root.findall(".//xdr:twoCellAnchor", _DRAWINGML_NS) + root.findall(".//xdr:oneCellAnchor", _DRAWINGML_NS)
-
-        for anc in anchors:
-            sp = anc.find(".//xdr:sp", _DRAWINGML_NS)
-            cxn = anc.find(".//xdr:cxnSp", _DRAWINGML_NS)
-            bbox = cell_bbox(anc)
+        # Scan shapes (including those inside groups)
+        for element, anc, transform, in_group in iter_shapes(root):
+            sp = element if element.tag.endswith("}sp") else None
+            # グループ内の図形のセル範囲は分からないため、周辺セルの文字は使わない
+            bbox = None if in_group else cell_bbox(anc)
 
             if sp is not None:
                 cNvPr = sp.find(".//xdr:cNvPr", _DRAWINGML_NS)
@@ -198,21 +207,22 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                         shape_type = "connector"
 
                 nodes.append({"id": _id, "name": name, "text": text, "bbox": bbox, "type": shape_type})
-            elif cxn is not None:
-                st = cxn.find(".//a:stCxn", _DRAWINGML_NS)
-                ed = cxn.find(".//a:endCxn", _DRAWINGML_NS)
-                st_id = f"s{st.get('id')}" if st is not None and st.get("id") else None
-                ed_id = f"s{ed.get('id')}" if ed is not None and ed.get("id") else None
-                if st_id and ed_id:
-                    edges.append({"from": st_id, "to": ed_id})
+                shapes.append(Shape(sp, _id, shape_rect(sp, transform)))
+            else:
+                lines_found.append(read_line(element, transform))
 
         if not nodes:
             return None
 
-        # Infer edges if insufficient
-        valid_edges = [e for e in edges if e.get('from') and e.get('to')]
-        if len(valid_edges) < max(2, int(0.3*len(nodes))):
-            edges = valid_edges + _v14_infer_edges(nodes, edges)
+        connected = {i for line in lines_found for i in (line.start_id, line.end_id) if i}
+        text_of = {n["id"]: n["text"] for n in nodes}
+        plain_texts = [s for s in shapes
+                       if s.id not in connected and s.rect and is_plain_text(s.element)]
+        plain_ids = {s.id for s in plain_texts}
+        resolve_line_ends(lines_found, [s for s in shapes if s.id not in plain_ids])
+        attached, ambiguous = attach_labels(
+            lines_found, [(s, text_of[s.id]) for s in plain_texts if text_of[s.id]])
+        nodes = [n for n in nodes if n["id"] not in attached]
 
         # Build Mermaid code
         direction = opts.get("mermaid_direction", "TD")
@@ -277,17 +287,41 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
             node_map[n["id"]] = nid
             lines.append(format_node(nid, display, shape_type))
 
+        def one_line(text: str) -> str:
+            return " ".join(str(text).split())
+
+        def describe(line: Line) -> str:
+            """コメント用に、線を「始点 → 終点」の形で表す。"""
+            names = [f"「{one_line(text_of[i])}」" if i in text_of else "不明"
+                     for i in (line.start_id, line.end_id)]
+            arrow = {(False, True): "→", (True, False): "←", (True, True): "↔"}.get(
+                (line.start_arrow, line.end_arrow), "―")
+            return f"{names[0]} {arrow} {names[1]}"
+
         # Add edges
-        for e in edges:
-            from_id = node_map.get(e.get("from"))
-            to_id = node_map.get(e.get("to"))
-            if from_id and to_id:
-                # 推論されたエッジかどうかで形式を変更（任意）
-                inferred = e.get("inferred", False)
-                if inferred:
-                    lines.append(f'  {from_id} -.->|inferred| {to_id}')
-                else:
-                    lines.append(f'  {from_id} --> {to_id}')
+        comments = []
+        for line in lines_found:
+            start, end = node_map.get(line.start_id), node_map.get(line.end_id)
+            if start is None or end is None:
+                # 矢印のない線は罫線や縦線としても使われるため、矢印だけを知らせる
+                if line.has_arrow:
+                    comments.append(f"  %% つながり先を特定できない線: {describe(line)}")
+                continue
+            if line.start_arrow and not line.end_arrow:
+                start, end = end, start
+            arrow = "<-->" if line.start_arrow and line.end_arrow else "-->" if line.has_arrow else "---"
+            label = " / ".join(one_line(t) for t in line.labels)
+            if line.inferred:
+                label += "（推定）" if label else "推定"
+            label_part = f'|"{escape_mermaid_text(label)}"|' if label else ""
+            lines.append(f"  {start} {arrow}{label_part} {end}")
+
+        if attached:
+            comments.insert(0, "  %% 線の文字は、図形の位置から対応付けたもの（推定）")
+        for shape_id, candidates in ambiguous.items():
+            near = "、".join(describe(line) for line in candidates)
+            comments.append(f"  %% どの線の文字か特定できない: 「{one_line(text_of[shape_id])}」（近くの線: {near}）")
+        lines.extend(comments)
 
         lines.append("```")
         return "\n".join(lines)
@@ -297,7 +331,11 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
         return None
 
 def _v14_infer_edges(nodes: List[Dict], exist_edges: List[Dict], max_out: int = 2, v_bias: float = 1.0) -> List[Dict]:
-    """Infer edges based on vertical proximity."""
+    """Infer edges based on vertical proximity.
+
+    図形の近さだけで線を作るため、変換では使わない (spec_appendix.md §C.4.4)。
+    `excel_to_md` から公開しているため、互換性のために残している。
+    """
     def center_of(bbox):
         if not bbox or None in bbox:
             return None

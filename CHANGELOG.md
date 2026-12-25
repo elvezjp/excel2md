@@ -7,6 +7,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **Edges are no longer created from shape proximity alone** (`--mermaid-enabled`, shapes mode) ([#53](https://github.com/elvezjp/excel2md/issues/53))
+  - Drawings with few connected lines used to get non-existent edges, emitted as `-.->|inferred|`
+  - Lines without a connection setting are now resolved from the position of their ends and marked `推定` (inferred). Lines and texts that cannot be resolved to a single target are reported in Mermaid comments
+
+### Fixed
+- Shapes-mode Mermaid no longer loses the following information ([#53](https://github.com/elvezjp/excel2md/issues/53))
+  - Shapes and lines inside groups (previously only one shape per group was read)
+  - Arrow direction (arrowhead at the start, both ends, or neither)
+  - Text beside a line (previously emitted as an unrelated node)
+
+### Added
+- `excel2md.drawing_shapes` — module that reads shapes and lines and resolves what each line connects
+
 ## [2.3.0] - 2026-07-02
 
 ### Performance
