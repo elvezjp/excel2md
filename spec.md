@@ -48,6 +48,7 @@ excel2md/
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
 ├── csv_export.py         # CSV Markdown出力
 ├── number_format.py      # Excelの表示形式に従った文字列化
+├── strikethrough.py      # 取り消し線の読み取りと注記
 ├── original_cells.py     # 原本に保存されている値の直接読み取り（検証用）
 └── verify_csv_markdown.py # CSV Markdownと原本の照合
 ```
@@ -86,6 +87,7 @@ cli.py
               ├─→ verify_csv_markdown.py
               │     ├─→ cell_utils.py
               │     ├─→ workbook_loader.py
+              │     ├─→ strikethrough.py
               │     └─→ original_cells.py
               │           ├─→ drawing_index.py
               │           ├─→ drawing_shapes.py
@@ -113,6 +115,7 @@ cli.py
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
 | csv_export.py | CSV形式Markdown出力 |
 | number_format.py | 数値と日時の、Excelの表示形式に従った文字列化 |
+| strikethrough.py | 取り消し線のあるセルと文字の読み取り、番地による注記の生成 |
 | original_cells.py | ブック内のXMLから、セルの値、結合、リンク、画像と図形の有無を直接読み取り（変換とは別の経路） |
 | verify_csv_markdown.py | CSV Markdownと原本の照合、検証用メタデータ生成、`excel2md-verify` コマンド |
 | output.py | 警告・情報メッセージの標準エラー出力 |
@@ -236,6 +239,7 @@ csv_markdown_enabled=true（既定）時の出力形式。
    - シート見出し
    - CSVコードブロック
    - 画像リンク（該当する場合）
+   - 取り消し線の注記（取り消し線のあるシートだけ）
    - 変換していないシートの名前（グラフだけのシートがある場合。最後のシートの後に書く。シートごとの分割出力では、各ファイルに書く）
 3. 検証用メタデータ（オプション）
 
@@ -251,6 +255,11 @@ csv_markdown_enabled=true（既定）時の出力形式。
 - 列全体（`$A:$C`）の印刷領域は使用範囲の最後の行まで、行全体（`$1:$5`）は最後の列までとする。数式の印刷領域は読めないため、警告を出し、未設定の場合と同じ範囲を出力する
 - `hidden_policy=exclude` では、非表示の行と列のセルの値を空にする。行と列は残し、セルの番地がずれないようにする。結合セルの値は、範囲の一部が見えていれば出力する。画像のリンクは出力する
 - 印刷領域が未設定で `no_print_area_mode=used_range` の場合は、値のあるセルと画像のあるセルを含む範囲を出力する
+
+**取り消し線**
+- CSVの値は原本のまま変えず、取り消し線のあるセルの番地をCSVコードブロックの後に書く。文字の一部だけの場合は、その文字も書く。取り消し線のないシートには書かない
+  - 例: `- **取り消し線**: B5:D5、C8の「旧項目」`
+- 規則は付録C.9を参照
 
 **検証用メタデータ**
 - 書き出したファイルを読み直し、CSVの全セルを原本のExcelに保存されている値と照合する。原本の値は、変換とは別の経路で読む
@@ -752,6 +761,7 @@ excel2md/
     ├── test_shape_positions.py  # 図形の位置の説明関連
     ├── test_shape_svg.py        # 図形の確認用SVG関連
     ├── test_chart_sheets.py     # グラフだけのシート関連
+    ├── test_strikethrough.py    # 取り消し線の注記関連
     ├── test_value_mode.py       # 数式の出力関連
     ├── test_hidden_policy.py    # 非表示の行と列関連
     ├── test_sheet_file_names.py # シートごとのファイル名関連

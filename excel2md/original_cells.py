@@ -39,6 +39,7 @@ class OriginalValue:
     number_format: str = "General"
     is_iso: bool = False  # 日時が通し番号ではなく ISO 8601 の文字で保存されているか
     formula: Optional[str] = None
+    pieces: List[Tuple[str, bool]] = field(default_factory=list)  # 書式の変わり目で分けた文字と、取り消し線の有無
 
 
 @dataclass
@@ -73,6 +74,8 @@ class OriginalWorkbook:
         self._print_areas = {all_names[int(d.get("localSheetId"))]: d.text for d in _find(root, "definedName")
                              if d.get("name") == "_xlnm.Print_Area" and d.get("localSheetId", "").isdigit()
                              and int(d.get("localSheetId")) < len(all_names)}
+        self._struck_styles: Set[int] = set()  # セル全体に取り消し線を付ける書式
+        self._rich_strings: Dict[int, ET.Element] = {}  # 文字ごとに書式を指定した文字列
         self._strings = self._read_strings()
         self._number_only_styles: Set[int] = set()  # 日本語環境の日付の形式を、番号だけで指定する書式
         self._formats = self._read_formats()
@@ -134,7 +137,9 @@ class OriginalWorkbook:
     def _read_strings(self) -> List[str]:
         if "xl/sharedStrings.xml" not in self._names:
             return []
-        return [_rich_text(item) for item in _find(self._xml("xl/sharedStrings.xml"), "si")]
+        items = list(_find(self._xml("xl/sharedStrings.xml"), "si"))
+        self._rich_strings = {n: item for n, item in enumerate(items) if next(_find(item, "rPr"), None) is not None}
+        return [_rich_text(item) for item in items]
 
     def _read_formats(self) -> List[str]:
         """書式の番号ごとの表示形式。"""
@@ -144,6 +149,8 @@ class OriginalWorkbook:
         custom = {f.get("numFmtId"): f.get("formatCode", "General") for f in _find(root, "numFmt")}
         formats = next(_find(root, "cellXfs"), [])
         ids = [xf.get("numFmtId", "0") for xf in formats]
+        struck_fonts = {n for n, font in enumerate(next(_find(root, "fonts"), [])) if _is_struck(font)}
+        self._struck_styles = {n for n, xf in enumerate(formats) if int(xf.get("fontId", "0")) in struck_fonts}
         self._number_only_styles = {n for n, i in enumerate(ids) if i not in custom
                                     and int(i) not in BUILTIN_FORMATS and int(i) in JAPANESE_BUILTIN_FORMATS}
         return [custom.get(i) or BUILTIN_FORMATS.get(int(i)) or JAPANESE_BUILTIN_FORMATS.get(int(i), "General")
@@ -162,7 +169,27 @@ class OriginalWorkbook:
                 value = value or OriginalValue("string", "")
                 value.formula = formula
             if value is not None:
+                value.pieces = self._read_pieces(cell, value)
                 values[row_number, column] = value
+
+    def _read_pieces(self, cell: ET.Element, value: OriginalValue) -> List[Tuple[str, bool]]:
+        """取り消し線のないセルは空のリスト。"""
+        struck = int(cell.get("s", "0")) in self._struck_styles
+        item = None
+        if cell.get("t") == "s" and value.text:
+            item = self._rich_strings.get(int(next(c.text for c in cell if _local(c.tag) == "v")))
+        elif cell.get("t") == "inlineStr":
+            item = next((c for c in cell if _local(c.tag) == "is"), None)
+        runs = [r for r in item if _local(r.tag) == "r"] if item is not None else []
+        if not runs:
+            return [(value.text, True)] if struck else []
+        pieces = []
+        for run in runs:
+            # 文字の書式がない部分は、セルの書式に従う
+            font = next((c for c in run if _local(c.tag) == "rPr"), None)
+            text = "".join(c.text or "" for c in run if _local(c.tag) == "t").replace("x005F_", "")
+            pieces.append((text, struck if font is None else _is_struck(font)))
+        return pieces if any(s for _, s in pieces) else []
 
     def _read_formula(self, cell: ET.Element, address: str) -> Optional[str]:
         formula = next((child for child in cell if _local(child.tag) == "f"), None)
@@ -239,6 +266,11 @@ def _find(root: ET.Element, name: str) -> Iterator[ET.Element]:
 
 def _relation_id(element: ET.Element) -> Optional[str]:
     return next((v for k, v in element.attrib.items() if _R_ID.search(k)), None)
+
+
+def _is_struck(font: ET.Element) -> bool:
+    strike = next((c for c in font if _local(c.tag) == "strike"), None)
+    return strike is not None and strike.get("val", "1") in ("1", "true")
 
 
 def _rich_text(item: ET.Element) -> str:

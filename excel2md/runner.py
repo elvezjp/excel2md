@@ -20,6 +20,7 @@ from .table_extraction import extract_table, dispatch_table_output
 from .table_formatting import make_markdown_table
 from .image_extraction import extract_images_from_sheet, unique_file_names
 from .shape_svg import write_shape_svg
+from .strikethrough import StrikethroughReader
 from .csv_export import coords_to_excel_range, write_csv_markdown, extract_print_area_for_csv
 
 def _split_file_name(sheet_name: str) -> str:
@@ -83,6 +84,13 @@ def run(input_path: str, output_path: Optional[str], args):
     # 通常Markdown用の組み立て（テーブル検出・抽出・形式判定・整形・脚注管理）を
     # シートループごとスキップする (Issue #26)
     emit_normal_md = not opts.get("csv_markdown_enabled", True)
+
+    strikethrough = None
+    if not emit_normal_md:
+        try:
+            strikethrough = StrikethroughReader(wb, input_path)
+        except Exception as e:
+            warn(f"Failed to read strikethrough formatting: {e}")
 
     # DrawingML 索引 (Issue #26)
     # 画像抽出と shapes モードの Mermaid 図形抽出で共用し、xlsx ZIP のオープンと
@@ -264,6 +272,12 @@ def run(input_path: str, output_path: Optional[str], args):
                         }
                 except Exception as e:
                     warn(f"CSV data extraction failed for sheet '{sname}': {e}")
+
+                if strikethrough is not None and sname in csv_markdown_data:
+                    try:
+                        csv_markdown_data[sname]["strikethrough"] = strikethrough.note(ws, csv_area, opts, merged_lookup)
+                    except Exception as e:
+                        warn(f"Failed to read strikethrough formatting of sheet '{sname}': {e}")
 
                 # CSV Markdown用Mermaid抽出（通常Markdown用に抽出済みならその結果を再利用）
                 if opts.get("mermaid_enabled", False) and sname in csv_markdown_data:

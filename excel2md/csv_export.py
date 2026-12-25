@@ -10,6 +10,7 @@ from typing import Dict, Tuple, Optional
 
 from .cell_utils import cell_display_value, normalize_numeric_text, hyperlink_info
 from .output import warn, info
+from .strikethrough import LABEL as STRIKETHROUGH_LABEL
 from .table_detection import hidden_cell_checker
 from .workbook_loader import a1_from_rc
 from . import __version__ as VERSION
@@ -129,6 +130,8 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                 f.write(f"- **数式の扱い**: `{opts.get('value_mode', 'display')}` 設定に従って表示値・数式・両方のいずれかを出力\n")
                 if opts.get("excel_number_format", False):
                     f.write("- **表示形式**: 数値と日時は、Excelの表示形式どおりに出力（四捨五入や省略で表示されていない桁や時刻は含まない）\n")
+                if any(isinstance(data, dict) and data.get("strikethrough") for data in csv_data_dict.values()):
+                    f.write("- **取り消し線**: CSVの値は変えず、取り消し線のあるセルの番地をCSVの後に記載（文字の一部だけの場合は、その文字も記載）\n")
                 f.write(f"- **値の正規化**: `{opts.get('csv_normalize_values', True)}` 設定に従って正規化処理を適用\n\n")
 
                 # CSV Format Specification (level 3)
@@ -202,6 +205,9 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                     f.write("```\n\n")
                 else:
                     f.write("```csv\n```\n\n")
+
+                if isinstance(sheet_data, dict) and sheet_data.get("strikethrough"):
+                    f.write(f"{STRIKETHROUGH_LABEL}{sheet_data['strikethrough']}\n\n")
 
             if chart_sheets:
                 f.write(f"- **変換していないシート**: {'、'.join(chart_sheets)}（グラフだけのシート）\n\n")
