@@ -41,7 +41,9 @@ excel2md/
 ├── table_formatting.py   # テーブル形式判定・Markdown生成
 ├── mermaid_generator.py  # Mermaidフローチャート生成
 ├── drawing_shapes.py     # DrawingML図形・線の読み取りとつながりの解決
+├── cell_grid.py          # シート上の座標とセルの対応
 ├── shape_positions.py    # 図形の位置の説明の生成
+├── shape_svg.py          # 図形の確認用SVGの生成
 ├── image_extraction.py   # 画像抽出・ファイル出力
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
 └── csv_export.py         # CSV Markdown出力
@@ -62,7 +64,14 @@ cli.py
         │     ├─→ table_formatting.py
         │     ├─→ drawing_shapes.py
         │     ├─→ shape_positions.py
+        │     │     ├─→ cell_grid.py
         │     │     └─→ drawing_shapes.py
+        │     └─→ drawing_index.py
+        ├─→ shape_svg.py
+        │     ├─→ cell_grid.py
+        │     ├─→ cell_utils.py
+        │     ├─→ drawing_shapes.py
+        │     ├─→ shape_positions.py
         │     └─→ drawing_index.py
         ├─→ image_extraction.py
         │     └─→ drawing_index.py
@@ -84,7 +93,9 @@ cli.py
 | table_formatting.py | 出力形式（コード/Mermaid/テキスト/ネスト/テーブル）の判定と生成 |
 | mermaid_generator.py | Mermaidコードの生成（図形検出、ヒューリスティック検出対応） |
 | drawing_shapes.py | グループ内を含む図形と線の読み取り、位置によるつながり先と線の文字の判断 |
+| cell_grid.py | 図形の座標とセル番地の相互変換 |
 | shape_positions.py | 図形とセル、図形同士の位置関係の説明の生成 |
+| shape_svg.py | 図形とその周りのセルを描いた、人の確認用のSVGの生成とファイル出力 |
 | image_extraction.py | DrawingML解析による画像抽出、ファイル出力 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
 | csv_export.py | CSV形式Markdown出力、検証用メタデータ生成 |
@@ -179,6 +190,12 @@ cli.py
 |-----------|--------|------|
 | image_extraction | true | 画像抽出の有効化 |
 
+**図形の確認用SVG**
+
+| オプション | 既定値 | 説明 |
+|-----------|--------|------|
+| shape_svg | false | 図形とその周りのセルを描いたSVGを、シートごとに別ファイルで出力 |
+
 **その他**
 
 | オプション | 既定値 | 説明 |
@@ -225,6 +242,10 @@ csv_markdown_enabled=false 時の出力形式。
 - ヘッダー行、区切り行、データ行で構成
 - 列アラインメント（左寄せ/右寄せ）対応
 
+#### 3.2.3 図形の確認用SVG
+
+shape_svg=true 時に、Markdownとは別に `<Excelファイル名>_shapes/<シート名>.svg` を出力する。人が原本と見比べて、図形の変換を確認するためのもの。規則は付録C.6を参照。
+
 ---
 
 ## 4. 処理フロー
@@ -238,7 +259,7 @@ csv_markdown_enabled=false 時の出力形式。
          ↓
     ワークブック読み込み
          ↓
-    DrawingML索引構築（画像抽出/shapes Mermaidを使う場合のみ、
+    DrawingML索引構築（画像抽出/shapes Mermaid/図形の確認用SVGを使う場合のみ、
     ワークブックにつき1回。以降のシートループで共用）
          ↓
     ┌─────────────────┐
@@ -247,12 +268,14 @@ csv_markdown_enabled=false 時の出力形式。
              ↓
         保護状態チェック
              ↓
+        印刷領域取得
+             ↓
     ┌────────────────────────────┐
     │ 通常Markdown出力時のみ      │→ shapes検出モード時:
     │ （CSV Markdown無効時）      │   DrawingML図形からMermaid生成
     └────────────────────────────┘
              ↓
-        印刷領域取得
+        図形の確認用SVGの出力（shape_svg有効時のみ）
              ↓
         矩形和集合計算
              ↓
@@ -606,6 +629,8 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | CSV抽出エラー | 警告出力、次シートへ | 継続 |
 | Mermaid生成エラー | 警告出力、通常テーブルにフォールバック | 継続 |
 | 画像抽出エラー | 警告出力、次画像へ | 継続 |
+| 図形の位置の説明のエラー | 警告出力、説明なしでMermaidを出力 | 継続 |
+| 図形の確認用SVGのエラー | 警告出力、そのシートのSVGを省略 | 継続 |
 | メタデータ付記エラー | 警告出力、メタデータなしで出力 | 継続 |
 
 ### 9.4 代表的な警告メッセージ
@@ -683,6 +708,7 @@ excel2md/
     ├── test_mermaid.py          # Mermaid変換関連
     ├── test_drawing_shapes.py   # 図形と線の読み取り関連
     ├── test_shape_positions.py  # 図形の位置の説明関連
+    ├── test_shape_svg.py        # 図形の確認用SVG関連
     ├── test_hyperlink.py        # ハイパーリンク処理関連
     └── test_integration.py      # 統合テスト
 ```

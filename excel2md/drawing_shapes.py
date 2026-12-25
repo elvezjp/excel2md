@@ -25,11 +25,11 @@ _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 
 _CONNECTOR_KIND = re.compile(r"(straight|bent|curved)Connector\d")
 
-_EMU_PER_PIXEL = 9525
+EMU_PER_PIXEL = 9525
 # 線の端が図形に「触れている」とみなす距離
-_ENDPOINT_TOLERANCE = 10 * _EMU_PER_PIXEL
+_ENDPOINT_TOLERANCE = 10 * EMU_PER_PIXEL
 # 文字が線の「そばにある」とみなす、文字の枠から線までの距離
-_LABEL_TOLERANCE = 15 * _EMU_PER_PIXEL
+_LABEL_TOLERANCE = 15 * EMU_PER_PIXEL
 # 2番目に近い線がこの倍率より近ければ、どちらの線の文字か決められないとみなす
 _LABEL_AMBIGUITY_RATIO = 1.5
 
@@ -66,27 +66,29 @@ class Line:
         return self.start_id is not None and self.end_id is not None
 
 
-def iter_shapes(root: ET.Element) -> Iterator[Tuple[ET.Element, ET.Element, Transform, bool]]:
+def iter_shapes(root: ET.Element, tags: Tuple[str, ...] = ("sp", "cxnSp"),
+                ) -> Iterator[Tuple[ET.Element, ET.Element, Transform, bool]]:
     """図形と線を、グループの中も含めて (要素, アンカー, 座標変換, グループ内か) で返す。"""
+    names = {_XDR + tag for tag in tags}
     anchors = (root.findall(".//xdr:twoCellAnchor", _DRAWINGML_NS)
                + root.findall(".//xdr:oneCellAnchor", _DRAWINGML_NS))
     for anchor in anchors:
-        yield from _walk(anchor, anchor, lambda p: p, False)
+        yield from _walk(anchor, anchor, lambda p: p, False, names)
 
 
-def _walk(parent, anchor, transform, in_group):
+def _walk(parent, anchor, transform, in_group, names):
     for child in parent:
-        if child.tag in (_XDR + "sp", _XDR + "cxnSp"):
+        if child.tag in names:
             yield child, anchor, transform, in_group
         elif child.tag == _XDR + "grpSp":
-            yield from _walk(child, anchor, _group_transform(child, transform), True)
+            yield from _walk(child, anchor, _group_transform(child, transform), True, names)
         elif child.tag == _MC + "AlternateContent":
             # 同じ図形の新旧2通りの表現なので、片方だけを読む
             content = child.find(_MC + "Choice")
             if content is None:
                 content = child.find(_MC + "Fallback")
             if content is not None:
-                yield from _walk(content, anchor, transform, in_group)
+                yield from _walk(content, anchor, transform, in_group, names)
 
 
 def is_line(element: ET.Element) -> bool:

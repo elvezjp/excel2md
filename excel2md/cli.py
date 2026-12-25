@@ -80,6 +80,9 @@ def build_argparser():
     p.add_argument("--image-extraction", action="store_true", default=True, help="Enable image extraction from Excel (default: True)")
     p.add_argument("--no-image-extraction", dest="image_extraction", action="store_false")
 
+    # Shape SVG options
+    p.add_argument("--shape-svg", action="store_true", default=False, help="Write an SVG per sheet drawing the shapes and nearby cells, for people to check against the original Excel file")
+
     # Sheet output options
     p.add_argument("--split-by-sheet", action="store_true", default=False, help="Split output by sheet (generate separate file for each sheet)")
 

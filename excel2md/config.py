@@ -90,6 +90,9 @@ class ConversionConfig:
     # ----- Image extraction -----
     image_extraction: bool = True
 
+    # ----- Shape SVG -----
+    shape_svg: bool = False
+
     # =============================================================
     # Factories / converters
     # =============================================================
@@ -166,6 +169,7 @@ class ConversionConfig:
             "csv_include_metadata": self.csv_include_metadata,
             "csv_include_description": self.csv_include_description,
             "image_extraction": self.image_extraction,
+            "shape_svg": self.shape_svg,
         }
 
     def _parse_mermaid_columns(self) -> Dict[str, Optional[str]]:

@@ -14,16 +14,14 @@ from typing import Dict, List, Optional, Tuple
 
 from openpyxl.utils import get_column_letter
 
-from .drawing_shapes import Rect, Shape, contains, map_points, point_rect_distance
+from .cell_grid import CellGrid
+from .drawing_shapes import EMU_PER_PIXEL, Point, Rect, Shape, contains, map_points, point_rect_distance
 from .image_extraction import _DRAWINGML_NS
 
-_EMU_PER_PIXEL = 9525
-_EMU_PER_POINT = 12700
 _MAX_CELLS_INSIDE = 10
 _MAX_CELLS_IN_ROW = 4
 _MAX_TEXT_LENGTH = 40
-_TIP_TOLERANCE = 10 * _EMU_PER_PIXEL
-_MAX_INDEX = 1_048_576  # Excelの最大行数
+_TIP_TOLERANCE = 10 * EMU_PER_PIXEL
 
 _KIND_NAMES = {
     "rect": "四角", "flowChartProcess": "四角", "roundRect": "角丸四角",
@@ -42,86 +40,6 @@ _LINE_CALLOUT_TIPS = {
     "2": ("adj6", -46667, "adj5", 112500, False),
     "3": ("adj8", -8333, "adj7", 112963, False),
 }
-
-
-class _Axis:
-    """シート上の長さ (EMU) と、列または行の番号の対応。
-
-    列幅の実際の長さはブックの標準フォントで変わり、列幅の設定だけでは決まらない。
-    図形のアンカーには列番号と座標の両方があるため、それを目印にして補正する。
-    """
-
-    def __init__(self, sizes: Dict[int, float], default: float, marks: Dict[int, float]):
-        self._sizes = sizes
-        self._default = default
-        self._starts = [0.0]  # 設定上の長さで数えた、各列(行)の開始位置
-        self._actual, self._declared = [0.0], [0.0]
-        for index, position in sorted(marks.items()):
-            declared = self._start_of(index)
-            if position > self._actual[-1] and declared > self._declared[-1]:
-                self._actual.append(position)
-                self._declared.append(declared)
-
-    def _start_of(self, index: int) -> float:
-        while len(self._starts) <= index:
-            last = len(self._starts) - 1
-            self._starts.append(self._starts[-1] + self._sizes.get(last, self._default))
-        return self._starts[index]
-
-    def index_at(self, position: float) -> int:
-        """位置を含む列(行)の、0から始まる番号。"""
-        position = max(position, 0.0)
-        i = min(bisect.bisect_right(self._actual, position), len(self._actual) - 1)
-        if i == 0:
-            declared = position
-        else:
-            scale = ((self._declared[i] - self._declared[i - 1])
-                     / (self._actual[i] - self._actual[i - 1]))
-            declared = self._declared[i - 1] + (position - self._actual[i - 1]) * scale
-        while self._starts[-1] <= declared and len(self._starts) <= _MAX_INDEX:
-            self._start_of(len(self._starts))
-        return max(bisect.bisect_right(self._starts, declared + 0.5) - 1, 0)
-
-
-class _CellGrid:
-    def __init__(self, ws, shapes: List[Shape]):
-        column_marks: Dict[int, float] = {}
-        row_marks: Dict[int, float] = {}
-        for shape in shapes:
-            corner = shape.anchor_corner
-            if corner is None or shape.rect is None:
-                continue
-            (column, column_offset), (row, row_offset) = corner
-            column_marks.setdefault(column, shape.rect[0] - column_offset)
-            row_marks.setdefault(row, shape.rect[1] - row_offset)
-        fmt = ws.sheet_format
-        columns: Dict[int, float] = {}
-        for dimension in ws.column_dimensions.values():
-            if dimension.min is None or not (dimension.customWidth or dimension.hidden):
-                continue
-            size = 0.0 if dimension.hidden else _column_size(dimension.width)
-            for index in range(dimension.min, min(dimension.max or dimension.min, 16384) + 1):
-                columns[index - 1] = size
-        rows = {index - 1: 0.0 if d.hidden else d.height * _EMU_PER_POINT
-                for index, d in ws.row_dimensions.items() if d.hidden or d.height is not None}
-        default_width = fmt.defaultColWidth or (fmt.baseColWidth or 8) + 0.71
-        self._columns = _Axis(columns, _column_size(default_width), column_marks)
-        self._rows = _Axis(rows, (fmt.defaultRowHeight or 15) * _EMU_PER_POINT, row_marks)
-
-    def cell_at(self, x: float, y: float) -> Tuple[int, int]:
-        return self._rows.index_at(y), self._columns.index_at(x)
-
-    def cells_of(self, rect: Rect) -> Tuple[int, int, int, int]:
-        """図形がかかるセル (上の行, 左の列, 下の行, 右の列)。1ピクセル未満のかかりは無視する。"""
-        left, top, right, bottom = rect
-        inset_x = min(_EMU_PER_PIXEL, (right - left) / 2)
-        inset_y = min(_EMU_PER_PIXEL, (bottom - top) / 2)
-        return (*self.cell_at(left + inset_x, top + inset_y),
-                *self.cell_at(right - inset_x, bottom - inset_y))
-
-
-def _column_size(width: float) -> float:
-    return int(width * 7 + 0.5) * _EMU_PER_PIXEL
 
 
 def _shorten(text: str) -> str:
@@ -155,7 +73,7 @@ def _color_name(fill: Optional[ET.Element]) -> Optional[str]:
     return f"{name}(#{value.upper()})"
 
 
-def _geometry(element: ET.Element) -> Tuple[str, Dict[str, float]]:
+def geometry_of(element: ET.Element) -> Tuple[str, Dict[str, float]]:
     geometry = element.find("xdr:spPr/a:prstGeom", _DRAWINGML_NS)
     if geometry is None:
         return "", {}
@@ -167,9 +85,9 @@ def _geometry(element: ET.Element) -> Tuple[str, Dict[str, float]]:
     return geometry.get("prst", ""), adjust
 
 
-def _callout_tip(shape: Shape):
-    """吹き出しの先端の座標。吹き出しでなければ None。"""
-    kind, adjust = _geometry(shape.element)
+def callout_unit_tip(element: ET.Element) -> Optional[Point]:
+    """図形の枠を (0,0)-(1,1) とした、吹き出しの先端の位置。吹き出しでなければ None。"""
+    kind, adjust = geometry_of(element)
     if kind.startswith("wedge") or kind == "cloudCallout":
         rule = _WEDGE_TIP
     elif "allout" in kind and kind[-1] in _LINE_CALLOUT_TIPS:
@@ -178,14 +96,18 @@ def _callout_tip(shape: Shape):
         return None
     x_name, x_default, y_name, y_default, from_center = rule
     base = 0.5 if from_center else 0.0
-    point = (base + adjust.get(x_name, x_default) / 100000,
-             base + adjust.get(y_name, y_default) / 100000)
-    points = map_points(shape.element, shape.transform, [point])
+    return (base + adjust.get(x_name, x_default) / 100000,
+            base + adjust.get(y_name, y_default) / 100000)
+
+
+def _callout_tip(shape: Shape) -> Optional[Point]:
+    point = callout_unit_tip(shape.element)
+    points = map_points(shape.element, shape.transform, [point]) if point else []
     return points[0] if points else None
 
 
 def _kind_name(shape: Shape) -> str:
-    kind, _ = _geometry(shape.element)
+    kind, _ = geometry_of(shape.element)
     if "allout" in kind or kind.startswith("wedge"):
         return "吹き出し"
     return _KIND_NAMES.get(kind, "図形")
@@ -200,7 +122,7 @@ def describe_positions(ws, shapes: List[Shape], names: List[str], cells: Dict[Tu
         names: shapes と同じ順の、Mermaidでの呼び名
         cells: 空でないセルの文字。キーは0から始まる (行, 列)
     """
-    grid = _CellGrid(ws, shapes)
+    grid = CellGrid(ws, shapes)
     by_row: Dict[int, List[int]] = {}
     for row, column in cells:
         by_row.setdefault(row, []).append(column)

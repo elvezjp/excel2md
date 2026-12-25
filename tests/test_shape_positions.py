@@ -5,7 +5,7 @@
 """
 import pytest
 
-from tests.test_drawing_shapes import SOLID_LINE, group, label, line, shape, to_mermaid  # noqa: F401
+from tests.test_drawing_shapes import SOLID_LINE, group, label, line, make_book, shape, to_mermaid  # noqa: F401
 
 COL, ROW = 61, 20
 

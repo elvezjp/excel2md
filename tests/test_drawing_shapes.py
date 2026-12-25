@@ -57,14 +57,16 @@ def group(x, y, w, h, child_box, *children):
 
 
 @pytest.fixture
-def to_mermaid(tmp_path):
-    def convert(*elements, cells=None, corners=None, print_areas=None, **opts):
-        """corners は、要素の番号 → アンカーの左上 (列, 行)。"""
+def make_book(tmp_path):
+    def make(*elements, cells=None, corners=None, edit=None):
+        """corners は、要素の番号 → アンカーの左上 (列, 行)。edit は、保存前のブックを変更する関数。"""
         source, path = tmp_path / "source.xlsx", tmp_path / "book.xlsx"
         workbook = openpyxl.Workbook()
         workbook.active.title = "図"
         for address, value in (cells or {}).items():
             workbook.active[address] = value
+        if edit:
+            edit(workbook)
         workbook.save(source)
         corner = ("<xdr:col>{0}</xdr:col><xdr:colOff>0</xdr:colOff>"
                   "<xdr:row>{1}</xdr:row><xdr:rowOff>0</xdr:rowOff>")
@@ -80,6 +82,14 @@ def to_mermaid(tmp_path):
                          f'<Relationship Id="rId1" Type="{REL}/drawing" Target="../drawings/drawing1.xml"/>'
                          "</Relationships>")
             dst.writestr("xl/drawings/drawing1.xml", f"<xdr:wsDr {NS}>{anchors}</xdr:wsDr>")
+        return path
+    return make
+
+
+@pytest.fixture
+def to_mermaid(make_book):
+    def convert(*elements, cells=None, corners=None, print_areas=None, **opts):
+        path = make_book(*elements, cells=cells, corners=corners)
         return _v14_extract_shapes_to_mermaid(
             str(path), openpyxl.load_workbook(path).active, {"mermaid_node_id_policy": "shape_id", **opts},
             print_areas=print_areas)

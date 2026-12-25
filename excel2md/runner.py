@@ -17,6 +17,7 @@ from .table_detection import build_merged_lookup, grid_to_tables, union_rects
 from .table_extraction import extract_table, dispatch_table_output
 from .table_formatting import make_markdown_table
 from .image_extraction import extract_images_from_sheet
+from .shape_svg import write_shape_svg
 from .csv_export import coords_to_excel_range, write_csv_markdown, extract_print_area_for_csv
 
 def run(input_path: str, output_path: Optional[str], args):
@@ -76,6 +77,7 @@ def run(input_path: str, output_path: Optional[str], args):
     needs_drawing_index = (
         (opts.get("mermaid_enabled", False) and opts.get("mermaid_detect_mode") == "shapes")
         or (opts.get("csv_markdown_enabled", True) and opts.get("image_extraction", True))
+        or opts.get("shape_svg", False)
     )
     drawing_index = WorkbookDrawingIndex(input_path) if needs_drawing_index else None
 
@@ -135,6 +137,11 @@ def run(input_path: str, output_path: Optional[str], args):
                 if emit_normal_md:
                     current_md_lines.append("（テーブルなし）\n\n---\n")
                 continue
+
+            # 人の確認用の図形のSVG（指定時のみ、Markdownとは別のファイル）
+            if opts.get("shape_svg", False):
+                svg_parent = csv_output_dir if not emit_normal_md else Path(output_path or input_path).parent
+                write_shape_svg(ws, areas, opts, drawing_index, Path(svg_parent) / f"{csv_basename}_shapes")
 
             # 矩形和集合計算
             unioned = union_rects(areas)

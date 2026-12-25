@@ -159,6 +159,12 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | `--mermaid-keep-source-table` | true | Output original table along with Mermaid |
 | `--mermaid-shape-positions` | false | After the Mermaid block, describe each shape's cell range, enclosed shapes, callout target, and color (with `--mermaid-enabled` in `shapes` mode) |
 
+### Shape SVG for Review
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--shape-svg` | false | Write an SVG of the shapes and nearby cells to `<file name>_shapes/<sheet name>.svg`, for people to check the conversion against the original. The Markdown is unchanged |
+
 ### Table Processing
 
 | Option | Default | Description |

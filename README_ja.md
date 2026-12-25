@@ -157,6 +157,12 @@ uv sync
 | `--mermaid-keep-source-table` | true | 元のテーブルもMermaidと一緒に出力 |
 | `--mermaid-shape-positions` | false | 図形ごとのセル範囲、枠の中の図形、吹き出しの先、色などをMermaidの後に出力（`--mermaid-enabled`の`shapes`モードで有効） |
 
+### 図形の確認用SVG
+
+| オプション | デフォルト | 説明 |
+|--------|---------|-------------|
+| `--shape-svg` | false | 図形とその周りのセルを描いたSVGを、`<ファイル名>_shapes/<シート名>.svg` に出力。変換結果を原本と見比べて確認するためのもので、Markdownの内容は変わらない |
+
 ### テーブル処理
 
 | オプション | デフォルト | 説明 |
