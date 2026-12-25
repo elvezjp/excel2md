@@ -379,7 +379,9 @@ def run(input_path: str, output_path: Optional[str], args):
                             wb, single_sheet_data,
                             f"{output_basename}_{split_file_names[sname]}",
                             opts, csv_output_dir or str(output_dir),
-                            source_path=input_path, expected_areas={sname: csv_areas[sname]},
+                            source_path=input_path,
+                            # 変換しなかったシートがあることを、分けたファイルのどれを見ても分かるようにする
+                            expected_areas={name: csv_areas[name] for name in [sname, *oversized_sheets]},
                             chart_sheets=chart_sheets, not_converted=not_converted,
                             oversized_sheets=oversized_sheets
                         )

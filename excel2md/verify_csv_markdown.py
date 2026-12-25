@@ -29,7 +29,7 @@ from .front_matter import (file_hash, recorded_hash, recorded_sheets, set_verifi
 from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
 from .output import warn
 from .strikethrough import LABEL as STRIKETHROUGH_LABEL, strikethrough_note, struck_parts
-from .workbook_loader import a1_from_rc, bounding_area, get_print_areas, load_workbook_safe, print_area_ranges
+from .workbook_loader import a1_from_rc, bounding_area, cell_count, get_print_areas, load_workbook_safe, print_area_ranges
 
 Area = Tuple[int, int, int, int]
 
@@ -512,6 +512,19 @@ def _expected_areas(excel_path: str, opts: Dict[str, Any]) -> Dict[str, Area]:
     return areas
 
 
+def _oversized_sheets(areas: Dict[str, Area], limit: int) -> Set[str]:
+    """max_total_cells を超えるため、変換しないシート (付録B.6)。"""
+    oversized: Set[str] = set()
+    total = 0
+    for name, area in areas.items():
+        count = cell_count([area])
+        if limit and total + count > limit:
+            oversized.add(name)
+        else:
+            total += count
+    return oversized
+
+
 def verify_csv_markdown(excel_path: str, csv_markdown_path: str, config: Optional[Dict] = None) -> Dict[str, Any]:
     """CSV Markdownを原本のExcelと照合する。
 
@@ -532,8 +545,9 @@ def verify_csv_markdown(excel_path: str, csv_markdown_path: str, config: Optiona
     opts = ConversionConfig(**{k: v for k, v in settings.items() if k not in unknown}).to_opts_dict()
     areas = _expected_areas(excel_path, opts)
     if parsed["single"] and Path(csv_markdown_path).name != f"{Path(excel_path).stem}_csv.md":
-        # シートごとに分けたファイルでは、そのシートだけを照合する
-        areas = {name: area for name, area in areas.items() if name in parsed["sheets"]}
+        # シートごとに分けたファイルでは、そのシートと、セルが多すぎて変換しなかったシートだけを照合する
+        oversized = _oversized_sheets(areas, opts["max_total_cells"])
+        areas = {name: area for name, area in areas.items() if name in parsed["sheets"] or name in oversized}
     return _compare(excel_path, csv_markdown_path, areas, opts)
 
 

@@ -109,7 +109,12 @@ class TestSheetSize:
         path = make_book(tmp_path / "book.xlsx", [("</sheetData>", FAR_ROW)], sheets=("巨大", "普通"))
         text = convert(path, tmp_path, split_by_sheet=True)
         assert "- **変換していないシート**: 巨大" in text
-        assert [p.name for p in (tmp_path / "out").glob("*.md")] == ["book_普通_csv.md"]
+        assert "- **検証ステータス**: FAILED" in text
+        output = tmp_path / "out" / "book_普通_csv.md"
+        assert list((tmp_path / "out").glob("*.md")) == [output]
+        validation = verify_csv_markdown(str(path), str(output))["validation"]
+        assert validation["status"] == "FAILED"
+        assert validation["errors"] == ["シート「巨大」 シートが出力されていない"]
 
     def test_error_when_no_sheet_is_left(self, tmp_path):
         path = make_book(tmp_path / "book.xlsx", [("</sheetData>", FAR_ROW)])
