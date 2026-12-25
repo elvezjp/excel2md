@@ -18,6 +18,7 @@ from .csv_export import extract_print_area_for_csv, render_csv_markdown
 from .drawing_index import WorkbookDrawingIndex
 from .drawing_shapes import Attachment, DrawingItem, connections, flowchart_shapes
 from .exceptions import OutputError
+from .form_controls import apply_controls
 from .formulas import apply_formulas
 from .image_extraction import find_image_cells, load_images, sanitize_sheet_name
 from .layout import DrawingBlock, analyze
@@ -325,6 +326,7 @@ def convert_workbook(
                 if not config.csv_markdown_enabled:
                     converter.struck = find_struck_runs(converter.converted_sheets, index, open_source)
                 apply_formulas(workbook, converter.converted_sheets, index, open_source, converter.opts)
+                apply_controls(workbook, converter.converted_sheets, index, converter.opts)
             return converter.to_csv_markdown() if config.csv_markdown_enabled else converter.to_plain_markdown()
     finally:
         workbook.close()

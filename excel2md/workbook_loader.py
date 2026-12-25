@@ -7,13 +7,20 @@
 import re
 import zipfile
 from io import BytesIO
+from typing import List, Tuple
 
 from openpyxl.cell.cell import MergedCell
 from openpyxl.reader.excel import ExcelReader
+from openpyxl.utils import quote_sheetname, range_boundaries
+from openpyxl.utils.cell import range_to_tuple
 
+from .cell_utils import cell_display_value
 from .exceptions import WorkbookOpenError
 from .output import warn, info
 from .package_check import check_package
+
+# 参照先として読むセルの最大数
+_MAX_REFERENCED_CELLS = 100000
 
 
 def load_workbook_safe(path, read_only=False, max_uncompressed_mb=0):
@@ -101,12 +108,29 @@ def coords_to_excel_range(min_row, min_col, max_row, max_col):
 
 def parse_dimension(ws):
     dim = ws.calculate_dimension()
-    from openpyxl.utils import range_boundaries
     try:
         min_col, min_row, max_col, max_row = range_boundaries(dim)
         return (min_row, min_col, max_row, max_col)
     except Exception:
         return (1, 1, ws.max_row, ws.max_column)
+
+
+def referenced_values(workbook, formula: str, opts, sheet: str = "") -> List[str]:
+    """セル範囲か、範囲に付けた名前が指すセルの表示値。読めなければ空。sheet はシート名の省略時に使う。"""
+    formula = formula.lstrip("=")
+    try:
+        name = getattr(workbook[sheet], "defined_names", {}).get(formula) if sheet else None
+        name = name or workbook.defined_names.get(formula)
+        formula = name.attr_text if name else formula
+        if "!" not in formula:
+            formula = f"{quote_sheetname(sheet)}!{formula}"
+        sheet, (left, top, right, bottom) = range_to_tuple(formula)
+        if (right - left + 1) * (bottom - top + 1) > _MAX_REFERENCED_CELLS:
+            return []
+        rows = workbook[sheet.replace("''", "'")].iter_rows(min_row=top, min_col=left, max_row=bottom, max_col=right)
+        return [cell_display_value(cell, opts) for row in rows for cell in row]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []
 
 
 def _split_print_area(value: str):
@@ -132,6 +156,18 @@ def print_area_of(ws):
     return area
 
 
+def visible_areas(ws) -> List[Tuple[int, int, int, int]]:
+    """印刷領域。値のある範囲には合わせない。未設定か、解釈できなければシート全体。"""
+    areas = []
+    try:
+        for part in _split_print_area(str(print_area_of(ws))):
+            left, top, right, bottom = range_boundaries(part.rsplit("!", 1)[-1])
+            areas.append((top or 1, left or 1, bottom or 1048576, right or 16384))
+    except (TypeError, ValueError):
+        pass
+    return areas or [(1, 1, 1048576, 16384)]
+
+
 def get_print_areas(ws, mode: str, image_cells=()):
     """Get print areas from worksheet, with validation.
 
@@ -143,7 +179,6 @@ def get_print_areas(ws, mode: str, image_cells=()):
             too; otherwise images placed beside or below the text would be lost.
             A print area set by the user is never expanded beyond itself.
     """
-    from openpyxl.utils import range_boundaries
 
     areas = []
     image_cells = list(image_cells)

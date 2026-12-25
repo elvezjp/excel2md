@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .cell_utils import hyperlink_info, is_valid_url, md_escape, md_link_target, numeric_like
 from .cell_marks import Runs
+from .form_controls import CONTROL_MARKS
 from .layout import FILL_MARK, Block, Cell, DrawingBlock, ImageBlock, Line, TableBlock, TextBlock
 from .mermaid_generator import build_mermaid, is_flow_table
 from .output import warn
@@ -31,7 +32,7 @@ _TABLE_NOTE = re.compile(r"^[（(].*[）)]$")
 
 # 箇条書きの記号。Markdown の「-」に置き換えるものと、意味を持つため残すもの
 _BULLET = re.compile(r"^[・･•●○◎◦▪➢\-‐–*＊][\s　]*(?=[^\s\-‐–*])")
-_KEPT_BULLET = re.compile(r"^(?:[①-⑳■□◆◇▶▼→⇒✓☑☐]|[(（][0-9０-９a-zA-Zア-ンあ-ん]{1,2}[)）]|[0-9０-９a-zA-Z]{1,2}[)）])")
+_KEPT_BULLET = re.compile(r"^(?:[①-⑳■□◆◇▶▼→⇒✓☑☐◉◯]|[(（][0-9０-９a-zA-Zア-ンあ-ん]{1,2}[)）]|[0-9０-９a-zA-Z]{1,2}[)）])")
 _ORDERED = re.compile(r"^(\d{1,3})[.．][\s　]*(?=\S)")
 
 # 行頭にあると Markdown の書式になる文字
@@ -303,7 +304,7 @@ class SheetRenderer:
         if len(line.cells) > 1 and line.cells[0].text.rstrip().endswith(("：", ":")):
             return False  # 「申請日：」と日付のような、項目名と値
         return len(text) <= _HEADING_LENGTH and "\n" not in text and not _TABLE_NOTE.match(text) and not text.endswith(_SENTENCE_END) and not (
-            _BULLET.match(text) or text.startswith(("※", "*", "＊", "注"))
+            _BULLET.match(text) or text.startswith(("※", "*", "＊", "注", *CONTROL_MARKS))
         )
 
     def _ends_with_title(self, lines: List[Line]) -> bool:

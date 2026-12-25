@@ -1,0 +1,174 @@
+# -*- coding: utf-8 -*-
+"""シートの設定にある内容 (入力規則、ヘッダーとフッター) の出力。
+
+仕様書参照: §7.5 入力規則とヘッダー・フッター
+"""
+
+import re
+import xml.etree.ElementTree as ET
+from html import unescape
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from openpyxl.worksheet.cell_range import MultiCellRange
+
+from .cell_utils import md_escape
+from .drawing_index import WorkbookDrawingIndex
+from .drawing_shapes import Attachment
+from .output import warn
+from .workbook_loader import referenced_values, visible_areas
+
+Area = Tuple[int, int, int, int]
+
+# 1つの入力規則に挙げる、選択肢とセル範囲の最大件数
+_MAX_CHOICES = 50
+_MAX_RANGES = 10
+
+_VALIDATIONS = re.compile(rb"<((?:\w+:)?dataValidations)[\s>].*?</\1>", re.DOTALL)
+_PREFIXES = {
+    "x14": "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main",
+    "xm": "http://schemas.microsoft.com/office/excel/2006/main",
+    "xr": "http://schemas.microsoft.com/office/spreadsheetml/2014/revision",
+    "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+}
+_TYPES = {"whole": "整数", "decimal": "数値", "date": "日付", "time": "時刻", "textLength": "文字数"}
+_OPERATORS = {
+    "between": "{0} から {1} まで", "notBetween": "{0} から {1} までを除く", "equal": "{0}", "notEqual": "{0} 以外",
+    "greaterThan": "{0} より大きい", "lessThan": "{0} より小さい", "greaterThanOrEqual": "{0} 以上", "lessThanOrEqual": "{0} 以下",
+}
+
+
+def _settings_xml(index: WorkbookDrawingIndex, sheet: str) -> bytes:
+    """シートの XML のうち、セルより後の部分。"""
+    data = index.sheet_xml(sheet)
+    return data[max(data.rfind(b"sheetData>"), data.rfind(b"sheetData/>"), 0):]
+
+
+# ----------------------------------------------------------------------
+# 入力規則
+# ----------------------------------------------------------------------
+
+def _child(element, name: str) -> str:
+    return next(("".join(c.itertext()).strip() for c in element if c.tag.rsplit("}", 1)[-1] == name), "")
+
+
+def _parse_validations(data: bytes) -> Iterable[ET.Element]:
+    for match in _VALIDATIONS.finditer(data):
+        declared = set(re.findall(rb"xmlns:(\w+)=", match.group()))
+        used = set(re.findall(rb"[<\s/](\w+):\w+", match.group())) - {b"xmlns", b"xml"} - declared
+        namespaces = "".join(f' xmlns:{p}="{_PREFIXES.get(p, p)}"' for p in (name.decode() for name in sorted(used)))
+        root = ET.fromstring(b"<r" + namespaces.encode() + b">" + match.group() + b"</r>")
+        yield from (item for item in root.iter() if item.tag.rsplit("}", 1)[-1] == "dataValidation")
+
+
+def _choices(workbook, sheet: str, formula: str, opts) -> str:
+    if len(formula) > 1 and formula[0] == formula[-1] == '"':
+        values = formula[1:-1].replace('""', '"').split(",")
+    else:
+        values = referenced_values(workbook, formula, opts, sheet)
+    values = [value.strip() for value in values if value.strip()]
+    if not values:
+        return f"={formula} の値から選択" if formula else ""
+    rest = f" ほか{len(values) - _MAX_CHOICES}件" if len(values) > _MAX_CHOICES else ""
+    return " / ".join(values[:_MAX_CHOICES]) + rest
+
+
+def _rule(workbook, sheet: str, item, opts) -> str:
+    kind, first, second = item.get("type", "none"), _child(item, "formula1").lstrip("="), _child(item, "formula2").lstrip("=")
+    text = ""
+    if kind == "list":
+        text = _choices(workbook, sheet, first, opts)
+    elif kind == "custom" and first:
+        text = f"={first} を満たす値"
+    elif kind in _TYPES and first and kind not in ("date", "time"):
+        text = f"{_TYPES[kind]} {_OPERATORS.get(item.get('operator', 'between'), '{0}').format(first, second)}"
+    # 入力するときに表示される説明
+    prompt = [" ".join(re.sub(r"_x000[dDaA]_", " ", item.get(name, "")).split()) for name in ("promptTitle", "prompt")]
+    note = ": ".join(part for part in prompt if part)
+    return f"{text}（{note}）" if text and note else text or note
+
+
+def _validations(workbook, sheet: str, data: bytes, areas: List[Area], opts) -> Optional[Attachment]:
+    rules: Dict[str, List[str]] = {}
+    for item in _parse_validations(data):
+        # 同じ規則でも、セルの編集を重ねるうちに複数の範囲に分かれていることが多い
+        cells = MultiCellRange(item.get("sqref") or _child(item, "sqref"))
+        inside = [
+            r for r in cells.ranges
+            if any(r.min_row <= a[2] and a[0] <= r.max_row and r.min_col <= a[3] and a[1] <= r.max_col for a in areas)
+        ]
+        rule = _rule(workbook, sheet, item, opts) if inside else ""
+        if rule:
+            rules.setdefault(rule, []).extend(
+                r.coord for r in sorted(inside, key=lambda r: (r.min_row, r.min_col))
+            )
+    lines = []
+    for rule, ranges in rules.items():
+        ranges = list(dict.fromkeys(ranges))
+        more = " ほか" if len(ranges) > _MAX_RANGES else ""
+        lines.append(f"- {', '.join(ranges[:_MAX_RANGES])}{more}: {md_escape(rule)}")
+    return Attachment("入力規則", "\n".join(lines)) if lines else None
+
+
+# ----------------------------------------------------------------------
+# ヘッダーとフッター
+# ----------------------------------------------------------------------
+
+_FIELDS = {
+    "P": "［ページ番号］", "N": "［総ページ数］", "D": "［日付］", "T": "［時刻］",
+    "Z": "［フォルダー］", "F": "［ファイル名］", "A": "［シート名］",
+}
+_CODE = re.compile(r'&(?:"[^"]*"|K(?:[0-9A-Fa-f]{6}|\d\d[+-]\d{3})|\d+|.)', re.DOTALL)
+_PAGE_ONLY = re.compile(r"［[^］]*］|\b(?:page|of|p)\b|ページ|頁|[\W_]", re.IGNORECASE)
+
+
+def _header_text(value: str) -> str:
+    """書式の指定を除き、左・中央・右の文字を並べる。ページ番号や日付だけの部分は除く。"""
+    parts = {"L": "", "C": "", "R": ""}
+    section, position = "C", 0
+    for match in [*_CODE.finditer(value), None]:
+        parts[section] += value[position:match.start() if match else len(value)]
+        if match is None:
+            break
+        position = match.end()
+        code = match.group()[1:]
+        if code in parts:
+            section = code
+        else:
+            parts[section] += "&" if code == "&" else _FIELDS.get(code, "")
+    texts = [" ".join(text.split()) for text in parts.values()]
+    return " / ".join(md_escape(text) for text in texts if _PAGE_ONLY.sub("", text))
+
+
+def _header_footer(data: bytes) -> Optional[Attachment]:
+    match = re.search(rb"<(?:\w+:)?headerFooter\b([^>]*)>(.*?)</(?:\w+:)?headerFooter>", data, re.DOTALL)
+    if not match:
+        return None
+    settings = match.group(1)
+    kinds = [("odd", "")]
+    if re.search(rb'differentFirst="(?:1|true)"', settings):
+        kinds.append(("first", "先頭ページの"))
+    if re.search(rb'differentOddEven="(?:1|true)"', settings):
+        kinds.append(("even", "偶数ページの"))
+    lines = []
+    for kind, prefix in kinds:
+        for name, label in (("Header", "ヘッダー"), ("Footer", "フッター")):
+            pattern = rf"<(?:\w+:)?{kind}{name}\b[^>]*>(.*?)</".encode()
+            found = re.search(pattern, match.group(2), re.DOTALL)
+            text = _header_text(unescape(found.group(1).decode("utf-8", "replace"))) if found else ""
+            if text:
+                lines.append(f"- {prefix}{label}: {text}")
+    return Attachment("ヘッダー・フッター", "\n".join(lines)) if lines else None
+
+
+def describe_settings(
+    workbook, sheet: str, index: WorkbookDrawingIndex, opts,
+) -> List[Attachment]:
+    """入力規則と、ヘッダー・フッターを Markdown にする。"""
+    data = _settings_xml(index, sheet)
+    parts = []
+    try:
+        parts.append(_validations(workbook, sheet, data, visible_areas(workbook[sheet]), opts))  # 値のない入力欄も含む
+    except (ET.ParseError, ValueError, TypeError) as e:
+        warn(f"Failed to read data validations of sheet '{sheet}': {e}")
+    parts.append(_header_footer(data))
+    return [part for part in parts if part]

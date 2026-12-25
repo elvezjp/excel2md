@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cells with a `HYPERLINK` formula are written as links
 - Fourteen dummy business workbooks with tests of their converted output (`tests/fixtures/business/`)
 - Plain Markdown: notes written just right of a table row are added as its last column
+- Form controls such as check boxes, option buttons and combo boxes are output in the cells they lie on (they were silently lost before)
+- Drop-down choices, conditions and prompts of data validations, and header/footer text are output
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area

@@ -30,6 +30,8 @@ except ImportError:
     yaml = None
 
 from .drawing_index import WorkbookDrawingIndex
+from .config import ConversionConfig
+from .form_controls import find_controls
 from .image_extraction import find_image_cells
 from .package_check import check_package
 from .table_detection import collect_hidden
@@ -72,6 +74,7 @@ def parse_excel_metadata(excel_path: str, config: Optional[Dict] = None) -> Dict
                     continue
 
                 image_cells = find_image_cells(ws, drawing_index) if config.get("image_extraction", True) else []
+                image_cells += list(find_controls(wb, sheet_name, drawing_index, ConversionConfig().to_opts_dict()))
                 areas = get_print_areas(ws, no_print_area_mode, image_cells=image_cells)
                 areas, _ = fit_areas(ws, areas, image_cells, config.get("max_cells_per_sheet", 2000000))
                 if not areas:

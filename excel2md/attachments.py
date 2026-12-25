@@ -10,17 +10,17 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from openpyxl.styles.numbers import is_date_format
-from openpyxl.utils.cell import range_to_tuple
 from openpyxl.utils.datetime import from_excel
 
-from .cell_utils import cell_display_value, md_escape
+from .cell_utils import md_escape
 from .drawing_index import WorkbookDrawingIndex
 from .drawing_shapes import Attachment, DrawingItem
 from .number_format import format_general, format_number, has_time
 from .output import warn
+from .sheet_settings import describe_settings
 from .table_detection import collect_hidden
 from .table_formatting import make_markdown_table
-from .workbook_loader import a1_from_rc, print_area_of
+from .workbook_loader import a1_from_rc, print_area_of, referenced_values
 
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 _CX = "{http://schemas.microsoft.com/office/drawing/2014/chartex}"
@@ -75,18 +75,6 @@ class _ChartReader:
         self.workbook = workbook
         self.opts = opts
 
-    def _referenced(self, formula: str) -> List[str]:
-        """グラフに値の控えがないとき、参照先のセルから値を読む。"""
-        try:
-            sheet, (left, top, right, bottom) = range_to_tuple(formula)
-            if (right - left + 1) * (bottom - top + 1) > 100000:
-                return []
-            sheet = sheet.replace("''", "'")
-            rows = self.workbook[sheet].iter_rows(min_row=top, min_col=left, max_row=bottom, max_col=right)
-            return [cell_display_value(cell, self.opts) for row in rows for cell in row]
-        except (ValueError, KeyError, TypeError, AttributeError):
-            return []
-
     def _points(self, element) -> List[str]:
         """c:cat / c:val などが持つ値。"""
         if element is None:
@@ -109,7 +97,7 @@ class _ChartReader:
             if found is not None and found.find(_C + "pt") is not None:
                 return self._level(found, found.findtext(_C + "formatCode") or "General", cache.startswith("num"))
         formula = element.findtext(f".//{_C}f")
-        return self._referenced(formula) if formula else []
+        return referenced_values(self.workbook, formula, self.opts) if formula else []  # 値の控えがない
 
     @staticmethod
     def _level(element, number_format: str, numeric: bool = False) -> List[str]:
@@ -315,7 +303,7 @@ def convert_attachments(
     workbook, sheet: str, index: WorkbookDrawingIndex, opts: Dict[str, Any],
     areas: Iterable[Tuple[int, int, int, int]] = (),
 ) -> Tuple[List[Attachment], List[DrawingItem]]:
-    """グラフ・SmartArt・コメントを Markdown にする。
+    """グラフ・SmartArt・コメントと、シートの設定にある内容を Markdown にする。
 
     Returns:
         (Markdown のリスト, 変換できたグラフと SmartArt)
@@ -339,4 +327,5 @@ def convert_attachments(
     comments = _comments(workbook[sheet], areas, opts["hidden_policy"] == "exclude")
     if comments:
         parts.append(comments)
+    parts += describe_settings(workbook, sheet, index, opts)
     return parts, converted

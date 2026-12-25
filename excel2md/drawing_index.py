@@ -16,7 +16,7 @@
 import posixpath
 import zipfile
 import xml.etree.ElementTree as ET
-from typing import Any, BinaryIO, Dict, Optional, Union
+from typing import Any, BinaryIO, Dict, List, Optional, Union
 
 from .drawing_shapes import Drawing, parse_drawing
 from .output import warn
@@ -111,6 +111,10 @@ class WorkbookDrawingIndex:
             warn(f"Failed to read worksheet '{path}': {e}")
             return b""
 
+    def vml_paths(self, sheet_name: str) -> List[str]:
+        """フォームの部品やコメントの枠を記録した VML のパス。"""
+        return self._sheets.get(sheet_name, {}).get("vml", [])
+
     def exists(self, member: str) -> bool:
         """ZIP 内にファイルが存在するかを返す。"""
         return member in self._names
@@ -156,7 +160,7 @@ class WorkbookDrawingIndex:
 
         # 3. シートごとに drawing パスと画像リレーションを解決
         for name, r_id in rid_by_sheet.items():
-            info: Dict[str, Any] = {"path": None, "drawing_path": None, "image_rels": {}, "rels": {}}
+            info: Dict[str, Any] = {"path": None, "drawing_path": None, "image_rels": {}, "rels": {}, "vml": []}
             self._sheets[name] = info
 
             sheet_path = path_by_rid.get(r_id)
@@ -174,9 +178,11 @@ class WorkbookDrawingIndex:
 
             drawing_path = None
             for rel in sheet_rels_root.findall(".//r:Relationship", _NS_PKG_REL):
+                target = _resolve(sheet_path, rel.get("Target") or "")
                 if rel.get("Type") == _DRAWING_REL_TYPE:
-                    drawing_path = _resolve(sheet_path, rel.get("Target") or "")
-                    break
+                    drawing_path = drawing_path or target
+                elif (rel.get("Type") or "").endswith("/vmlDrawing") and target in self._names:
+                    info["vml"].append(target)
             if not drawing_path or drawing_path not in self._names:
                 continue
             info["drawing_path"] = drawing_path

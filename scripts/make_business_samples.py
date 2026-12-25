@@ -8,18 +8,22 @@
     uv run python scripts/make_business_samples.py --expected  変換結果も作り直す (差分を必ず確認すること)
 """
 
+import re
 import sys
+import zipfile
 from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
 
 import openpyxl
-from make_design_sample import HEADER, THIN, add_drawings, box, boxed_table, grid_paper, line, shape
+from make_design_sample import CREATED, HEADER, REL, THIN, add_drawings, box, boxed_table, grid_paper, line, shape
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
 from openpyxl.chart import BarChart, Reference
 from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
 
 OUTPUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "business"
 OPTIONS = {"mermaid_enabled": True}
@@ -313,7 +317,81 @@ SCREEN_TRANSITION = [
     shape(22, "権限のない利用者には、メニューに受注を表示しない。", 22, 5, 14, 2, text_box=True),
 ]
 
+def form_control(kind, row, col, label="", dx=5, width=1, **settings):
+    """Excel が書くものと同じ形のフォームの部品。row と col は 1 から数える。"""
+    values = "".join(f"<x:{name}>{value}</x:{name}>" for name, value in settings.items())
+    box = f'<v:textbox><div style="text-align:left"><font face="Yu Gothic UI" size="180">{label}</font></div></v:textbox>'
+    return (
+        f'<v:shape type="#_x0000_t201" style="position:absolute;z-index:1" filled="f" stroked="f">{box if label else ""}'
+        f'<x:ClientData ObjectType="{kind}"><x:SizeWithCells/>'
+        f"<x:Anchor>{col - 1}, {dx}, {row - 1}, 2, {col - 1 + width}, 0, {row - 1}, 18</x:Anchor>"
+        f"<x:AutoFill>False</x:AutoFill>{values}</x:ClientData></v:shape>"
+    )
+
+
+def add_form_controls(book, sheets):
+    """シート番号ごとのフォームの部品を、保存済みのブックへ加える。"""
+    result = BytesIO()
+    with zipfile.ZipFile(BytesIO(book)) as source, zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as target:
+        parts = {info: source.read(info) for info in source.infolist()}
+        for number, controls in sheets.items():
+            for info, data in list(parts.items()):
+                if info.filename == f"xl/worksheets/sheet{number}.xml":
+                    parts[info] = data.replace(b"</worksheet>", f'<legacyDrawing xmlns:r="{REL}" r:id="rId9"/></worksheet>'.encode())
+                elif info.filename == "[Content_Types].xml":
+                    vml = '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
+                    parts[info] = re.sub(rb"(<Types[^>]*>)", rb"\1" + vml.encode(), data)
+            for name, text in (
+                (f"xl/worksheets/_rels/sheet{number}.xml.rels",
+                 '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                 f'<Relationship Id="rId9" Type="{REL}/vmlDrawing" Target="../drawings/vmlDrawing{number}.vml"/></Relationships>'),
+                (f"xl/drawings/vmlDrawing{number}.vml",
+                 '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" '
+                 f'xmlns:x="urn:schemas-microsoft-com:office:excel">{"".join(controls)}</xml>'),
+            ):
+                parts[zipfile.ZipInfo(name, CREATED.timetuple()[:6])] = text.encode()
+        for info, data in parts.items():
+            target.writestr(info, data, zipfile.ZIP_DEFLATED)
+    return result.getvalue()
+
+
+def entry_sheet(wb):
+    """チェックボックスなどのフォームの部品、入力規則、ヘッダーとフッター。"""
+    ws = wb.create_sheet("機器持出申請")
+    ws.column_dimensions["A"].width = 16
+    ws.column_dimensions["B"].width = 40
+    text(ws, "A1", "機器持出申請書", size=16, bold=True)
+    put(ws, [["申請者", None], ["区分", None], ["持出機器", None], ["返却予定", None], ["備考", "社外で使う場合は理由を書く"]], top=3)
+    grid(ws, "A3:B7")
+    ws["A9"] = "情報セキュリティの規程を確認しました"
+    put(ws, [["点検項目", "結果", "担当"], ["暗号化されている", True, None], ["ウイルス対策が最新", False, None]], top=11)
+    grid(ws, "A11:C13")
+    for area, kind, first, prompt in (
+        ("C12:C13", "list", "=部署一覧", None), ("B3", "textLength", "20", "姓と名の間は空ける"), ("B6", "list", '"当日,翌日,1週間以内"', None),
+    ):
+        rule = DataValidation(type=kind, formula1=first, operator="lessThanOrEqual", prompt=prompt)
+        rule.add(area)
+        ws.add_data_validation(rule)
+    ws.oddHeader.left.text = "総務部 様式第3号"
+    ws.oddHeader.right.text = "社外秘"
+    ws.oddFooter.center.text = "&P / &N ページ"
+    ws = wb.create_sheet("選択肢")
+    put(ws, [["部署"], ["総務部"], ["情報システム部"], ["営業部"]])
+    wb.defined_names["部署一覧"] = DefinedName("部署一覧", attr_text="選択肢!$A$2:$A$4")
+
+
+ENTRY_CONTROLS = [
+    form_control("Radio", 4, 2, "持出", Checked=1), form_control("Radio", 4, 2, "返却", dx=100),
+    form_control("Checkbox", 5, 2, "ノートPC", Checked=1), form_control("Checkbox", 5, 2, "モニター", dx=100),
+    form_control("Checkbox", 5, 2, "その他", dx=180), form_control("Checkbox", 9, 1, Checked=1),
+    form_control("Drop", 13, 3, Sel=2, FmlaRange="選択肢!$A$2:$A$4"),
+    form_control("Checkbox", 12, 2, "確認済み", Checked=1, FmlaLink="$B$12"),
+    form_control("Checkbox", 13, 2, "確認済み", FmlaLink="$B$13"),
+]
+FORM_CONTROLS = {"entry_sheet": {1: ENTRY_CONTROLS}}
+
 SAMPLES = {
+    "entry_sheet": (entry_sheet, {}),
     "test_specification": (test_specification, {}),
     "estimate": (estimate, {}),
     "minutes": (minutes, {}),
@@ -340,7 +418,7 @@ def main():
         buffer = BytesIO()
         wb.save(buffer)
         path = OUTPUT / f"{name}.xlsx"
-        path.write_bytes(add_drawings(buffer.getvalue(), drawings))
+        path.write_bytes(add_form_controls(add_drawings(buffer.getvalue(), drawings), FORM_CONTROLS.get(name, {})))
         if "--expected" in sys.argv:
             from excel2md import convert_to_markdown
             markdown = convert_to_markdown(path, **OPTIONS)["markdown"]
