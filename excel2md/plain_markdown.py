@@ -35,7 +35,7 @@ _TABLE_NOTE = re.compile(r"^(?:[（(].*[）)]|[nNｎＮ]\s*[=＝]\s*[0-9０-９,
 # 箇条書きの記号。Markdown の「-」に置き換えるものと、意味を持つため残すもの
 _BULLET = re.compile(r"^[・･•●○◎◦▪➢\-‐–*＊][\s　]*(?=[^\s\-‐–*])")
 _KEPT_BULLET = re.compile(r"^(?:[①-⑳■□◆◇▶▼→⇒✓☑☐◉◯]|[(（][0-9０-９a-zA-Zア-ンあ-ん]{1,2}[)）]|[0-9０-９a-zA-Z]{1,2}[)）])")
-_ORDERED = re.compile(r"^(\d{1,3})[.．][\s　]*(?=\S)")
+_ORDERED = re.compile(r"^(\d{1,3})[.．](?:[\s　]+(?=\S)|(?=[^\s0-9０-９]))")
 
 # 行頭にあると Markdown の書式になる文字
 _LINE_START = re.compile(r"^(?:#{1,6}(?=\s|$)|[>+](?=\s|$)|-(?=\s|-|$)|=+(?=\s*$)|\d+(?=[.)](?:\s|$)))")
@@ -241,6 +241,7 @@ class SheetRenderer:
         rows = block.rows
         self.table_number += 1
         parts = []
+        skipped = 0
         # 先頭行が表の全幅に結合した1つのセルなら、表題とみなす
         first = [cell for cells in rows[0] for cell in cells]
         if len(rows) > 2 and first and all(cell is first[0] for cell in first) and len(rows[0]) > 1 and (
@@ -248,6 +249,7 @@ class SheetRenderer:
         ):
             parts.append(f"### {self._cell(first[0])}")
             rows = rows[1:]
+            skipped = 1
         elif not titled:
             parts.append(f"### Table {self.table_number}")
 
@@ -257,15 +259,20 @@ class SheetRenderer:
             rows = rows[:max(1, limit // len(rows[0]))]
             truncated = True
 
-        texts = [["<br>".join(self._cell(cell) for cell in cells) for cells in row] for row in rows]
+        header_detection, depth = self.opts["header_detection"], _header_depth(rows)
+        if not header_detection or (depth == 1 and _starts_with_data(rows)):
+            header_detection, depth = False, 0
+        # まとめる見出しは _joined_header で作る。ここで作ると、リンクの脚注が二重になる
+        joined = depth if depth > 1 else 0
+        texts = [[""] * len(row) for row in rows[:joined]]
+        texts += [["<br>".join(self._cell(cell) for cell in cells) for cells in row] for row in rows[joined:]]
         self._keep_indents(rows, texts)
-        self._mark_merged(rows, block, texts)
-        depth = _header_depth(rows) if self.opts["header_detection"] else 1
+        self._mark_merged(rows, block.numbers[skipped:], texts)
         if depth > 1:
             texts = [self._joined_header(rows, depth), *texts[depth:]]
         table = make_markdown_table(
             texts,
-            header_detection=self.opts["header_detection"] if depth > 1 or not _starts_with_data(rows) else False,
+            header_detection=header_detection,
             align_detect=self.opts["align_detection"],
             align_threshold=self.opts["numbers_right_threshold"],
         )
@@ -276,7 +283,8 @@ class SheetRenderer:
             parts.append(table)
         if block.fills:
             parts.append(_fill_note(block.fills))
-        note = self.colors.table_note(rows[depth:])
+        # 見出しにしない設定でも、1行目の色は項目名の飾りのことが多い
+        note = self.colors.table_note(rows if _starts_with_data(rows) else rows[max(depth, 1):])
         if note:
             parts.append(note)
         if truncated:
@@ -298,12 +306,14 @@ class SheetRenderer:
                     if not texts[i][j].startswith("\u3000"):
                         texts[i][j] = "\u3000" * levels.index(indent) + texts[i][j]
 
-    def _mark_merged(self, rows: List[List[List[Cell]]], block: TableBlock, texts: List[List[str]]) -> None:
-        """縦に結合したセルの2行目以降に、空欄と区別するための「〃」を入れる。"""
+    def _mark_merged(self, rows: List[List[List[Cell]]], numbers: List[int], texts: List[List[str]]) -> None:
+        """縦に結合したセルの2行目以降に、空欄と区別するための「〃」を入れる。
+
+        numbers は各行の、シートでの行番号。罫線のない表では空になる。
+        """
         if self.opts["merge_policy"] != "top_left_only":
             return  # 値を繰り返して出力済み
-        numbers = block.numbers[-len(block.rows):] or [min((c.row for part in row for c in part), default=0) for row in block.rows]
-        numbers = numbers[len(block.rows) - len(rows):] if rows[-1] is block.rows[-1] else numbers[block.rows.index(rows[0]):]
+        numbers = numbers or [min((cell.row for cells in row for cell in cells), default=0) for row in rows]
         for i, row in enumerate(rows):
             for j, cells in enumerate(row):
                 bottom = max((cell.bottom for cell in cells), default=0)
@@ -315,11 +325,12 @@ class SheetRenderer:
 
     def _joined_header(self, rows: List[List[List[Cell]]], depth: int) -> List[str]:
         """複数の行にまたがる見出しを「予定 / 担当」のように1行にまとめる。"""
-        above = [cell for row in rows[:depth] for cells in row for cell in cells]
+        above = list({id(cell): cell for row in rows[:depth] for cells in row for cell in cells}.values())
+        texts = {id(cell): self._cell(cell) for cell in above}
         header = []
         for i in range(len(rows[0])):
             start = min((cell.col for row in rows for cell in row[i]), default=0)
-            names = [self._cell(cell) for cell in above if cell.col <= start <= cell.right]
+            names = [texts[id(cell)] for cell in above if cell.col <= start <= cell.right]
             header.append(" / ".join(dict.fromkeys(names)))
         return header
 

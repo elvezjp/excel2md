@@ -6,10 +6,12 @@
 
 import re
 import xml.etree.ElementTree as ET
+from datetime import time
 from html import unescape
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.datetime import from_excel
 from openpyxl.worksheet.cell_range import MultiCellRange
 
 from .cell_utils import cell_display_value, md_escape
@@ -75,6 +77,19 @@ def _choices(workbook, sheet: str, formula: str, opts) -> str:
     return " / ".join(values[:_MAX_CHOICES]) + rest
 
 
+def _limit(value: str, kind: str) -> str:
+    """入力規則の上限・下限。日付と時刻は、シリアル値で記録されている。"""
+    if kind not in ("date", "time") or not value:
+        return value
+    try:
+        moment = from_excel(float(value))
+    except (ValueError, OverflowError):
+        return f"={value}"
+    if isinstance(moment, time):
+        return moment.strftime("%H:%M")
+    return moment.strftime("%Y-%m-%d %H:%M" if moment.time() != time() else "%Y-%m-%d")
+
+
 def _rule(workbook, sheet: str, item, opts) -> str:
     kind, first, second = item.get("type", "none"), _child(item, "formula1").lstrip("="), _child(item, "formula2").lstrip("=")
     text = ""
@@ -82,8 +97,8 @@ def _rule(workbook, sheet: str, item, opts) -> str:
         text = _choices(workbook, sheet, first, opts)
     elif kind == "custom" and first:
         text = f"={first} を満たす値"
-    elif kind in _TYPES and first and kind not in ("date", "time"):
-        text = f"{_TYPES[kind]} {_OPERATORS.get(item.get('operator', 'between'), '{0}').format(first, second)}"
+    elif kind in _TYPES and first:
+        text = f"{_TYPES[kind]} {_OPERATORS.get(item.get('operator', 'between'), '{0}').format(_limit(first, kind), _limit(second, kind))}"
     # 入力するときに表示される説明
     prompt = [" ".join(re.sub(r"_x000[dDaA]_", " ", item.get(name, "")).split()) for name in ("promptTitle", "prompt")]
     note = ": ".join(part for part in prompt if part)

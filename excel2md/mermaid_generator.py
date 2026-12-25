@@ -4,18 +4,19 @@
 仕様書参照: §7 Mermaid生成規約
 """
 
+import re
+import unicodedata
+from typing import Container, Dict, List, Optional, Tuple
+
 from .drawing_index import WorkbookDrawingIndex
 from .drawing_links import Connection, connections, flowchart_shapes
 from .drawing_shapes import Drawing, DrawingItem
 from .output import warn
 from .shape_groups import cluster_flowcharts, find_groups
 
-import re as _re
-import unicodedata as _unicodedata
-from typing import Dict, Iterable, List, Optional, Tuple
 
 def sanitize_node_id(name: str) -> str:
-    s = _unicodedata.normalize("NFKC", name or "")
+    s = unicodedata.normalize("NFKC", name or "")
     # keep only ascii letters, digits, underscore. Replace others with underscore.
     s = "".join(ch if ("a"<=ch<="z" or "A"<=ch<="Z" or "0"<=ch<="9" or ch=="_") else "_" for ch in s)
     if not s:
@@ -23,15 +24,14 @@ def sanitize_node_id(name: str) -> str:
     if s[0].isdigit():
         s = "_" + s
     # collapse multiple underscores
-    s = _re.sub(r"_+", "_", s)
+    s = re.sub(r"_+", "_", s)
     # "end" は Mermaid の予約語で、ノードIDに使うと図全体が表示されない
     if s.lower() == "end":
         s += "_"
     return s
 
-def unique_id(base: str, used: Iterable[str]) -> str:
+def unique_id(base: str, used: Container[str]) -> str:
     """既にある ID と重なるときは、末尾に番号を付ける。"""
-    used = set(used)
     node_id, number = base, 2
     while node_id in used:
         node_id = f"{base}_{number}"
@@ -108,12 +108,13 @@ _PRESET_SHAPES = {
 
 
 def escape_label(text: str) -> str:
-    """Mermaid表示名の特殊文字をHTMLエンティティに変換する。"""
-    for ch, entity in (
-        ("<", "&lt;"), (">", "&gt;"), ("[", "&#91;"), ("]", "&#93;"), ("{", "&#123;"), ("}", "&#125;"),
-        ("|", "&#124;"), ('"', "&quot;"), ("'", "&#39;"), ("\n", "<br/>"),
-    ):
-        text = text.replace(ch, entity)
+    """図形や線の文字を、Mermaid の引用符の中に書ける形にする。
+
+    Mermaid の文字参照は、HTML の「&#91;」ではなく「#91;」の形で書く。
+    """
+    text = re.sub(r"[#&](?=\w+;|#\w+;)", lambda m: "#35;" if m.group() == "#" else "#amp;", text)
+    for char, entity in (('"', "#quot;"), ("<", "#lt;"), (">", "#gt;"), ("`", "#96;"), ("\n", "<br/>")):
+        text = text.replace(char, entity)
     return text
 
 
@@ -150,9 +151,8 @@ def shapes_to_flowcharts(drawing: Drawing, ws, opts) -> List[Tuple[List[DrawingI
 def _sequence_diagram(shapes: List[DrawingItem], links: List[Connection]) -> str:
     """シーケンス図。矢印は上から順に並べる。"""
     def escaped(text: str) -> str:
-        for old, new in (("#", "#35;"), (";", "#59;"), ("#35#59;", "#35;"), ("<", "#lt;"), (">", "#gt;"), ("\n", "<br/>")):
-            text = text.replace(old, new)
-        return text
+        # 「;」は文の区切り、「#」はコメントや文字参照の始まりになる
+        return re.sub("[#;<>]", lambda m: {"#": "#35;", ";": "#59;", "<": "#lt;", ">": "#gt;"}[m.group()], text).replace("\n", "<br/>")
 
     names = {}
     lines = ["```mermaid", "sequenceDiagram"]

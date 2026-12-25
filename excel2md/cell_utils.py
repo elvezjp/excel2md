@@ -7,6 +7,7 @@
 import datetime as _dt
 import re
 import unicodedata
+from decimal import Decimal, InvalidOperation
 
 from .number_format import (
     format_clock,
@@ -191,9 +192,8 @@ def normalize_numeric_text(s: str, opts) -> str:
         raw = raw.replace("%", "")
         if has_pct and opts.get("percent_divide_100"):
             try:
-                raw_num = float(raw)
-                raw = str(raw_num / 100.0)
-            except Exception:
+                raw = f"{Decimal(raw.strip().replace(',', '').replace('，', '')).scaleb(-2):f}"
+            except InvalidOperation:
                 pass
     return raw
 
@@ -208,6 +208,8 @@ def hyperlink_info(cell):
     target = getattr(hl, "target", None)
     location = getattr(hl, "location", None)
     display = getattr(hl, "display", None)
+    if isinstance(target, str) and isinstance(location, str) and target and location and "#" not in target:
+        target = f"{target}#{location}"  # リンク先のページやブックの中の位置
     return {"target": target, "location": location, "display": display}
 
 

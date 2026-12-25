@@ -131,8 +131,14 @@ def referenced_values(workbook, formula: str, opts, sheet: str = "") -> List[str
         sheet, (left, top, right, bottom) = range_to_tuple(formula)
         if (right - left + 1) * (bottom - top + 1) > _MAX_REFERENCED_CELLS:
             return []
-        rows = workbook[sheet.replace("''", "'")].iter_rows(min_row=top, min_col=left, max_row=bottom, max_col=right)
-        return [cell_display_value(cell, opts) for row in rows for cell in row]
+        ws = workbook[sheet.replace("''", "'")]
+        cells = getattr(ws, "_cells", None)
+        if cells is None:  # read_only
+            rows = ws.iter_rows(min_row=top, min_col=left, max_row=bottom, max_col=right)
+            return [cell_display_value(cell, opts) for row in rows for cell in row]
+        # ws.cell や iter_rows は空のセルを作り、参照先のシートの使用範囲を広げてしまう
+        found = (cells.get((row, col)) for row in range(top, bottom + 1) for col in range(left, right + 1))
+        return ["" if cell is None else cell_display_value(cell, opts) for cell in found]
     except (ValueError, KeyError, TypeError, AttributeError):
         return []
 

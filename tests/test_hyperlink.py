@@ -137,7 +137,7 @@ class TestHyperlinkInfo:
         assert result['display'] == "Display Text"
 
     def test_both_target_and_location(self):
-        """Cell with both target and location."""
+        """外部のリンク先とその中の位置の両方があれば、つないで1つのリンク先にする。"""
         cell = MagicMock()
         cell.hyperlink = MagicMock()
         cell.hyperlink.target = "https://example.com"
@@ -147,7 +147,7 @@ class TestHyperlinkInfo:
         result = hyperlink_info(cell)
 
         assert result is not None
-        assert result['target'] == "https://example.com"
+        assert result['target'] == "https://example.com#Sheet1!A1"
         assert result['location'] == "Sheet1!A1"
 
 

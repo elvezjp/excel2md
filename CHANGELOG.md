@@ -92,6 +92,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dates shown only as a weekday (format `aaa`) were output as numbers such as 46113
 - Two-row headers without horizontal merges, such as day and weekday, were not joined
 - The first row of tables without a header became the header (when rows start with serial numbers or "□")
+- Mermaid: labels with `[` `]` `{` `}` `|` `'` showed stray `&` characters, and labels starting with `` ` `` broke the diagram
+- Standard Markdown: text starting with "1.5" or "3.1 ..." became a numbered list item such as "1. 5"
+- The part after `#` was lost from external links
+- CSV Markdown: sheets referred to by data validations and the like gained empty rows
+- Data validations for dates and times were not output
+- Standard Markdown: links in joined headers left unused footnotes
+- Standard Markdown: colours in the first row of tables without a header were missing from the colour notes
+- `--percent-divide-100` did not divide values with thousands separators, and added rounding errors
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`
@@ -104,6 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Workbooks with many merged cells load faster (40 grid-paper sheets with about 25,000 merged boxes: from about 20 to 5 seconds)
 - Wide tables convert faster (1,000 columns by 150 rows: from about 12 to 4 seconds)
 - In standard Markdown tables, the rows below the top of a vertically merged cell show "〃" instead of a blank (with `--merge-policy top_left_only`)
+- Split large functions and modules, without changing the output. `--escape-pipes`, which has no effect, is no longer in the help but still accepted
 
 ## [2.3.0] - 2026-07-02
 

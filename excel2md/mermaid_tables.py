@@ -97,21 +97,25 @@ def build_mermaid(md_rows, opts, colmap):
         return str(row[i] or "").strip() if i is not None and i < len(row) else ""
 
     nodes: Dict[str, str] = {}  # 表示名 → ID
+    used: Set[str] = set()
 
     def node_id(name: str) -> str:
         if name not in nodes:
-            nodes[name] = unique_id(sanitize_node_id(name), nodes.values())
+            nodes[name] = unique_id(sanitize_node_id(name), used)
+            used.add(nodes[name])
         return nodes[name]
 
     edges = []
+    seen: Set[Tuple[str, str, str]] = set()
     groups: Dict[str, Set[str]] = {}
     for row in md_rows[1:]:
         start, end = value(row, "from"), value(row, "to")
         if not start or not end:
             continue
         edge = (node_id(start), node_id(end), value(row, "label"))
-        if edge in edges and opts.get("mermaid_dedupe_edges", True):
+        if edge in seen and opts.get("mermaid_dedupe_edges", True):
             continue
+        seen.add(edge)
         edges.append(edge)
         group = value(row, "group")
         if group and opts.get("mermaid_group_column_behavior", "subgraph") == "subgraph":
@@ -124,7 +128,7 @@ def build_mermaid(md_rows, opts, colmap):
     labels = {node: f'{node}["{escape_label(name)}"]' for name, node in nodes.items()}
     placed: Set[str] = set()
     for number, (group, members) in enumerate(groups.items(), start=1):
-        group_id = unique_id(f"group{number}", labels)
+        group_id = unique_id(f"group{number}", used)
         lines.append(f'  subgraph {group_id}["{escape_label(group)}"]')
         lines += [f"    {labels[node]}" for node in labels if node in members - placed]
         lines.append("  end")

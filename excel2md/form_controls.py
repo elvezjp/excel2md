@@ -117,8 +117,10 @@ def find_controls(workbook, sheet: str, index: WorkbookDrawingIndex, opts) -> Di
             position = _position(ws, data.findtext(_X + "Anchor") or "")
             text = _control_text(workbook, sheet, shape, data, opts)
             if position and text:
-                link = (data.findtext(_X + "FmlaLink") or "").replace("$", "")
-                controls.append(_Control(*position, text, link.rsplit("!", 1)[-1]))
+                link_sheet, _, link = (data.findtext(_X + "FmlaLink") or "").replace("$", "").rpartition("!")
+                if link_sheet.strip("'") not in ("", sheet):
+                    link = ""  # 別のシートのセル
+                controls.append(_Control(*position, text, link))
     if not controls:
         return {}
     ranges = [r.bounds for r in ws.merged_cells.ranges]

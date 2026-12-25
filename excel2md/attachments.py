@@ -246,7 +246,8 @@ def _smart_art(root, name: str) -> Optional[Attachment]:
     seen: Set[str] = set()
     stack = [(node, 0) for _, node in sorted(children.get(top, []), reverse=True)]
     # どこにもつながっていない項目も落とさない
-    stack = [(node, 0) for node in reversed(texts) if node not in {n for _, n in sum(children.values(), [])}] + stack
+    connected = {node for members in children.values() for _, node in members}
+    stack = [(node, 0) for node in reversed(texts) if node not in connected] + stack
     while stack:
         node, depth = stack.pop()
         if node in seen:
