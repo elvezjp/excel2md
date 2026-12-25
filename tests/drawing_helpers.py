@@ -63,8 +63,11 @@ def drawing_xml(*anchors):
     return f'<?xml version="1.0" encoding="UTF-8"?><xdr:wsDr {NS}>{"".join(anchors)}</xdr:wsDr>'.encode()
 
 
-def save_with_drawing(path, *anchors, cells=(("x",),), images=(), extra_parts=()):
-    """1シートのブックに図形を埋め込む。images は rId1 から順に参照できる。"""
+def save_with_drawing(path, *anchors, cells=(("x",),), images=(), parts=()):
+    """1シートのブックに図形を埋め込む。
+
+    images は rId1 から、parts (名前, 内容) は rIdP1 から順に参照できる。
+    """
     wb = openpyxl.Workbook()
     ws = wb.active
     for row in cells:
@@ -90,8 +93,9 @@ def save_with_drawing(path, *anchors, cells=(("x",),), images=(), extra_parts=()
         for n, data in enumerate(images, start=1):
             entries += f'<Relationship Id="rId{n}" Type="{REL}/image" Target="../media/image{n}.png"/>'
             dst.writestr(f"xl/media/image{n}.png", data)
-        dst.writestr("xl/drawings/_rels/drawing1.xml.rels", rels.format(entries))
-        for name, data in extra_parts:
+        for n, (name, data) in enumerate(parts, start=1):
+            entries += f'<Relationship Id="rIdP{n}" Type="{REL}/part" Target="/{name}"/>'
             dst.writestr(name, data)
+        dst.writestr("xl/drawings/_rels/drawing1.xml.rels", rels.format(entries))
     base.unlink()
     return path

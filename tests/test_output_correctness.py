@@ -172,7 +172,7 @@ class TestPlainMarkdownLinks:
 
 
 @pytest.mark.parametrize("run", [convert, convert_plain])
-def test_chart_sheet_is_skipped_with_warning(tmp_path, capsys, run):
+def test_chart_sheet_is_output_as_table(tmp_path, run):
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.append(["data", 1])
@@ -181,8 +181,9 @@ def test_chart_sheet_is_skipped_with_warning(tmp_path, capsys, run):
     wb.create_chartsheet("Graph", 0).add_chart(chart)
     path = tmp_path / "chart.xlsx"
     wb.save(path)
-    assert "data" in run(path)
-    assert "'Graph' is a chart sheet" in capsys.readouterr().err
+    text = run(path)
+    assert "data" in text
+    assert "## Graph\n\n### グラフ（縦棒）\n\n| 項目 | 系列1 |" in text
 
 
 @pytest.mark.parametrize("option, suffix", [("--csv-markdown-enabled", "_csv"), ("--no-csv-markdown-enabled", "")])

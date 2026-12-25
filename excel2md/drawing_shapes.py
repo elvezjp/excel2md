@@ -44,7 +44,7 @@ class DrawingItem:
     text: str = ""
     preset: str = ""
     is_text_box: bool = False
-    rel_id: str = ""  # 画像・グラフの実体への参照
+    rel_id: str = ""  # 画像・グラフ・SmartArt の実体への参照
     start_id: str = ""  # コネクタの始点・終点に接続された図形
     end_id: str = ""
     start_point: Optional[Tuple[float, float]] = None
@@ -237,6 +237,8 @@ def _read_graphic_frame(element, item: DrawingItem) -> None:
             item.rel_id = child.get(_R + "id", "")
     elif "diagram" in uri:
         item.kind = "diagram"
+        for child in data:
+            item.rel_id = child.get(_R + "dm", "")
 
 
 def _read_connector(element, xfrm, item: DrawingItem) -> None:

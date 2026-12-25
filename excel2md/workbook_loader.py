@@ -4,6 +4,12 @@
 仕様書参照: §3.1 入力、§4.1 全体処理フロー
 """
 
+import re
+import zipfile
+from io import BytesIO
+
+from openpyxl import load_workbook
+
 from .exceptions import WorkbookOpenError
 from .output import warn, info
 from .package_check import check_package
@@ -11,15 +17,35 @@ from .package_check import check_package
 
 def load_workbook_safe(path, read_only=False, max_uncompressed_mb=0):
     check_package(path, max_uncompressed_mb)
+    return open_workbook(path, read_only=read_only, data_only=True)
+
+
+def open_workbook(source, **options):
+    """検査済みのブックを開く。options は openpyxl の load_workbook に渡す。"""
     try:
-        from openpyxl import load_workbook
-        # read_only=False で fill 等のスタイル参照を確実化
-        wb = load_workbook(filename=path, read_only=read_only, data_only=True)
-        return wb
+        return load_workbook(source, **options)
     except Exception as e:
-        # Issue #36: ライブラリ利用者のプロセスを sys.exit で落とさず、例外で伝播する。
-        # CLI 経路では cli.main() がこの例外を catch して exit code 2 に翻訳する。
-        raise WorkbookOpenError(f"Failed to open workbook: {e}") from e
+        # openpyxl は、対応していないグラフなどが1つあるだけでブック全体の読み込みに失敗する
+        # ことがある。描画オブジェクトは自前で解析しているため、除いて読み込み直す。
+        try:
+            return load_workbook(_without_drawings(source), **options)
+        except Exception:
+            raise WorkbookOpenError(f"Failed to open workbook: {e}") from e
+
+
+def _without_drawings(source) -> BytesIO:
+    """シートから描画オブジェクトへの参照を除いたブックを作る。"""
+    copy = BytesIO()
+    if hasattr(source, "seek"):
+        source.seek(0)
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(copy, "w", zipfile.ZIP_STORED) as target:
+        for member in original.infolist():
+            data = original.read(member)
+            if re.fullmatch(r"xl/(?:worksheets|chartsheets)/_rels/[^/]+\.rels", member.filename):
+                data = re.sub(rb"<Relationship\s[^>]*/relationships/drawing[\"'][^>]*/>", b"", data)
+            target.writestr(member.filename, data)
+    copy.seek(0)
+    return copy
 
 
 def a1_from_rc(r: int, c: int) -> str:

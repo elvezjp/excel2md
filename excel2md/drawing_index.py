@@ -82,6 +82,10 @@ class WorkbookDrawingIndex:
         """シートの drawing が参照する画像リレーション (rId → ZIP 内パス) を返す。"""
         return self._sheets.get(sheet_name, {}).get("image_rels", {})
 
+    def rel_target(self, sheet_name: str, rel_id: str) -> str:
+        """描画オブジェクトが参照するファイルの、ZIP 内のパス。なければ空文字列。"""
+        return self._sheets.get(sheet_name, {}).get("rels", {}).get(rel_id, "")
+
     def drawing(self, sheet_name: str) -> Drawing:
         """シートの描画オブジェクトを返す (無ければ空)。解析結果は使い回す。"""
         if sheet_name not in self._drawings:
@@ -150,7 +154,7 @@ class WorkbookDrawingIndex:
 
         # 3. シートごとに drawing パスと画像リレーションを解決
         for name, r_id in rid_by_sheet.items():
-            info = {"path": None, "drawing_path": None, "image_rels": {}}
+            info = {"path": None, "drawing_path": None, "image_rels": {}, "rels": {}}
             self._sheets[name] = info
 
             sheet_path = path_by_rid.get(r_id)
@@ -185,5 +189,6 @@ class WorkbookDrawingIndex:
                 warn(f"Failed to parse drawing rels '{drawing_rels_path}': {e}")
                 continue
             for rel in drawing_rels_root.findall(".//r:Relationship", _NS_PKG_REL):
+                info["rels"][rel.get("Id")] = _resolve(drawing_path, rel.get("Target") or "")
                 if "image" in (rel.get("Type") or "").lower():
-                    info["image_rels"][rel.get("Id")] = _resolve(drawing_path, rel.get("Target") or "")
+                    info["image_rels"][rel.get("Id")] = info["rels"][rel.get("Id")]

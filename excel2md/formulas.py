@@ -10,11 +10,10 @@
 import re
 from typing import BinaryIO, Callable, Iterable, List, Set, Union
 
-from openpyxl import load_workbook
-
 from .cell_utils import cell_display_value
 from .drawing_index import WorkbookDrawingIndex
 from .output import warn
+from .workbook_loader import open_workbook
 
 # 数式を持つセル。末尾の <v> に内容がなければ計算結果が保存されていない
 _FORMULA_CELL = re.compile(
@@ -70,7 +69,7 @@ def apply_formulas(
     if mode == "display" and not uncalculated:
         return
 
-    formulas = load_workbook(open_source(), data_only=False)
+    formulas = open_workbook(open_source(), data_only=False)
     try:
         for name in sheet_names if mode != "display" else uncalculated:
             if not hasattr(formulas[name], "iter_rows"):

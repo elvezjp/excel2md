@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from . import __version__ as VERSION
+from .attachments import convert_attachments
 from .config import ConversionConfig
 from .csv_export import extract_print_area_for_csv, render_csv_markdown
 from .drawing_index import WorkbookDrawingIndex
@@ -98,29 +99,28 @@ class _WorkbookConverter:
     # ------------------------------------------------------------------
 
     def _is_chart_sheet(self, ws) -> bool:
-        """グラフシートはセルを持たないため変換できない。"""
-        if hasattr(ws, "iter_rows"):
-            return False
-        warn(f"Sheet '{ws.title}' is a chart sheet and cannot be converted; skipping.")
-        return True
+        """グラフだけのシート。セルを持たない。"""
+        return not hasattr(ws, "iter_rows")
 
     def _shapes_mermaid(self, ws) -> Optional[str]:
         if not self.config.mermaid_enabled or self.config.mermaid_detect_mode != "shapes":
             return None
         return _v14_extract_shapes_to_mermaid("", ws, self.opts, drawing_index=self.index)
 
-    def _unconverted(self, ws, shapes_converted: bool, images_converted: bool) -> List[str]:
-        """出力に含められない図形・グラフなどを列挙し、警告する (Issue #53)。"""
+    def _outside_cells(self, ws, areas: List[Area], shapes_converted: bool) -> Tuple[List[str], List[str]]:
+        """グラフなどセルの外にある内容の Markdown と、変換できなかった要素の報告 (Issue #53) を返す。"""
         drawing = self.index.drawing(ws.title)
+        parts, converted = convert_attachments(self.workbook, ws.title, self.index, self.opts, areas)
         report = describe_unconverted(
-            drawing, shapes_converted=shapes_converted, images_converted=images_converted
+            drawing, shapes_converted=shapes_converted, images_converted=self.config.image_extraction,
+            converted=converted,
         )
         if report:
             hint = ""
             if not self.config.mermaid_enabled and drawing.of("shape", "connector"):
                 hint = " (use --mermaid-enabled to convert shapes)"
             warn(f"Sheet '{ws.title}' has content that was not converted: {' / '.join(report)}{hint}")
-        return report
+        return parts, report
 
     def _areas(self, ws, image_cells=()) -> Tuple[List[Area], List[str]]:
         """変換する範囲と、上限を超えて打ち切った場合の報告を返す。"""
@@ -147,8 +147,6 @@ class _WorkbookConverter:
         data = {}
         for name in self.converted_sheets:
             ws = self._worksheet(name)
-            if self._is_chart_sheet(ws):
-                continue
             try:
                 sheet_data = self._csv_sheet(ws, image_labels[name], result.files)
             except Exception as e:
@@ -169,8 +167,11 @@ class _WorkbookConverter:
         return result
 
     def _csv_sheet(self, ws, image_label: str, files: Dict[str, bytes]) -> Optional[Dict[str, Any]]:
+        if self._is_chart_sheet(ws):
+            parts, report = self._outside_cells(ws, [], shapes_converted=False)
+            attachments = "\n\n".join(parts)
+            return {"rows": None, "attachments": attachments, "unconverted": format_report(report)}
         mermaid = self._shapes_mermaid(ws)
-        unconverted = self._unconverted(ws, mermaid is not None, images_converted=self.config.image_extraction)
 
         # 使用範囲は値のあるセルだけから決まるため、画像の位置も範囲に含める。
         # 利用者が設定した印刷領域は、画像があっても広げない。
@@ -178,6 +179,7 @@ class _WorkbookConverter:
         areas, truncated = self._areas(ws, find_image_cells(ws, self.index) if with_images else ())
         if not areas:
             return None
+        parts, unconverted = self._outside_cells(ws, areas, mermaid is not None)
         cell_to_image = {}
         if with_images:
             cell_to_image, images = load_images(ws, image_label, self.basename, self.index)
@@ -203,6 +205,7 @@ class _WorkbookConverter:
             "range": coords_to_excel_range(*area),
             "area": area,
             "mermaid": mermaid,
+            "attachments": "\n\n".join(parts),
             "unconverted": format_report(unconverted + truncated),
         }
 
@@ -246,12 +249,13 @@ class _WorkbookConverter:
 
     def _plain_sheet(self, ws, image_label: str, footnotes: Footnotes, files: Dict[str, bytes]) -> List[str]:
         if self._is_chart_sheet(ws):
-            return ["（グラフシートのため変換対象外）"]
+            attachments, unconverted = self._outside_cells(ws, [], shapes_converted=False)
+            return attachments + [part for part in [format_report(unconverted)] if part]
         mermaid = self._shapes_mermaid(ws)
         parts = [mermaid] if mermaid else []
         with_images = self.config.image_extraction
-        unconverted = self._unconverted(ws, mermaid is not None, images_converted=with_images)
         areas, truncated = self._areas(ws, find_image_cells(ws, self.index) if with_images else ())
+        attachments, unconverted = self._outside_cells(ws, areas, mermaid is not None)
         report = format_report(unconverted + truncated)
         if report:
             parts.append(report)
@@ -264,7 +268,7 @@ class _WorkbookConverter:
 
         renderer = SheetRenderer(self.opts, footnotes)
         body = [part for area in areas for part in renderer.render(analyze(ws, area, self.opts, images))]
-        return parts + (body or ["（内容なし）"])
+        return parts + (body or ([] if attachments else ["（内容なし）"])) + attachments
 
 
 def convert_workbook(

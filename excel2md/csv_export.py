@@ -29,7 +29,8 @@ def render_csv_markdown(csv_data_dict, source_name, file_name, opts) -> str:
 
     Args:
         csv_data_dict: Dictionary of {sheet_name: data}. data is a list of rows, or a dict
-                       with "rows" and optionally "range", "mermaid" and "unconverted".
+                       with "rows" and optionally "range", "mermaid", "attachments" and
+                       "unconverted". "rows" is None for sheets without cells (chart sheets).
         source_name: Name of the original Excel file
         file_name: Name of the document, shown in the metadata section
         opts: Options dictionary
@@ -148,8 +149,11 @@ def render_csv_markdown(csv_data_dict, source_name, file_name, opts) -> str:
             f.write("```csv\n")
             f.write(csv_content)
             f.write("```\n\n")
-        else:
+        elif rows is not None:
             f.write("```csv\n```\n\n")
+
+        if isinstance(sheet_data, dict) and sheet_data.get("attachments"):
+            f.write(sheet_data["attachments"] + "\n\n")
 
         if isinstance(sheet_data, dict) and sheet_data.get("unconverted"):
             f.write(sheet_data["unconverted"] + "\n\n")
