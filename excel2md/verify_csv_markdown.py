@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from openpyxl.styles.numbers import is_timedelta_format
 from openpyxl.utils import get_column_letter
-from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_excel
+from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_ISO8601, from_excel
 
 from .cell_utils import format_date, normalize_numeric_text, normalize_text
 from .config import ConversionConfig
@@ -52,12 +52,13 @@ def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
 
     Returns:
         {"sheets": {シート名: [[セルの文字, ...], ...]}, "single": 1シート形式か, "settings": {...}}
+        1シート形式でCSVが見つからない場合、そのシートの行は None
     """
     lines = Path(csv_md_path).read_text(encoding="utf-8").split("\n")
     title = lines[0][2:]
     single = not title.startswith("CSV出力: ")  # シート名に「:」は使えない
     heading = title if single else None
-    sheets: Dict[str, List[List[str]]] = {}
+    sheets: Dict[str, Optional[List[List[str]]]] = {title: None} if single else {}
     settings: Dict[str, Any] = {}
     fence, block = None, []
     for line in lines[1:]:
@@ -101,8 +102,13 @@ def _expected_text(value: OriginalValue, opts: Dict[str, Any], date1904: bool) -
         if opts["csv_normalize_values"]:
             text = normalize_numeric_text(text, opts)
         return re.sub("\r\n|\r|\n", " ", text), False
-    date = from_excel(float(value.text), MAC_EPOCH if date1904 else WINDOWS_EPOCH,
-                      timedelta=is_timedelta_format(value.number_format))
+    if value.number_format == "ISO 8601":
+        date = from_ISO8601(value.text)
+    else:
+        date = from_excel(float(value.text), MAC_EPOCH if date1904 else WINDOWS_EPOCH,
+                          timedelta=is_timedelta_format(value.number_format))
+    if type(date) is datetime.date:
+        date = datetime.datetime.combine(date, datetime.time())
     if not isinstance(date, datetime.datetime):
         return str(date), False
     text = format_date(date, opts)
@@ -263,7 +269,8 @@ def _compare(excel_path: str, csv_md_path: str, areas: Dict[str, Area], opts: Di
     settings = {name: opts[name] for name in _SETTINGS if opts[name] != _default_opts()[name]}
     return {
         "excel": {"filename": Path(excel_path).name, "sheet_count": len(sheets), "sheets": [s["excel"] for s in sheets]},
-        "csv_output": {"sheet_count": len(parsed), "sheets": [s["csv"] for s in sheets if s["name"] in parsed]},
+        "csv_output": {"sheet_count": sum(rows is not None for rows in parsed.values()),
+                       "sheets": [s["csv"] for s in sheets if parsed.get(s["name"]) is not None]},
         "sheets": sheets,
         "settings": settings,
         "validation": {

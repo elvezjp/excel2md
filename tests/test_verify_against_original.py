@@ -120,6 +120,14 @@ class TestAfterConversion:
         path = book({"A1": "漢字"}, replace=("漢字</t>", '漢字</t><rPh sb="0" eb="2"><t>カンジ</t></rPh>'))
         assert errors(convert(path)["markdown"]) == []
 
+    def test_iso_8601_dates(self, book, convert):
+        cells = {"A1": datetime.datetime(2026, 4, 1, 9, 30), "A2": datetime.date(2026, 4, 1), "A3": datetime.time(9, 30)}
+        path = book(cells, edit=lambda workbook: setattr(workbook, "iso_dates", True))
+        assert b't="d"' in zipfile.ZipFile(path).read("xl/worksheets/sheet1.xml")
+        markdown = convert(path)["markdown"]
+        assert "- **検証ステータス**: OK" in markdown
+        assert "日時の時刻を省いたセル1個: A1" in markdown
+
     def test_metadata_can_be_turned_off(self, book, convert):
         assert "検証用メタデータ\n" not in convert(book(CELLS), csv_include_metadata=False)["markdown"]
 
@@ -179,6 +187,24 @@ class TestStandalone:
         output = corrupt(convert(path), "仕様 (https://example.com/)", "仕様")
         found = verify_csv_markdown(str(path), output)["validation"]["errors"]
         assert found == ["シート「表」 A1: リンク先が出力されていない「仕様」"]
+
+    @pytest.mark.parametrize("before, after", [
+        ("```csv\n表\n```", ""), ("```csv\n表\n```", "```csv\n表\n"),
+    ])
+    def test_lost_csv_block_of_a_split_file(self, tmp_path, before, after):
+        workbook = openpyxl.Workbook()
+        workbook.active.title = "表"
+        workbook.active["A1"] = "表"
+        workbook.create_sheet("別")["A1"] = "別"
+        path = tmp_path / "book.xlsx"
+        workbook.save(path)
+        convert_to_markdown(str(path), csv_output_dir=str(tmp_path), split_by_sheet=True)
+        output = next(p for p in tmp_path.glob("*.md") if "表" in p.name)
+        assert verify_csv_markdown(str(path), str(output))["validation"]["status"] == "OK"
+        content = output.read_text(encoding="utf-8")
+        assert before in content
+        output.write_text(content.replace(before, after), encoding="utf-8")
+        assert verify_csv_markdown(str(path), str(output))["validation"]["errors"] == ["シート「表」 シートが出力されていない"]
 
     def test_changed_workbook_is_found(self, book, convert):
         result = convert(book(CELLS))

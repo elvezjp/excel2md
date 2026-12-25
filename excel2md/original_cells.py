@@ -169,7 +169,7 @@ class OriginalWorkbook:
         if kind == "e":
             return OriginalValue("error", text)
         if kind == "d":
-            return OriginalValue("string", text)
+            return OriginalValue("date", text, "ISO 8601")
         return OriginalValue("date" if is_date_format(number_format) else "number", text, number_format)
 
     def _read_drawing(self, path: str, sheet: OriginalSheet) -> None:
