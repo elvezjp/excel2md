@@ -36,7 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plain Markdown: content shown only by cell fills, such as bars in a schedule, is written as `■`, and struck-through text as `~~`
 - Plain Markdown: merged headers of two or three rows are joined into one row, such as "Plan / Owner"
 - Cells with a `HYPERLINK` formula are written as links
-- Ten dummy business workbooks with tests of their converted output (`tests/fixtures/business/`)
+- Fourteen dummy business workbooks with tests of their converted output (`tests/fixtures/business/`)
+- Plain Markdown: notes written just right of a table row are added as its last column
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
@@ -64,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mermaid: names and group names containing symbols could break diagrams made from tables
 - Plain Markdown: a line with a label and its value, such as a date, was taken for a heading
 - Columns with negative numbers written as `▲100` / `△100` were not right-aligned
+- Plain Markdown: list levels made with leading spaces or cell indents were lost
+- Plain Markdown: a note such as "（単位：千円）" was used as the table title
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`

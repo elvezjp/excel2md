@@ -24,6 +24,9 @@ Area = Tuple[int, int, int, int]
 # 列幅の中央値がこの文字数以下のシートを方眼紙とみなす (Excel の既定は約 8.4)
 _GRID_PAPER_WIDTH = 5.0
 
+# 表の右の文字を、その行への注記とみなす列数
+_NOTE_DISTANCE = 3
+
 # 見出しや箇条書きの記号。単独のセルに置かれることがある
 _MARKER_ONLY = re.compile(
     r"^(?:[・･•●○◎◦■□◆◇▪▼▶➢※＊*\-–]|[①-⑳]|\d{1,2}(?:[.．-]\d{1,2})*[.．)）]?|[(（]\d{1,2}[)）]|[a-zA-Z][.．)）])$"
@@ -91,6 +94,7 @@ class TableBlock:
     right: int
     rows: List[List[List[Cell]]]
     images: List[str] = field(default_factory=list)
+    numbers: List[int] = field(default_factory=list)  # 各行の、シートでの行番号 (罫線のある表だけ)
     fills: List[str] = field(default_factory=list)  # 塗りつぶしの印を付けた色。番号は 1 から
 
 
@@ -435,7 +439,7 @@ def _bordered_table(
             numbers.append(number)
         previous = number
     colors = _mark_fills(result, numbers, starts, box, fills) if fills else []
-    return TableBlock(top, left, bottom, right, _drop_empty_columns(result), fills=colors)
+    return TableBlock(top, left, bottom, right, _drop_empty_columns(result), numbers=numbers, fills=colors)
 
 
 def _mark_fills(
@@ -474,6 +478,30 @@ def _mark_fills(
         text = FILL_MARK + (str(colors.index(color) + 1) if len(colors) > 1 else "")
         rows[i][j].append(Cell(numbers[i], starts[j], numbers[i], starts[j], text, None))
     return ["" if color.startswith("?") else color for color in colors]
+
+
+def _take_side_notes(tables: List[TableBlock], cells: List[Cell]) -> List[Cell]:
+    """表のすぐ右に書かれた、行ごとの注記を表の最後の列に加える。残りのセルを返す。"""
+    for table in tables:
+        notes = [c for c in cells if table.top <= c.row <= table.bottom and c.col > table.right]
+        if (
+            not notes or len({cell.row for cell in notes}) < len(notes)
+            or min(cell.col for cell in notes) > table.right + _NOTE_DISTANCE
+            or any(  # 間に別の表がある
+                table.right < other.left <= notes[0].col and other.top <= table.bottom and table.top <= other.bottom
+                for other in tables
+            )
+            # 表の上下にも続く文章は、表と並べて書いた別の文章とみなす
+            or any(cell.col > table.right and cell.row in (table.top - 1, table.bottom + 1) for cell in cells)
+        ):
+            continue
+        for row in table.rows:
+            row.append([])
+        for note in notes:
+            index = max(i for i, number in enumerate(table.numbers) if number <= max(note.row, table.numbers[0]))
+            table.rows[index][-1].append(note)
+        cells = [cell for cell in cells if not any(cell is note for note in notes)]
+    return cells
 
 
 def _interval(starts: List[int], col: int) -> int:
@@ -638,6 +666,7 @@ def analyze(
             blocks.append(table)
             taken.update(position(cell) for cell in inside)
     remaining = [cell for cell in contents if position(cell) not in taken]
+    remaining = _take_side_notes([block for block in blocks if isinstance(block, TableBlock)], remaining)
 
     loose = {}
     for anchor, paths in images.items():

@@ -19,7 +19,7 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
 from openpyxl.chart import BarChart, Reference
 from openpyxl.comments import Comment
-from openpyxl.styles import Border, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill
 
 OUTPUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "business"
 OPTIONS = {"mermaid_enabled": True}
@@ -232,6 +232,78 @@ def screen_transition(wb):
     ws["A22"] = "戻るボタンでの遷移は省略している。"
 
 
+def outline(ws, area):
+    """area の外周にだけ罫線を引く。"""
+    rows = list(ws[area])
+    for r, row in enumerate(rows):
+        for c, cell in enumerate(row):
+            old = cell.border
+            cell.border = Border(
+                left=THIN if c == 0 else old.left, right=THIN if c == len(row) - 1 else old.right,
+                top=THIN if r == 0 else old.top, bottom=THIN if r == len(rows) - 1 else old.bottom,
+            )
+
+
+def framed_specification(wb):
+    """ページ全体を枠で囲んだ方眼紙。文書情報の欄、字下げした番号、表の右の注記。"""
+    ws = wb.create_sheet("処理設計")
+    grid_paper(ws, 40, 30)
+    for row, values in ((1, ("システム名", "受注管理", "作成者", "設計担当A")), (2, ("機能名", "在庫引当", "更新日", date(2026, 4, 1)))):
+        for col, width, value, color in zip((1, 9, 21, 27), (8, 12, 6, 14), values, (HEADER, None, HEADER, None)):
+            box(ws, row, col, width, value, fill=color)
+    outline(ws, "A3:AN26")
+    boxed_table(ws, 9, 3, (3, 10, 6, 14), [("No", "項目", "型", "説明"), (1, "受注番号", "文字", "必須"), (2, "倉庫", "文字", "省略時は既定の倉庫")])
+    for position, value in (
+        ("B4", "■ 処理概要"), ("C5", "受注番号ごとに在庫を確認し、引き当てる。"), ("C6", "引き当てできない場合は、入荷待ちとする。"),
+        ("B8", "■ 入力項目"), ("AJ11", "← 要確認"),
+        ("B14", "■ 判定条件"), ("C15", "在庫数 ≧ 受注数　…　引当"), ("C16", "在庫数 ＜ 受注数　…　入荷待ち"),
+        ("B18", "■ エラー処理"), ("C19", "1) 在庫テーブルを更新できない場合"), ("D20", "a) ロックの場合は3回まで再試行する"),
+        ("D21", "b) それ以外は処理を中止する"), ("C22", "2) 通信エラーの場合"), ("D23", "ログを出力して終了する"),
+    ):
+        ws[position] = value
+
+
+def budget(wb):
+    """3段の見出しと、単位の注記。"""
+    ws = wb.create_sheet("予算")
+    ws["A1"], ws["F2"] = "2026年度 予算表", "（単位：千円）"
+    put(ws, [
+        ["部門", "上期", None, None, None, "下期"], [None, "1Q", None, "2Q", None, "3Q"], [None, "計画", "実績", "計画", "実績", "計画"],
+        ["営業", 100, 90, 110, None, 120], ["開発", 200, 210, 200, None, 220], ["計", 300, 300, 310, None, 340],
+    ], top=3)
+    grid(ws, "A3:F8")
+    merge(ws, "A3:A5", "B3:E3", "B4:C4", "D4:E4")
+
+
+def interface_specification(wb):
+    """階層を列の位置で表す電文の項目定義と、CRUD図。"""
+    ws = wb.create_sheet("電文仕様")
+    ws["A1"] = "電文レイアウト（受注）"
+    put(ws, [
+        ["階層", None, None, "項目ID", "桁数", "備考"], ["ヘッダー"], [None, "共通"], [None, None, "送信日時", "SEND_DT", 14, "YYYYMMDDhhmmss"],
+        ["明細", None, None, None, None, "最大100件"], [None, "商品"], [None, None, "商品コード", "ITEM_CD", 8, "前ゼロ"], [None, None, "数量", "QTY", 5],
+    ], top=3)
+    grid(ws, "A3:F10")
+    merge(ws, "A3:C3")
+
+    ws = wb.create_sheet("CRUD図")
+    put(ws, [["機能", "テーブル"], [None, "受注", "受注明細", "在庫", "顧客"], ["受注登録", "C", "C", "R/U", "R"], ["受注取消", "U", "D", "U"]])
+    grid(ws, "A1:E4")
+    merge(ws, "A1:A2", "B1:E1")
+
+
+def operation_manual(wb):
+    """1列に書いた章立ての文書。空白とインデントでの字下げ、コマンド、最後の連絡先の表。"""
+    ws = wb.create_sheet("運用手順")
+    text(ws, "A1", "運用手順書", size=16, bold=True)
+    put(ws, [[value] for value in (
+        "第1章 日次作業", "1.1 起動確認", "手順1：管理画面を開く。", "手順2：状態が「稼働中」であることを確認する。", "※異常時は第2章を参照",
+        "1.2 バックアップ", "次のコマンドを実行する。", "$ backup.sh --daily /var/data", "第2章 月次作業",
+        "・ログの整理", "  ・90日を過ぎたログを削除", "・容量の確認", "・使用率80%で通知", "連絡先",
+    )] + [["システム管理者", "内線1234"], ["夜間窓口", "内線5678"]], top=2)
+    ws["A14"].alignment = Alignment(indent=1)
+
+
 SCREEN_TRANSITION = [
     shape(2, "ログイン", 2, 3, 6, 2, "roundRect"), shape(3, "メニュー", 14, 3, 6, 2), shape(4, "受注一覧", 14, 10, 6, 2),
     shape(5, "受注登録", 27, 10, 6, 2), shape(6, "登録完了", 27, 16, 6, 2),
@@ -251,6 +323,10 @@ SAMPLES = {
     "application_form": (application_form, {}),
     "order_list": (order_list, {}),
     "sales_report": (sales_report, {}),
+    "framed_specification": (framed_specification, {}),
+    "budget": (budget, {}),
+    "interface_specification": (interface_specification, {}),
+    "operation_manual": (operation_manual, {}),
     "screen_transition": (screen_transition, {1: SCREEN_TRANSITION}),
 }
 

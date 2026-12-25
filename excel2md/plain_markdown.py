@@ -27,6 +27,8 @@ _SECTION = re.compile(rf"^({_NUMBER}(?:[.．-]{_NUMBER})+)[.．]?[\s　]+\S")
 _NUMBERED = re.compile(rf"^{_NUMBER}[.．](?:[\s　]+\S|[^\s0-9０-９])")
 _HEADING_MARK = re.compile(r"^(?:[■◆▼][\s　]*\S|【[^】]+】$|[＜≪《][^＞≫》]+[＞≫》]$)")
 
+_TABLE_NOTE = re.compile(r"^[（(].*[）)]$")
+
 # 箇条書きの記号。Markdown の「-」に置き換えるものと、意味を持つため残すもの
 _BULLET = re.compile(r"^[・･•●○◎◦▪➢\-‐–*＊][\s　]*(?=[^\s\-‐–*])")
 _KEPT_BULLET = re.compile(r"^(?:[①-⑳■□◆◇▶▼→⇒✓☑☐]|[(（][0-9０-９a-zA-Zア-ンあ-ん]{1,2}[)）]|[0-9０-９a-zA-Z]{1,2}[)）])")
@@ -121,7 +123,7 @@ class SheetRenderer:
                 parts.append(block.markdown)
             elif isinstance(block, TableBlock):
                 before = blocks[i - 1] if i else None
-                titled = isinstance(before, TextBlock) and block.top <= before.bottom + 2 and self._can_be_title(before.lines[-1])
+                titled = isinstance(before, TextBlock) and block.top <= before.bottom + 2 and self._ends_with_title(before.lines)
                 parts += self._table(block, titled)
             else:
                 after = blocks[i + 1] if i + 1 < len(blocks) else None
@@ -285,13 +287,29 @@ class SheetRenderer:
     def _plain(line: Line) -> str:
         return " ".join(cell.text.strip() for cell in line.cells)
 
+    @staticmethod
+    def _indent(line: Line) -> Tuple[int, int]:
+        """文章の始まる位置。列と、その中での字下げ (先頭の空白とセルの書式のインデント)。"""
+        source = line.cells[0].source
+        value = getattr(source, "value", None)
+        spaces = 0
+        if isinstance(value, str):
+            spaces = sum(2 if ch in "\u3000\t" else 1 for ch in value[:len(value) - len(value.lstrip())])
+        alignment = getattr(source, "alignment", None)
+        return line.col, spaces + 2 * int(getattr(alignment, "indent", None) or 0)
+
     def _can_be_title(self, line: Line) -> bool:
         text = self._plain(line)
         if len(line.cells) > 1 and line.cells[0].text.rstrip().endswith(("：", ":")):
             return False  # 「申請日：」と日付のような、項目名と値
-        return len(text) <= _HEADING_LENGTH and "\n" not in text and not text.endswith(_SENTENCE_END) and not (
+        return len(text) <= _HEADING_LENGTH and "\n" not in text and not _TABLE_NOTE.match(text) and not text.endswith(_SENTENCE_END) and not (
             _BULLET.match(text) or text.startswith(("※", "*", "＊", "注"))
         )
+
+    def _ends_with_title(self, lines: List[Line]) -> bool:
+        if len(lines) > 1 and _TABLE_NOTE.match(self._plain(lines[-1])):
+            lines = lines[:-1]
+        return self._can_be_title(lines[-1])
 
     def _heading_level(self, line: Line) -> int:
         """見出しなら 1 (最上位) からの深さ、見出しでなければ 0。"""
@@ -326,9 +344,12 @@ class SheetRenderer:
             for i, line in enumerate(lines)
         ]
         levels = [0 if in_list else level for level, in_list in zip(levels, listed)]
+        # 「（単位：千円）」は表題ではなく、その前の行を表題とみなす
+        if before_table and len(lines) > 1 and _TABLE_NOTE.match(self._plain(lines[-1])):
+            return [*self._headings(lines[:-1], True), 0]
         # 表の直前にある短い文は、書式がなくても表題とみなす
         if before_table and not levels[-1] and not listed[-1] and self._can_be_title(lines[-1]):
-            levels[-1] = max([level for level in levels if level] or [0]) + 1
+            levels[-1] = next((level for level in reversed(levels) if level), 0) + 1
         return levels
 
     def _text(self, block: TextBlock, before_table: bool) -> List[str]:
@@ -360,13 +381,13 @@ class SheetRenderer:
         # 字下げだけで階層を表した一覧 (文を含まない) は、全体を箇条書きにする
         bulleted = [self._bullet(line) for line in lines]
         outline = (
-            len({line.col for line in lines}) > 1 and not any(bulleted)
+            len({self._indent(line) for line in lines}) > 1 and not any(bulleted)
             and not any(self._plain(line).endswith("。") for line in lines)
         )
         parts: List[str] = []
         paragraph: List[str] = []
         items: List[str] = []
-        stack: List[Tuple[int, int]] = []  # (列, 本文の字下げの幅)
+        stack: List[Tuple[Tuple[int, int], int]] = []  # (始まる位置, 本文の字下げの幅)
 
         def flush() -> None:
             if paragraph:
@@ -381,13 +402,13 @@ class SheetRenderer:
             if bullet or outline:
                 if paragraph:
                     flush()
-                while stack and stack[-1][0] >= line.col:
+                while stack and stack[-1][0] >= self._indent(line):
                     stack.pop()
                 indent = stack[-1][1] if stack else 0
                 marker, strip = bullet or ("- ", 0)
                 items.append(" " * indent + marker + self._line(line, strip))
-                stack.append((line.col, indent + len(marker)))
-            elif stack and line.col > stack[-1][0]:
+                stack.append((self._indent(line), indent + len(marker)))
+            elif stack and self._indent(line) > stack[-1][0]:
                 # 箇条書きの項目の続き
                 items[-1] += "  \n" + " " * stack[-1][1] + _escape_line_start(self._line(line))
             else:

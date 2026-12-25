@@ -30,7 +30,7 @@ def test_output(path):
 @pytest.mark.parametrize("path", SAMPLES, ids=lambda path: path.stem)
 def test_no_text_is_lost(path):
     def plain(text):
-        return re.sub(r"[\s\\~]|<br>|^[-*・] ?", "", text)
+        return re.sub(r"[\s\\~]|<br>|^[-*・] ?", "", text.strip())
 
     markdown = plain(convert(path))
     missing = [
