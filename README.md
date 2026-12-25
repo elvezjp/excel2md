@@ -195,6 +195,7 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | `--csv-front-matter` | false | Write the source file and its hash, sheet ranges, version, time and verification result as YAML at the top of CSV output |
 | `--image-extraction` | true | Enable image extraction (CSV markdown only) |
 | `--hidden-policy` | ignore | Hidden rows and columns. Their values are written by default. With `exclude`, the rows and columns stay and their values are left empty |
+| `--max-total-cells` | 5000000 | Maximum number of cells to convert in a workbook, including empty cells. Sheets beyond it are not converted, and their names are written in the output. `0` means unlimited |
 | `-o`, `--output` | - | Output file path for standard Markdown (used with `--no-csv-markdown-enabled`). For CSV markdown, it is used only as the start of the file names made by `--split-by-sheet` |
 
 ### Hyperlink Formats
@@ -322,6 +323,7 @@ For security concerns, please see [SECURITY.md](https://github.com/elvezjp/excel
 - Excel macros are not executed
 - No AI or external service is used for the conversion. Files are processed locally, without connecting to the network
 - Sanitize Markdown output to prevent injection
+- CSV values are written as they are in the original, including text that starts with `=`. When you import the CSV part into a spreadsheet, load the columns as text (see "Output Security" in [SECURITY.md](https://github.com/elvezjp/excel2md/blob/main/SECURITY.md))
 
 ## Contributing
 

@@ -6,8 +6,11 @@
 
 import re
 import warnings
-import xml.etree.ElementTree as ET
 import zipfile
+from xml.parsers import expat
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 
 from .exceptions import WorkbookOpenError
 from .output import warn, info
@@ -20,7 +23,68 @@ _PRINT_AREA_RANGE = re.compile(
     r"\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|(?P<columns>\$?[A-Z]{1,3}:\$?[A-Z]{1,3})|(?P<rows>\$?\d+:\$?\d+)")
 
 
-def load_workbook_safe(path, read_only=False, data_only=True):
+class _EntityDeclared(Exception):
+    """XMLの読み取りを、エンティティの宣言で打ち切ったことを示す。"""
+
+
+def count_range_cells(path) -> int:
+    """結合とリンクの範囲にあるセルの数。同じセルを含む範囲が複数あれば、その数だけ数える。
+
+    openpyxl は、空のセルでも、範囲にあるすべてのセルを読み込みのときに作る。数バイトの指定で
+    メモリを使い切れるため、読み込む前に数える。
+    """
+    from openpyxl.utils import range_boundaries
+
+    total = 0
+
+    def start(name, attributes):
+        nonlocal total
+        if name.rpartition(":")[2] not in ("mergeCell", "hyperlink") or "ref" not in attributes:
+            return
+        try:
+            left, top, right, bottom = range_boundaries(attributes["ref"])
+        except (TypeError, ValueError):
+            return  # 読めない範囲は、openpyxl の扱いに任せる
+        columns, rows = (right or _MAX_COL) - (left or 1) + 1, (bottom or _MAX_ROW) - (top or 1) + 1
+        total += max(columns, 0) * max(rows, 0)  # 始点と終点が逆の範囲で、合計が減らないようにする
+
+    def refuse_entity(*_):
+        raise _EntityDeclared
+
+    with zipfile.ZipFile(path) as archive:
+        # シートのXMLの場所はブックの中で自由に決められるため、名前では選ばない
+        for member in archive.infolist():
+            parser = expat.ParserCreate()
+            parser.StartElementHandler = start
+            parser.EntityDeclHandler = refuse_entity
+            try:
+                with archive.open(member) as stream:
+                    while chunk := stream.read(1 << 14):
+                        parser.Parse(chunk)
+            except Exception:
+                continue  # XMLではない (画像など) か、このあとの読み込みで同じエラーになる
+    return total
+
+
+def _open_error_message(error) -> str:
+    cause = error
+    while cause is not None:
+        if isinstance(cause, DefusedXmlException):
+            return "the XML in the workbook declares entities, which are refused because they can exhaust memory"
+        cause = cause.__cause__ or cause.__context__
+    return str(error)
+
+
+def load_workbook_safe(path, read_only=False, data_only=True, max_cells=0):
+    """ブックを開く。max_cells は、結合とリンクの範囲にあるセルの数の上限 (0 なら制限しない)。"""
+    if max_cells:
+        try:
+            count = count_range_cells(path)
+        except (OSError, zipfile.BadZipFile):
+            count = 0  # 開けないファイル。エラーは openpyxl に任せる
+        if count > max_cells:
+            raise WorkbookOpenError(f"Failed to open workbook: merged cells and hyperlinks cover {count} cells, "
+                                    f"more than --max-total-cells ({max_cells})")
     try:
         from openpyxl import load_workbook
         # read_only=False で fill 等のスタイル参照を確実化
@@ -31,7 +95,7 @@ def load_workbook_safe(path, read_only=False, data_only=True):
     except Exception as e:
         # Issue #36: ライブラリ利用者のプロセスを sys.exit で落とさず、例外で伝播する。
         # CLI 経路では cli.main() がこの例外を catch して exit code 2 に翻訳する。
-        raise WorkbookOpenError(f"Failed to open workbook: {e}") from e
+        raise WorkbookOpenError(f"Failed to open workbook: {_open_error_message(e)}") from e
     try:
         _restore_print_areas(wb, path)
     except Exception as e:
@@ -97,7 +161,7 @@ def print_area_ranges(print_area: str):
 def _restore_print_areas(wb, path):
     """openpyxl が読まない印刷領域を設定する (列全体と行全体、read_only のときはすべて)。"""
     with zipfile.ZipFile(path) as archive:
-        root = ET.fromstring(archive.read("xl/workbook.xml"))
+        root = fromstring(archive.read("xl/workbook.xml"))
     names = [sheet.get("name") for sheet in root.iterfind("{*}sheets/{*}sheet")]
     for defined in root.iterfind("{*}definedNames/{*}definedName"):
         if defined.get("name") != "_xlnm.Print_Area" or defined.get("localSheetId") is None or not defined.text:
@@ -130,6 +194,11 @@ def parse_dimension(ws):
         return (min_row, min_col, max_row, max_col)
     except Exception:
         return (1, 1, ws.max_row, ws.max_column)
+
+
+def cell_count(areas) -> int:
+    """範囲にあるセルの数。空のセルも数える。"""
+    return sum((bottom - top + 1) * (right - left + 1) for top, left, bottom, right in areas)
 
 
 def bounding_area(areas):

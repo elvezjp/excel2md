@@ -142,6 +142,7 @@ def default_opts():
         "align_detection": True,
         "numbers_right_threshold": 0.8,
         "max_cells_per_table": 200000,
+        "max_total_cells": 5_000_000,
         "csv_include_description": True,
         "csv_include_metadata": True,
         "csv_normalize_values": True,

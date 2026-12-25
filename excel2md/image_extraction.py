@@ -7,7 +7,8 @@
 import unicodedata
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Union
-import xml.etree.ElementTree as _ET
+
+from defusedxml.ElementTree import fromstring
 
 from .drawing_index import WorkbookDrawingIndex
 from .output import warn, info
@@ -71,7 +72,7 @@ def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet
             return cell_to_image
 
         # Parse drawing XML to get image positions
-        drawing_root = _ET.fromstring(index.read(drawing_path))
+        drawing_root = fromstring(index.read(drawing_path))
 
         ns = {
             'xdr': 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing',

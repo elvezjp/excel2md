@@ -47,7 +47,7 @@ def format_timestamp():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir, source_path=None, expected_areas=None,
-                       chart_sheets=(), not_converted=()):
+                       chart_sheets=(), not_converted=(), oversized_sheets=()):
     """Write CSV markdown file containing sheets' CSV data.
 
     Args:
@@ -64,6 +64,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                         (default: the areas of csv_data_dict)
         chart_sheets: Names of the chart sheets, which are not converted
         not_converted: Names of all the sheets that are not converted, for the YAML front matter
+        oversized_sheets: Names of the sheets that are not converted because of max_total_cells
 
     Returns:
         Path to created CSV markdown file, or None if failed
@@ -235,6 +236,9 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
 
             if chart_sheets:
                 f.write(f"- **変換していないシート**: {'、'.join(chart_sheets)}（グラフだけのシート）\n\n")
+            if oversized_sheets:
+                f.write(f"- **変換していないシート**: {'、'.join(oversized_sheets)}"
+                        "（セルが多すぎる。上限は `--max-total-cells` で変更できる）\n\n")
 
         info(f"CSV markdown file created: {csv_md_path}")
 

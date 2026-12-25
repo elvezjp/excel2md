@@ -7,6 +7,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Compatibility
+- **The number of cells to convert is limited by default**. Sheets beyond 5 million cells per workbook, including empty cells, are not converted. Change the limit with `--max-total-cells`; `0` means unlimited, as before ([#54](https://github.com/elvezjp/excel2md/issues/54))
+- `defusedxml` is now a required dependency
+
+### Security
+- [SECURITY] Workbooks whose XML declares entities are refused with exit code 2, so that XML that becomes huge when expanded cannot exhaust memory ([#54](https://github.com/elvezjp/excel2md/issues/54))
+- [SECURITY] Added `--max-total-cells` (default 5000000), so that a small file with a single far-away cell cannot exhaust memory ([#54](https://github.com/elvezjp/excel2md/issues/54))
+  - Sheets that are not converted are reported with a warning and named in the output, and the validation status is `FAILED`. If no sheet is left to convert, CSV markdown output ends with an error (exit code 2)
+  - A workbook is refused with exit code 2 if the cells covered by merged cells and hyperlinks add up to more than the limit
+- Documented in the README and SECURITY that text starting with `=` and similar characters may run as a formula when the CSV part is loaded into a spreadsheet. CSV values are still written as they are in the original ([#54](https://github.com/elvezjp/excel2md/issues/54))
+
 ## [3.0.0] - 2026-12-25
 
 This release reworks CSV markdown, the default output, as a format for AI and people to read design documents written in Excel. The output is checked against the original workbook, and information that is not in the output is reported. The major version is raised because the default output changes.

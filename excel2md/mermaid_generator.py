@@ -28,8 +28,9 @@ from .table_formatting import is_code_block
 
 import re as _re
 import unicodedata as _unicodedata
-import xml.etree.ElementTree as _ET
 from typing import Dict, Tuple, Optional, List, Set, Any
+
+from defusedxml.ElementTree import fromstring
 
 def _v14_normalize_header_name(s: str) -> str:
     s = s or ""
@@ -88,6 +89,23 @@ def _v14_resolve_columns_by_name(header_row, mapping):
         return None
     return index
 
+def _existing_rows(ws):
+    """ブックに保存されているセルだけを、行ごとに返す。
+
+    iter_rows() は空のセルも作るため、離れたセルが1つあるだけで、メモリや時間を使い切る。
+    """
+    if hasattr(ws, "_cells"):
+        yield (ws._cells[position] for position in sorted(ws._cells))
+        return
+    # read_only では、ファイルに書かれたシートの大きさまで空の行を返すため、大きさを使わずに読む
+    size = ws._max_row, ws._max_column
+    ws.reset_dimensions()
+    try:
+        yield from ws.iter_rows()
+    finally:
+        ws._max_row, ws._max_column = size
+
+
 def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Optional[WorkbookDrawingIndex] = None,
                                    print_areas: Optional[List[Tuple[int, int, int, int]]] = None) -> Optional[str]:
     """Extract shapes from DrawingML and build Mermaid flowchart.
@@ -120,12 +138,12 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
             if drawing_index is None:
                 index.close()
 
-        root = _ET.fromstring(xml_data)
+        root = fromstring(xml_data)
 
         # Build cell grid {(row, col): value} (0-based)
         grid: Dict[Tuple[int, int], str] = {}
         is_hidden = hidden_cell_checker(ws, opts.get("hidden_policy"))
-        for row in ws.iter_rows():
+        for row in _existing_rows(ws):
             for cell in row:
                 # CSVと同じ文字を引用する (日付の形式など)
                 text = cell_display_value(cell, opts).strip() if cell.value is not None else ""

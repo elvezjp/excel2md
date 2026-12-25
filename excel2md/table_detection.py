@@ -6,6 +6,8 @@
 
 from typing import List, Tuple, Set, Dict
 
+from openpyxl.xml.constants import MAX_COLUMN
+
 from .cell_utils import cell_is_empty, cell_display_value, no_fill
 from .output import warn
 
@@ -17,7 +19,7 @@ def collect_hidden(ws):
         if getattr(d, "hidden", False):
             # 続けて非表示にした列は、最初の列の設定にまとめて保存される
             d.reindex()
-            hidden_cols_idx.update(range(d.min, d.max + 1))
+            hidden_cols_idx.update(range(d.min, min(d.max, MAX_COLUMN) + 1))
     return hidden_rows, hidden_cols_idx
 
 def hidden_cell_checker(ws, hidden_policy):

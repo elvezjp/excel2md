@@ -50,6 +50,7 @@ def _build_opts_dict_inline(args):
         "numbers_right_threshold": args.numbers_right_threshold,
         "max_sheet_count": args.max_sheet_count,
         "max_cells_per_table": args.max_cells_per_table,
+        "max_total_cells": getattr(args, "max_total_cells", 5_000_000),
         "sort_tables": args.sort_tables,
         "footnote_scope": args.footnote_scope,
         "locale": args.locale,

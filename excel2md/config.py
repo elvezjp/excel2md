@@ -56,6 +56,7 @@ class ConversionConfig:
     numbers_right_threshold: float = 0.8
     max_sheet_count: int = 0                        # 0 = unlimited
     max_cells_per_table: int = 200000
+    max_total_cells: int = 5_000_000                # ブック全体で変換するセル数の上限。0 = unlimited (付録B.6)
     sort_tables: str = "document_order"
     footnote_scope: str = "book"                    # book / sheet
     locale: str = "ja-JP"
@@ -144,6 +145,7 @@ class ConversionConfig:
             "numbers_right_threshold": self.numbers_right_threshold,
             "max_sheet_count": self.max_sheet_count,
             "max_cells_per_table": self.max_cells_per_table,
+            "max_total_cells": self.max_total_cells,
             "sort_tables": self.sort_tables,
             "footnote_scope": self.footnote_scope,
             "locale": self.locale,

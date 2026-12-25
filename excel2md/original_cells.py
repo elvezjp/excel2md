@@ -14,10 +14,12 @@ import zipfile
 from dataclasses import dataclass, field
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
+from defusedxml.ElementTree import fromstring, iterparse
 from openpyxl.formula.translate import Translator
 from openpyxl.styles.numbers import BUILTIN_FORMATS, is_date_format
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH
+from openpyxl.xml.constants import MAX_COLUMN
 
 from .cell_utils import data_table_formula
 from .drawing_index import resolve_target
@@ -118,7 +120,7 @@ class OriginalWorkbook:
         self._shared_formulas: Dict[str, Translator] = {}
         row_number = 0
         with self._zip.open(path) as stream:
-            for _, element in ET.iterparse(stream):
+            for _, element in iterparse(stream):
                 tag = _local(element.tag)
                 if tag == "row":
                     row_number = int(element.get("r", row_number + 1))
@@ -127,7 +129,7 @@ class OriginalWorkbook:
                         sheet.hidden_rows.add(row_number)
                     element.clear()
                 elif tag == "col" and element.get("hidden") in ("1", "true"):
-                    sheet.hidden_columns.update(range(int(element.get("min")), int(element.get("max")) + 1))
+                    sheet.hidden_columns.update(range(int(element.get("min")), min(int(element.get("max")), MAX_COLUMN) + 1))
                 elif tag == "mergeCell":
                     cells = list(_cells_in(element.get("ref", "")))
                     sheet.merged.update((cell, cells[0]) for cell in cells)
@@ -148,7 +150,7 @@ class OriginalWorkbook:
     # ------------------------------------------------------------------
 
     def _xml(self, path: str) -> ET.Element:
-        return ET.fromstring(self._zip.read(path))
+        return fromstring(self._zip.read(path))
 
     def _relationship_elements(self, path: str) -> List[ET.Element]:
         folder, _, name = path.rpartition("/")
