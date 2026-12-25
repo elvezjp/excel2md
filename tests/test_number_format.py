@@ -38,6 +38,8 @@ def test_numbers_and_strings(value, code, expected):
     (datetime.datetime(2019, 4, 30), "[$-411]gge", "平31"),
     (datetime.datetime(2019, 5, 1), '[$-ja-JP-x-gannen]ggge"年"', "令和元年"),
     (datetime.datetime(2026, 4, 1, 9, 5, 7, 960000), "h:mm:ss.0", "9:05:08.0"),
+    (datetime.datetime(2026, 4, 1, 23, 59, 59, 900000), "yyyy-mm-dd", "2026-04-01"),
+    (datetime.datetime(2026, 4, 1, 9, 5, 59, 900000), "h:mm", "9:05"),
     (datetime.time(9, 30), "h:mm", "9:30"), (datetime.time(0, 0), "yyyy/m/d", "1900/1/0"),
     (datetime.timedelta(hours=30, minutes=5), "[h]:mm", "30:05"), (1.25, "[h]:mm", "30:00"),
     (46113, '[$-411]ge"."m"."d', "R8.4.1"),
@@ -56,6 +58,9 @@ def test_formats_that_cannot_be_shown_fall_back_to_the_value(value, code):
 @pytest.mark.parametrize("value, code, exact", [
     (0.5, "0%", True), (0.123, "0%", False), (1234, "#,##0", True), (1234.5, "#,##0", False), (1, '"済"', False),
     (MOMENT, "yyyy/m/d h:mm:ss", True), (MOMENT, "yyyy/m/d h:mm", False), (MOMENT, "yyyy/m/d", False),
+    (MOMENT.replace(microsecond=123000), "yyyy/m/d h:mm:ss", False),
+    (MOMENT.replace(microsecond=123000), "yyyy/m/d h:mm:ss.000", True),
+    (MOMENT.replace(microsecond=123000), "yyyy/m/d h:mm", False),
     (MOMENT, "m/d h:mm:ss", False), (datetime.time(9, 30), "h:mm", True),
 ])
 def test_loss_of_information_is_known(value, code, exact):
@@ -107,6 +112,11 @@ def test_output_follows_the_number_format(book, tmp_path):
         f.write(content)
     assert verify_csv_markdown(str(book), result["output_path"])["validation"]["errors"] == [
         "シート「Sheet」 B1: 原本「007」、CSV「7」"]
+
+
+def test_read_only_mode(book, tmp_path):
+    result = convert_to_markdown(str(book), csv_output_dir=str(tmp_path), excel_number_format=True, read_only=True)
+    assert "```csv\n" + ",".join(c[4] for c in CELLS) + "\n```" in result["markdown"]
 
 
 def test_rounded_cells_are_noted(tmp_path):
