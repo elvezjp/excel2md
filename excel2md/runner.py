@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from . import __version__ as VERSION
 from .attachments import convert_attachments
+from .cell_marks import Runs, apply_hyperlink_formulas, find_struck_runs
 from .config import ConversionConfig
 from .csv_export import extract_print_area_for_csv, render_csv_markdown
 from .drawing_index import WorkbookDrawingIndex
@@ -80,6 +81,7 @@ class _WorkbookConverter:
         self.opts = config.to_opts_dict()
         self.source_name = source_name
         self.basename = basename
+        self.struck: Dict[str, Dict[Tuple[int, int], Runs]] = {}
         self.sheets = [
             name for name in workbook.sheetnames
             if config.hidden_policy != "exclude" or workbook[name].sheet_state == "visible"
@@ -283,7 +285,7 @@ class _WorkbookConverter:
         # 図形やグラフは、シートの上での位置に合わせて本文の間に入れる
         rest = attachments
         body: List[str] = []
-        renderer = SheetRenderer(self.opts, footnotes)
+        renderer = SheetRenderer(self.opts, footnotes, self.struck.get(ws.title))
         for area in areas:
             inside = [part for part in rest if part.cell and part.cell[0] <= area[2]]
             rest = [part for part in rest if part not in inside]
@@ -319,6 +321,10 @@ def convert_workbook(
                 if config.value_mode != "display":
                     warn(f"value_mode='{config.value_mode}' is not supported with read_only; values are output instead.")
             else:
+                if config.value_mode == "display":
+                    apply_hyperlink_formulas(workbook, converter.converted_sheets, index)
+                if not config.csv_markdown_enabled:
+                    converter.struck = find_struck_runs(converter.converted_sheets, index, open_source)
                 apply_formulas(workbook, converter.converted_sheets, index, open_source, converter.opts)
             return converter.to_csv_markdown() if config.csv_markdown_enabled else converter.to_plain_markdown()
     finally:

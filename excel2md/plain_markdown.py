@@ -10,7 +10,8 @@ from pathlib import PurePosixPath
 from typing import Any, Dict, List, Optional, Tuple
 
 from .cell_utils import hyperlink_info, is_valid_url, md_escape, md_link_target, numeric_like
-from .layout import Block, Cell, DrawingBlock, ImageBlock, Line, TableBlock, TextBlock
+from .cell_marks import Runs
+from .layout import FILL_MARK, Block, Cell, DrawingBlock, ImageBlock, Line, TableBlock, TextBlock
 from .mermaid_generator import build_mermaid, is_flow_table
 from .output import warn
 from .table_formatting import detect_code_language, is_source_code, make_markdown_table
@@ -61,11 +62,50 @@ def _escape_line_start(text: str) -> str:
     return "\\" + text
 
 
+def _header_depth(rows: List[List[List[Cell]]]) -> int:
+    """見出しの行数。
+
+    先頭行に、縦に結合した見出し (「No」など) と横に結合した見出し (「予定」など) の両方が
+    あれば、縦の結合が続くところまでを見出しとみなす。
+    """
+    first = [cell for cells in rows[0] for cell in cells]
+    if not first:
+        return 1
+    top = first[0].row
+    bottom = max(cell.bottom for cell in first)
+    if bottom == top or bottom > top + 2 or not any(cell.right > cell.col and cell.bottom < bottom for cell in first):
+        return 1
+    depth = sum(1 for row in rows if any(top <= cell.row <= bottom for cells in row for cell in cells))
+    return depth if depth < len(rows) else 1
+
+
+def _fill_note(fills: List[str]) -> str:
+    if len(fills) == 1:
+        return f"※ {FILL_MARK} は塗りつぶしたセル"
+    colors = "、".join(f"{FILL_MARK}{n}{f' = #{color}' if color else ''}" for n, color in enumerate(fills, 1))
+    return f"※ {FILL_MARK} は塗りつぶしたセル。番号は色の違い（{colors}）"
+
+
+def _slice(runs: Runs, start: int, end: int) -> Runs:
+    result = []
+    position = 0
+    for text, strike in runs:
+        part = text[max(0, start - position):max(0, end - position)]
+        if part:
+            result.append((part, strike))
+        position += len(text)
+    return result
+
+
 class SheetRenderer:
     """1枚のシートのまとまりを Markdown にする。"""
 
-    def __init__(self, opts: Dict[str, Any], footnotes: Footnotes) -> None:
+    def __init__(
+        self, opts: Dict[str, Any], footnotes: Footnotes, struck: Optional[Dict[Tuple[int, int], Runs]] = None,
+    ) -> None:
         self.opts = opts
+        self.struck = struck or {}
+        self.struck_fonts: Dict[int, bool] = {}
         self.footnotes = footnotes
         self.table_number = 0
         self.font_size = 0.0
@@ -96,9 +136,43 @@ class SheetRenderer:
         # 数値はエスケープ不要で、付けると右寄せの判定から漏れる
         return text if numeric_like(text) else md_escape(text, self.opts["markdown_escape_level"])
 
+    def _is_struck(self, source) -> bool:
+        # cell.font は呼ぶたびに複製されて遅いため、書式の番号ごとに1回だけ調べる
+        key = getattr(getattr(source, "_style", None), "fontId", None)
+        if key is None:
+            return False
+        if key not in self.struck_fonts:
+            self.struck_fonts[key] = bool(source.font.strike)
+        return self.struck_fonts[key]
+
+    def _decorated(self, cell: Cell, text: str) -> str:
+        """文字列をエスケープし、取り消し線を付ける。"""
+        runs = self.struck.get((cell.row, cell.col))
+        if runs is None:
+            runs = [(text, self._is_struck(cell.source))]
+        elif "".join(run for run, _ in runs) != text:
+            # 前後の空白や行頭の記号を除いて出力する場合は、その分だけ前後を縮める
+            whole = "".join(run for run, _ in runs)
+            start = whole.rfind(text)
+            if start < 0:
+                return self._escape(text)
+            runs = _slice(runs, start, start + len(text))
+        if not any(strike for _, strike in runs):
+            return self._escape(text)
+        parts = []
+        for run, strike in runs:
+            # 記号のすぐ内側に空白があると、取り消し線として扱われない
+            body = run.strip()
+            if not strike or not body:
+                parts.append(self._escape(run))
+                continue
+            before, after = run[:len(run) - len(run.lstrip())], run[len(run.rstrip()):]
+            parts.append(f"{self._escape(before)}~~{self._escape(body)}~~{self._escape(after)}")
+        return "".join(parts)
+
     def _cell(self, cell: Cell, text: Optional[str] = None) -> str:
         """セルの値を、リンクを含めて1行の Markdown にする。text は表示する文字列の上書き。"""
-        text = self._escape(cell.text if text is None else text)
+        text = self._decorated(cell, cell.text if text is None else text)
         link = hyperlink_info(cell.source)
         if not link:
             return text
@@ -145,8 +219,12 @@ class SheetRenderer:
             rows = rows[:max(1, limit // len(rows[0]))]
             truncated = True
 
+        texts = [["<br>".join(self._cell(cell) for cell in cells) for cells in row] for row in rows]
+        depth = _header_depth(rows) if self.opts["header_detection"] else 1
+        if depth > 1:
+            texts = [self._joined_header(rows, depth), *texts[depth:]]
         table = make_markdown_table(
-            [["<br>".join(self._cell(cell) for cell in cells) for cells in row] for row in rows],
+            texts,
             header_detection=self.opts["header_detection"],
             align_detect=self.opts["align_detection"],
             align_threshold=self.opts["numbers_right_threshold"],
@@ -156,11 +234,23 @@ class SheetRenderer:
             parts.append(mermaid)
         if not mermaid or self.opts["mermaid_keep_source_table"]:
             parts.append(table)
+        if block.fills:
+            parts.append(_fill_note(block.fills))
         if truncated:
             parts.append("_※ このテーブルは max_cells_per_table 制限により途中で打ち切られました。_")
         if block.images:
             parts.append(self._images(block.images))
         return parts
+
+    def _joined_header(self, rows: List[List[List[Cell]]], depth: int) -> List[str]:
+        """複数の行にまたがる見出しを「予定 / 担当」のように1行にまとめる。"""
+        above = [cell for row in rows[:depth] for cells in row for cell in cells]
+        header = []
+        for i in range(len(rows[0])):
+            start = min((cell.col for row in rows for cell in row[i]), default=0)
+            names = [self._cell(cell) for cell in above if cell.col <= start <= cell.right]
+            header.append(" / ".join(dict.fromkeys(names)))
+        return header
 
     def _mermaid(self, rows: List[List[List[Cell]]]) -> Optional[str]:
         if not self.opts["mermaid_enabled"] or self.opts["mermaid_detect_mode"] not in ("column_headers", "heuristic"):
@@ -197,6 +287,8 @@ class SheetRenderer:
 
     def _can_be_title(self, line: Line) -> bool:
         text = self._plain(line)
+        if len(line.cells) > 1 and line.cells[0].text.rstrip().endswith(("：", ":")):
+            return False  # 「申請日：」と日付のような、項目名と値
         return len(text) <= _HEADING_LENGTH and "\n" not in text and not text.endswith(_SENTENCE_END) and not (
             _BULLET.match(text) or text.startswith(("※", "*", "＊", "注"))
         )

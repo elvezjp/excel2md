@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mermaid: block arrows placed between two shapes are treated as lines
 - Sample design document `docs/examples/test_design.xlsx` and its converted output
 - Agent Skill that tells AI agents how to use excel2md (`skills/excel2md`)
+- Plain Markdown: content shown only by cell fills, such as bars in a schedule, is written as `■`, and struck-through text as `~~`
+- Plain Markdown: merged headers of two or three rows are joined into one row, such as "Plan / Owner"
+- Cells with a `HYPERLINK` formula are written as links
+- Ten dummy business workbooks with tests of their converted output (`tests/fixtures/business/`)
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
@@ -58,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `<` was not escaped in standard Markdown, so text such as `<div>` disappeared when rendered
 - A single unsupported chart could prevent the whole workbook from opening
 - Mermaid: names and group names containing symbols could break diagrams made from tables
+- Plain Markdown: a line with a label and its value, such as a date, was taken for a heading
+- Columns with negative numbers written as `▲100` / `△100` were not right-aligned
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`

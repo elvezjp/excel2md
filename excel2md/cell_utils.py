@@ -57,14 +57,11 @@ CONTROL_REMOVE_RANGES = [
 ]
 
 
+_CONTROL_RE = re.compile("[" + "".join(f"{chr(lo)}-{chr(hi)}" for lo, hi in CONTROL_REMOVE_RANGES) + "]")
+
+
 def remove_control_chars(text: str) -> str:
-    out = []
-    for ch in text:
-        code = ord(ch)
-        if any(lo <= code <= hi for lo, hi in CONTROL_REMOVE_RANGES):
-            continue
-        out.append(ch)
-    return "".join(out)
+    return _CONTROL_RE.sub("", text)
 
 
 def is_whitespace_only(s: str) -> bool:

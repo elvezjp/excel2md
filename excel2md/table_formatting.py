@@ -173,7 +173,7 @@ def detect_right_align(col_vals, threshold=0.8):
     non_empty = [v for v in col_vals if (v or "").strip()]
     if not non_empty:
         return False
-    numeric_count = sum(1 for v in non_empty if numeric_like(str(v)))
+    numeric_count = sum(1 for v in non_empty if numeric_like(str(v).lstrip("△▲")))
     return (numeric_count / len(non_empty)) >= threshold
 
 def make_markdown_table(md_rows, header_detection=True, align_detect=True, align_threshold=0.8):

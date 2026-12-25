@@ -8,6 +8,7 @@
 """
 
 import datetime
+import re
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -237,8 +238,9 @@ def add_drawings(book: bytes, drawings) -> bytes:
             parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
                 b"</Types>", f'<Override PartName="/xl/drawings/drawing{number}.xml" '
                 'ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>'.encode())
+        # 作り直すたびに差分が出ないよう、日時を固定する
+        parts["docProps/core.xml"] = re.sub(rb"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", b"2026-04-01T00:00:00Z", parts["docProps/core.xml"])
         for name, data in parts.items():
-            # 作り直すたびに差分が出ないよう、日時を固定する
             target.writestr(zipfile.ZipInfo(name, CREATED.timetuple()[:6]), data, zipfile.ZIP_DEFLATED)
     return result.getvalue()
 

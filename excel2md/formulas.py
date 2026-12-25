@@ -84,6 +84,8 @@ def apply_formulas(
                     if not text:
                         continue
                     target = workbook[name][source.coordinate]
+                    if mode == "display" and target.value is not None:
+                        continue  # HYPERLINK 関数のように、表示する値がすでに分かっている
                     if source.coordinate in missing:
                         shown.append(source.coordinate)
                     elif mode == "both":

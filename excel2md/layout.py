@@ -30,6 +30,13 @@ _MARKER_ONLY = re.compile(
 )
 
 
+# 工程表の帯のように、塗りつぶしで内容を表す空のセルに出力する印
+FILL_MARK = "■"
+
+# セルの位置 → 塗りつぶしの色 (RRGGBB。テーマの色などで分からないものは識別用の "?" 付きの文字列)
+Fills = Dict[Tuple[int, int], str]
+
+
 @dataclass
 class Cell:
     """値のあるセル。結合セルは範囲全体で1つ。"""
@@ -84,6 +91,7 @@ class TableBlock:
     right: int
     rows: List[List[List[Cell]]]
     images: List[str] = field(default_factory=list)
+    fills: List[str] = field(default_factory=list)  # 塗りつぶしの印を付けた色。番号は 1 から
 
 
 @dataclass
@@ -214,6 +222,22 @@ def _sides(cell, cache: Dict[Any, Tuple[bool, bool, bool, bool]]) -> Tuple[bool,
     return cache[key]
 
 
+def _fill_color(cell) -> str:
+    """塗りつぶしの色。塗りつぶしがないか白なら空文字列。"""
+    fill = getattr(cell, "fill", None)
+    if getattr(fill, "patternType", None) in (None, "none"):
+        return ""
+    color: Any = getattr(fill, "fgColor", None)
+    kind = getattr(color, "type", None)
+    if kind == "rgb":
+        rgb = str(color.rgb)[-6:].upper()
+        return "" if rgb == "FFFFFF" else rgb
+    if kind == "theme":
+        # テーマの 0 番は背景色 (通常は白)
+        return "" if color.theme == 0 and not color.tint else f"?theme{color.theme}:{color.tint:.2f}"
+    return "" if getattr(color, "indexed", None) in (1, 9, 64, 65) else f"?indexed{getattr(color, 'indexed', '')}"
+
+
 def _perimeter(top: int, left: int, bottom: int, right: int) -> Iterable[Tuple[int, int]]:
     for col in range(left, right + 1):
         yield top, col
@@ -236,7 +260,7 @@ def _iter_cells(ws, area: Area):
             yield row, col, cell
 
 
-def _read(ws, area: Area, opts) -> Tuple[List[Cell], _Borders]:
+def _read(ws, area: Area, opts) -> Tuple[List[Cell], _Borders, Fills]:
     hidden_rows: Set[int] = set()
     hidden_cols: Set[int] = set()
     if opts.get("hidden_policy") == "exclude":
@@ -252,6 +276,8 @@ def _read(ws, area: Area, opts) -> Tuple[List[Cell], _Borders]:
     cache: Dict[Any, Tuple[bool, bool, bool, bool]] = {}
     contents = []
     sides_of = {}
+    fills: Fills = {}
+    fill_cache: Dict[Any, str] = {}
     for row, col, cell in _iter_cells(ws, area):
         sides = _sides(cell, cache)
         if any(sides):
@@ -266,6 +292,13 @@ def _read(ws, area: Area, opts) -> Tuple[List[Cell], _Borders]:
         text = normalize_numeric_text(cell_display_value(cell, opts), opts)
         if text and text.strip():
             contents.append(Cell(row, col, bottom, right, text, cell))
+        else:
+            key = getattr(getattr(cell, "_style", None), "fillId", None)
+            if key is not None and key not in fill_cache:
+                fill_cache[key] = _fill_color(cell)
+            color = fill_cache.get(key, "")
+            if color:
+                fills[row, col] = color
 
     # 結合セルの罫線は外周のセルに分かれているため、範囲全体で判定する
     for top, left, bottom, right in merged.values():
@@ -275,7 +308,7 @@ def _read(ws, area: Area, opts) -> Tuple[List[Cell], _Borders]:
             borders.boxed |= edge
     borders.find_faces()
     contents.sort(key=lambda cell: (cell.row, cell.col))
-    return contents, borders
+    return contents, borders, fills
 
 
 # ----------------------------------------------------------------------
@@ -375,7 +408,7 @@ def _column_starts(cells: List[Cell], box: Area, lines: Set[int]) -> List[int]:
 
 def _bordered_table(
     cells: List[Cell], box: Area, vertical: Set[int], horizontal: Set[int],
-    faces: Dict[Tuple[int, int], Area], repeat_merged: bool,
+    faces: Dict[Tuple[int, int], Area], repeat_merged: bool, fills: Fills,
 ) -> Optional[TableBlock]:
     """罫線の範囲を表にする。vertical は縦線のある列、horizontal は横線のある行。"""
     top, left, bottom, right = box
@@ -391,6 +424,7 @@ def _bordered_table(
 
     # 1つの升目の文章を複数の行に分けて書いた部分を、元の升目に戻す
     result: List[List[List[Cell]]] = []
+    numbers: List[int] = []
     previous = 0
     for number, row in rows:
         if result and not row[0] and horizontal.isdisjoint(range(previous + 1, number + 1)):
@@ -398,8 +432,48 @@ def _bordered_table(
                 target.extend(cell for cell in extra if cell not in target)
         else:
             result.append(row)
+            numbers.append(number)
         previous = number
-    return TableBlock(top, left, bottom, right, _drop_empty_columns(result))
+    colors = _mark_fills(result, numbers, starts, box, fills) if fills else []
+    return TableBlock(top, left, bottom, right, _drop_empty_columns(result), fills=colors)
+
+
+def _mark_fills(
+    rows: List[List[List[Cell]]], numbers: List[int], starts: List[int], box: Area, fills: Fills,
+) -> List[str]:
+    """塗りつぶしで内容を表す表の、塗られた空の升目に印を入れる。使った色を返す。
+
+    見出しの行や、1行おきの色分け、記入欄の列のような飾りの塗りつぶしは対象にしない。
+    同じ行にも同じ列にも、塗られた升目と塗られていない升目がある表だけを対象にする。
+    """
+    merged = [cell for row in rows for cells in row for cell in cells if (cell.bottom, cell.right) != (cell.row, cell.col)]
+    covered = {
+        (r, c) for cell in merged for r in range(cell.row, min(cell.bottom, box[2]) + 1)
+        for c in range(cell.col, min(cell.right, box[3]) + 1)
+    }
+    row_ends = [number - 1 for number in numbers[1:]] + [box[2]]
+    column_ends = [start - 1 for start in starts[1:]] + [box[3]]
+    filled: Dict[Tuple[int, int], str] = {}
+    blank = set()
+    for i, (top, bottom) in enumerate(zip(numbers, row_ends)):
+        for j, (left, right) in enumerate(zip(starts, column_ends)):
+            if rows[i][j]:
+                continue
+            slots = [(r, c) for r in range(top, bottom + 1) for c in range(left, right + 1) if (r, c) not in covered]
+            color = next((fills[slot] for slot in slots if slot in fills), "")
+            if color:
+                filled[i, j] = color
+            elif slots:
+                blank.add((i, j))
+    blank_rows, blank_columns = {i for i, _ in blank}, {j for _, j in blank}
+    filled = {slot: color for slot, color in filled.items() if slot[0] in blank_rows}
+    if not any(j in blank_columns for _, j in filled):
+        return []
+    colors = list(dict.fromkeys(color for _, color in sorted(filled.items())))
+    for (i, j), color in filled.items():
+        text = FILL_MARK + (str(colors.index(color) + 1) if len(colors) > 1 else "")
+        rows[i][j].append(Cell(numbers[i], starts[j], numbers[i], starts[j], text, None))
+    return ["" if color.startswith("?") else color for color in colors]
 
 
 def _interval(starts: List[int], col: int) -> int:
@@ -542,7 +616,7 @@ def analyze(
         cell: paths for cell, paths in (images or {}).items()
         if area[0] <= cell[0] <= area[2] and area[1] <= cell[1] <= area[3]
     }
-    contents, borders = _read(ws, area, opts)
+    contents, borders, fills = _read(ws, area, opts)
     repeat_merged = opts.get("merge_policy", "top_left_only") != "top_left_only"
     blocks: List[Block] = []
 
@@ -559,7 +633,7 @@ def analyze(
     ):
         if len(inside) < 2:
             continue
-        table = _bordered_table(inside, box, {col for _, col in vertical}, {row for row, _ in horizontal}, borders.faces, repeat_merged)
+        table = _bordered_table(inside, box, {col for _, col in vertical}, {row for row, _ in horizontal}, borders.faces, repeat_merged, fills)
         if table is not None:
             blocks.append(table)
             taken.update(position(cell) for cell in inside)
