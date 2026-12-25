@@ -359,10 +359,11 @@ def _format_date(value: Any, section: _Section) -> Optional[DisplayText]:
             while i + 1 + length < len(tokens) and tokens[i + 1 + length].kind == "digit":
                 subseconds[i + 1 + length] = length
                 length += 1
-    # 秒を表示する場合は、表示する桁で四捨五入する。表示しない場合は、繰り上げずに省く
+    # 時刻を表示する場合は、秒の小数を四捨五入する。日付だけの場合は、日付が変わらないように省く
+    has_clock = bool(minutes) or any(p[0] in "hs" for p in parts if p)
     has_seconds = any(p.startswith("s") for p in parts)
     unit = 10 ** (6 - min(len(subseconds), 6))
-    rounded = (moment.microsecond + unit // 2) // unit * unit if has_seconds else moment.microsecond
+    rounded = (moment.microsecond + unit // 2) // unit * unit if has_clock else moment.microsecond
     keeps_fraction = rounded == moment.microsecond and (has_seconds or not rounded)
     shift = datetime.timedelta(microseconds=rounded - moment.microsecond)
     moment, elapsed = moment + shift, elapsed + shift
