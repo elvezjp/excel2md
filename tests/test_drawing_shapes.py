@@ -351,3 +351,44 @@ def test_anchor_written_in_two_ways_is_read_once(make_book):
             book.writestr(name, content)
     out = _v14_extract_shapes_to_mermaid(str(path), openpyxl.load_workbook(path).active, {})
     assert out.count('["A"]') == 1
+
+
+class TestReviewFixes:
+    """レビューで見つかった問題。"""
+
+    def test_percent_signs_do_not_become_a_directive_or_a_comment(self, to_mermaid):
+        out = to_mermaid(shape(2, "%%{init: {'theme':'dark'}}%% x", 0, 0))
+        assert "%%{" not in out and "#37;#37;{init: {'theme':'dark'}}#37;#37; x" in out
+        paragraphs = shape(2, "a", 0, 0).replace("</a:p>", "</a:p><a:p><a:r><a:t>%% 重要</a:t></a:r></a:p>")
+        assert 's2["a\n#37;#37; 重要"]' in to_mermaid(paragraphs)
+
+    def test_percent_signs_in_comments_do_not_become_a_directive(self, to_mermaid):
+        out = to_mermaid(shape(2, "%%{init: {}}%%", 0, 0), line(4, 500, 500, 100, 0, 2))
+        assert "%% つながり先を特定できない線: 「% %{init: {}}% %」 → 不明" in out
+
+    def test_leading_backtick_is_not_a_markdown_string(self, to_mermaid):
+        assert 's2["#96;code` x"]' in to_mermaid(shape(2, "`code` x", 0, 0))
+
+    def test_text_laid_over_an_empty_shape_is_the_text_of_that_shape(self, to_mermaid):
+        out = to_mermaid(shape(2, "", 0, 0), label(5, "開始", 30, 10), B, line(4, 100, 20, 200, 0, 2, 3))
+        assert 's2["開始"]' in out and "  s2 --> s3" in out and "s5" not in out
+        assert "%% 文字のない図形に、重ねて置かれた文字を付けたもの（推定）: s2" in out
+
+    def test_text_inside_a_frame_is_still_the_text_of_a_line(self, to_mermaid):
+        frame = shape(9, "", 0, 0, 500, 200)
+        out = to_mermaid(frame, shape(2, "A", 20, 20), shape(3, "B", 320, 20), line(4, 120, 40, 200, 0, 2, 3),
+                         label(5, "はい", 200, 20))
+        assert '  s2 -->|"はい"| s3' in out
+
+    def test_connection_to_a_missing_shape_is_resolved_by_position(self, to_mermaid):
+        out = to_mermaid(A, B, line(4, 100, 20, 200, 0, 99, 3))
+        assert '  s2 -->|"推定"| s3' in out
+
+    def test_shape_id_with_symbols_cannot_add_an_edge(self, to_mermaid):
+        out = to_mermaid(shape("2 --&gt; s3; %%", "A", 0, 0), B)
+        assert '  s2_____s3____["A"]' in out and "-->" not in out
+
+    def test_hidden_shapes_are_left_out_and_counted(self, to_mermaid):
+        hidden = shape(7, "secret", 0, 100).replace('name="図形 7"', 'name="図形 7" hidden="1"')
+        out = to_mermaid(A, hidden)
+        assert "secret" not in out and "%% 非表示の図形と線1個は出力していない" in out

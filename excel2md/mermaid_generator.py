@@ -12,6 +12,7 @@ from .drawing_shapes import (
     Shape,
     anchor_marks,
     attach_labels,
+    caption_owners,
     is_line,
     is_plain_text,
     iter_shapes,
@@ -21,7 +22,7 @@ from .drawing_shapes import (
     shape_rect,
 )
 from .image_extraction import _DRAWINGML_NS
-from .shape_positions import describe_positions
+from .shape_positions import describe_positions, inline_text
 from .table_detection import hidden_cell_checker
 from .table_formatting import is_code_block
 
@@ -59,8 +60,16 @@ def _escape_mermaid_text(text: str) -> str:
     """二重引用符の中で意味を持つ文字だけを変換する (spec_appendix.md §B.3)"""
     text = _re.sub(r"&(?=#?\w+;)", "&amp;", text or "")
     text = _re.sub(r"#(?=\w+;)", "#35;", text)
-    return (text.replace('"', "&quot;").replace("<", "&lt;").replace("\\n", "&bsol;n")
+    text = (text.replace('"', "&quot;").replace("<", "&lt;").replace("\\n", "&bsol;n")
             .replace("```", "#96;#96;#96;"))
+    # %% はコメントや設定 (%%{init: …}%%) の始まりに、先頭の ` はMarkdown文字列の始まりになる
+    text = text.replace("%%", "#37;#37;")
+    return "#96;" + text[1:] if text.startswith("`") else text
+
+
+def _comment_text(text: str) -> str:
+    """Mermaidのコメントに書く文字。1行にし、設定 (%%{…}%%) として働かないようにする。"""
+    return " ".join(str(text).split()).replace("%%", "% %")
 
 def _v14_resolve_columns_by_name(header_row, mapping):
     norm_map = {k: _v14_normalize_header_name(v) for k, v in mapping.items() if v}
@@ -134,7 +143,8 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
             nonlocal tmp_id
             if cnv is not None and "id" in cnv.attrib:
                 # IDが重複したブックもあるため、2つ目からは番号を付けて区別する
-                shape_id = f"s{cnv.attrib['id']}"
+                # IDは数字のはずだが、そのままノードIDにするため、記号は置き換える
+                shape_id = "s" + _re.sub(r"\W", "_", cnv.attrib["id"])
                 count = id_counts[shape_id] = id_counts.get(shape_id, 0) + 1
                 return shape_id if count == 1 else f"{shape_id}_{count}"
             tmp_id += 1
@@ -183,7 +193,9 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
             return ''
 
         # Scan shapes (including those inside groups)
-        for element, anc, transform, in_group in iter_shapes(root):
+        # 非表示の図形は、画面にも確認用SVGにも表れないため出力しない
+        hidden_count = sum(1 for _ in iter_shapes(root)) - sum(1 for _ in iter_shapes(root, skip_hidden=True))
+        for element, anc, transform, in_group in iter_shapes(root, skip_hidden=True):
             sp = None if is_line(element) else element
             # グループ内の図形のセル範囲は分からないため、周辺セルの文字は使わない
             bbox = None if in_group else cell_bbox(anc)
@@ -231,15 +243,31 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
             return None
 
         for line in lines_found:
-            # 接続先のIDを持つ図形が複数あるときは、どれか決められないため、位置から判断する
-            if id_counts.get(line.start_id, 0) > 1:
+            # 接続先のIDを持つ図形が複数あるときは、どれか決められないため、位置から判断する。
+            # IDが図形を指していないとき (図形を消した後など) も同じ
+            if id_counts.get(line.start_id, 0) != 1:
                 line.start_id = None
-            if id_counts.get(line.end_id, 0) > 1:
+            if id_counts.get(line.end_id, 0) != 1:
                 line.end_id = None
         connected = {i for line in lines_found for i in (line.start_id, line.end_id) if i}
         text_of = {n["id"]: n["text"] for n in nodes}
         plain_texts = [s for s in shapes
                        if s.id not in connected and s.rect and s.text and is_plain_text(s.element)]
+        # 文字のない図形に重ねた文字だけの図形は、線の文字ではなく、その図形の文字とする
+        framed = [s for s in shapes if s.rect and not any(s is p for p in plain_texts)]
+        captions = caption_owners(plain_texts, framed, lines_found)
+        captioned: List[str] = []
+        for node, shape in zip(nodes, shapes):
+            texts = [t.text for t, owner in captions if owner is shape]
+            if texts:
+                node["text"] = shape.text = "\n".join(texts)
+                node["is_borrowed"] = False
+                captioned.append(node["id"])
+        caption_keys = {id(t) for t, _ in captions}
+        plain_texts = [s for s in plain_texts if id(s) not in caption_keys]
+        nodes, shapes = (list(kept) for kept in zip(
+            *((n, s) for n, s in zip(nodes, shapes) if id(s) not in caption_keys)))
+        text_of = {n["id"]: n["text"] for n in nodes}
         plain_keys = {id(s) for s in plain_texts}
         resolve_line_ends(lines_found, [s for s in shapes if id(s) not in plain_keys])
         attached, unattached = attach_labels(lines_found, plain_texts, set(text_of))
@@ -295,7 +323,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                 nid = n["id"]
 
             node_map[n["id"]] = nid
-            own_text = " ".join(shape.text.split())
+            own_text = inline_text(" ".join(shape.text.split()))
             node_names.append(f"`{nid}`「{own_text}」" if own_text else f"`{nid}`（文字なし）")
             lines.append(format_node(nid, display, shape_type))
 
@@ -304,7 +332,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
 
         def describe(line: Line) -> str:
             """コメント用に、線を「始点 → 終点」の形で表す。"""
-            names = [f"「{one_line(text_of[i])}」" if i in text_of else "不明"
+            names = [f"「{_comment_text(text_of[i])}」" if i in text_of else "不明"
                      for i in (line.start_id, line.end_id)]
             arrow = {(False, True): "→", (True, False): "←", (True, True): "↔"}.get(
                 (line.start_arrow, line.end_arrow), "―")
@@ -332,10 +360,15 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
             comments.insert(0, "  %% 線の文字は、図形の位置から対応付けたもの（推定）")
         for text, candidates in unattached:
             near = "、".join(describe(line) for line in candidates)
-            comments.append(f"  %% どの線の文字か特定できない: 「{one_line(text)}」（近くの線: {near}）")
+            comments.append(f"  %% どの線の文字か特定できない: 「{_comment_text(text)}」（近くの線: {near}）")
         borrowed = [node_map[n["id"]] for n in nodes if n["is_borrowed"]]
         if borrowed:
             comments.append(f"  %% 文字のない図形に、周りのセルの文字を付けたもの（推定）: {', '.join(borrowed)}")
+        if captioned:
+            comments.append("  %% 文字のない図形に、重ねて置かれた文字を付けたもの（推定）: "
+                            + ", ".join(node_map[i] for i in captioned))
+        if hidden_count:
+            comments.append(f"  %% 非表示の図形と線{hidden_count}個は出力していない")
         lines.extend(comments)
 
         lines.append("```")

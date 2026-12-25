@@ -402,6 +402,23 @@ def resolve_line_ends(lines: List[Line], shapes: List[Shape]) -> None:
         line.inferred = line.is_resolved
 
 
+def caption_owners(texts: List[Shape], shapes: List[Shape], lines: List[Line]) -> List[Tuple[Shape, Shape]]:
+    """文字のない図形に重ねて置かれた、文字だけの図形と、その持ち主の図形。
+
+    他の図形や線を囲む枠は持ち主にしない。枠の中の文字は、中の線の文字のことがあるため。
+    """
+    frames = _frames(lines, shapes)
+    found = []
+    for text in texts:
+        left, top, right, bottom = text.rect
+        center = ((left + right) / 2, (top + bottom) / 2)
+        owners = [s for i, s in enumerate(shapes) if i not in frames and not s.text.strip()
+                  and s.rect[0] <= center[0] <= s.rect[2] and s.rect[1] <= center[1] <= s.rect[3]]
+        if len(owners) == 1:
+            found.append((text, owners[0]))
+    return found
+
+
 def attach_labels(
     lines: List[Line], texts: List[Shape], node_ids: Set[str],
 ) -> Tuple[List[Shape], List[Tuple[str, List[Line]]]]:

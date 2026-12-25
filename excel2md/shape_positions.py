@@ -97,6 +97,11 @@ def _callout_tip(shape: Shape) -> Optional[Point]:
     return points[0] if points else None
 
 
+def inline_text(text: str) -> str:
+    """コードブロックの外に書く、図形やセルの文字。HTMLのタグやリンク、画像として働かないようにする。"""
+    return text.replace("<", "&lt;").replace("](", "]\\(")
+
+
 def _kind_name(shape: Shape) -> str:
     kind, _ = geometry_of(shape.element)
     if "allout" in kind or kind.startswith("wedge"):
@@ -124,7 +129,7 @@ def describe_positions(ws, marks, shapes: List[Shape], names: List[str], cells: 
     heads_by_column: Dict[int, Dict[int, int]] = {}
 
     def quote(row, column):
-        return f"{_cell_name(row, column)}「{shorten_text(cells[row, column])}」"
+        return f"{_cell_name(row, column)}「{inline_text(shorten_text(cells[row, column]))}」"
 
     def join(found):
         return "、".join(quote(r, c) for r, c in found)

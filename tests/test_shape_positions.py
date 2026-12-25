@@ -1,7 +1,7 @@
 """図形の位置の説明 (mermaid_shape_positions) のテスト。
 
 仕様書参照: spec_appendix.md §C.4.6
-図形の座標はピクセル。列幅と行の高さは既定値 (列61px、行20px) のまま使う。
+図形の座標はピクセル。列幅と行の高さは既定値 (列64px、行20px) のまま使う。
 """
 import datetime
 
@@ -10,7 +10,7 @@ import pytest
 
 from tests.test_drawing_shapes import SOLID_LINE, group, label, line, make_book, shape, to_mermaid  # noqa: F401
 
-COL, ROW = 61, 20
+COL, ROW = 64, 20
 
 
 def at(column, row):
@@ -166,3 +166,20 @@ def test_read_only_warns_and_keeps_the_diagram(to_mermaid, monkeypatch, capsys):
     out = to_mermaid(shape(2, "A", 0, 0), mermaid_shape_positions=True)
     assert 's2["A"]' in out and "図形の位置" not in out
     assert "not available with --read-only" in capsys.readouterr().err
+
+
+def test_text_cannot_add_markup_outside_the_code_block(positions):
+    text = "&lt;img src=x onerror=alert(1)&gt; ![t](http://e.example/p.png)"
+    out = positions(shape(2, text, *at(0, 3), 20, 20), cells={"C4": "<b>x</b> [a](http://e.example/)"})
+    assert "<img" not in out and "<b>" not in out and "](" not in out
+    assert "「&lt;img src=x onerror=alert(1)> ![t]\\(http://e.example/p.png)」" in out
+    assert "C4「&lt;b>x&lt;/b> [a]\\(http://e.example/)」" in out
+
+
+def test_default_column_width_without_anchors_to_cells(to_mermaid):  # noqa: F811
+    """既定の列幅は64ピクセル。アンカーにセルの番号がない図形でも、20列先でずれない。"""
+    from excel2md.cell_grid import CellGrid
+    import openpyxl
+    grid = CellGrid(openpyxl.Workbook().active, ({}, {}))
+    assert grid.cell_at(64 * 30 * 9525 + 9525, 0) == (0, 30)
+    assert grid.cell_at(64 * 30 * 9525 - 9525, 0) == (0, 29)

@@ -37,6 +37,7 @@ class _Axis:
                 self._declared.append(declared)
 
     def _start_of(self, index: int) -> float:
+        index = min(index, _MAX_INDEX)  # 壊れたアンカーの番号で、際限なく数えない
         while len(self._starts) <= index:
             last = len(self._starts) - 1
             self._starts.append(self._starts[-1] + self._sizes.get(last, self._default))
@@ -86,8 +87,12 @@ class CellGrid:
                 columns[index - 1] = size
         rows = {index - 1: 0.0 if d.hidden else d.height * _EMU_PER_POINT
                 for index, d in ws.row_dimensions.items() if d.hidden or d.height is not None}
-        default_width = fmt.defaultColWidth or (fmt.baseColWidth or 8) + 0.71
-        self._columns = _Axis(columns, _column_size(default_width), column_marks)
+        if fmt.defaultColWidth:
+            default_size = _column_size(fmt.defaultColWidth)
+        else:
+            # 既定の列幅は、文字数分の幅に余白5ピクセルを足し、8ピクセルの倍数に切り上げる (8文字なら64ピクセル)
+            default_size = -(-((fmt.baseColWidth or 8) * 7 + 5) // 8) * 8 * EMU_PER_PIXEL
+        self._columns = _Axis(columns, default_size, column_marks)
         self._rows = _Axis(rows, (fmt.defaultRowHeight or 15) * _EMU_PER_POINT, row_marks)
 
     def cell_at(self, x: float, y: float) -> Tuple[int, int]:
