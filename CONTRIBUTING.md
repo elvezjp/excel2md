@@ -69,7 +69,7 @@ Feature requests are welcome! Please create an Issue with:
 
 ### Prerequisites
 
-- Python 3.10 or higher
+- Python 3.11 or higher
 - uv package manager
 
 ### Installation
