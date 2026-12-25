@@ -16,7 +16,7 @@ from .form_controls import CONTROL_MARKS
 from .layout import FILL_MARK, Block, Cell, DrawingBlock, ImageBlock, Line, TableBlock, TextBlock
 from .mermaid_generator import build_mermaid, is_flow_table
 from .output import warn
-from .table_formatting import DITTO, detect_code_language, is_source_code, make_markdown_table
+from .table_formatting import DITTO, detect_code_language, is_data_line, is_source_code, make_markdown_table
 from .workbook_loader import a1_from_rc
 
 # 見出し・表題とみなす最大の文字数
@@ -29,7 +29,7 @@ _SECTION = re.compile(rf"^({_NUMBER}(?:[.．-]{_NUMBER})+)[.．]?[\s　]+\S")
 _NUMBERED = re.compile(rf"^{_NUMBER}[.．](?:[\s　]+\S|[^\s0-9０-９])")
 _HEADING_MARK = re.compile(r"^(?:[■◆▼][\s　]*\S|【[^】]+】$|[＜≪《][^＞≫》]+[＞≫》]$)")
 
-_TABLE_NOTE = re.compile(r"^[（(].*[）)]$")
+_TABLE_NOTE = re.compile(r"^(?:[（(].*[）)]|[nNｎＮ]\s*[=＝]\s*[0-9０-９,]+)$")
 
 # 箇条書きの記号。Markdown の「-」に置き換えるものと、意味を持つため残すもの
 _BULLET = re.compile(r"^[・･•●○◎◦▪➢\-‐–*＊][\s　]*(?=[^\s\-‐–*])")
@@ -85,10 +85,26 @@ def _header_depth(rows: List[List[List[Cell]]]) -> int:
             sum(w.col <= c.col <= w.right for c in second) > 1 for w in wide
         ):
             return 2
-    if bottom == top or bottom > top + 2 or not any(cell.right > cell.col and cell.bottom < bottom for cell in first):
+    if bottom == top or bottom > top + 2:
+        return 1
+    # 横の結合がなければ、左端の見出しが縦に結合されている場合だけ (日付と曜日の2段など)
+    if not any(cell.right > cell.col and cell.bottom < bottom for cell in first) and (
+        first[0].bottom < bottom or len(first) < 3 or any(cell.bottom > top for cell in first[1:])
+    ):
         return 1
     depth = sum(1 for row in rows if any(top <= cell.row <= bottom for cells in row for cell in cells))
     return depth if depth < len(rows) else 1
+
+
+def _starts_with_data(rows: List[List[List[Cell]]]) -> bool:
+    """先頭行が見出しではなくデータと分かる表。「1」「2」…の連番や、すべての行の「□」が先頭行から始まる。"""
+    for j in range(min(2, len(rows[0]))):
+        values = [row[j][0].text.strip() for row in rows if row[j]]
+        if not rows[0][j] or len(values) < 2:
+            continue
+        if (len(values) > 2 and values == [str(n) for n in range(1, len(values) + 1)]) or all(value in ("□", "■", "☐", "☑", "✓") for value in values):
+            return True
+    return False
 
 
 def _fill_note(fills: List[str]) -> str:
@@ -241,13 +257,14 @@ class SheetRenderer:
             truncated = True
 
         texts = [["<br>".join(self._cell(cell) for cell in cells) for cells in row] for row in rows]
+        self._keep_indents(rows, texts)
         self._mark_merged(rows, block, texts)
         depth = _header_depth(rows) if self.opts["header_detection"] else 1
         if depth > 1:
             texts = [self._joined_header(rows, depth), *texts[depth:]]
         table = make_markdown_table(
             texts,
-            header_detection=self.opts["header_detection"],
+            header_detection=self.opts["header_detection"] if depth > 1 or not _starts_with_data(rows) else False,
             align_detect=self.opts["align_detection"],
             align_threshold=self.opts["numbers_right_threshold"],
         )
@@ -266,6 +283,19 @@ class SheetRenderer:
         if block.images:
             parts.append(self._images(block.images))
         return parts
+
+    def _keep_indents(self, rows: List[List[List[Cell]]], texts: List[List[str]]) -> None:
+        """同じ列の文字に字下げの違いがあれば、階層を表すとみなし、全角の空白で残す。"""
+        for j in range(len(rows[0])):
+            indents = {
+                i: self._cell_indent(row[j][0]) for i, row in enumerate(rows[1:], 1)
+                if len(row[j]) == 1 and row[j][0].source is not None and not numeric_like(row[j][0].text)
+            }
+            levels = sorted(set(indents.values()))
+            if 1 < len(levels) <= 6:
+                for i, indent in indents.items():
+                    if not texts[i][j].startswith("\u3000"):
+                        texts[i][j] = "\u3000" * levels.index(indent) + texts[i][j]
 
     def _mark_merged(self, rows: List[List[List[Cell]]], block: TableBlock, texts: List[List[str]]) -> None:
         """縦に結合したセルの2行目以降に、空欄と区別するための「〃」を入れる。"""
@@ -325,16 +355,21 @@ class SheetRenderer:
     def _plain(line: Line) -> str:
         return " ".join(cell.text.strip() for cell in line.cells)
 
+    @classmethod
+    def _indent(cls, line: Line) -> Tuple[int, int]:
+        """文章の始まる位置。列と、その中での字下げ。"""
+        return line.col, cls._cell_indent(line.cells[0])
+
     @staticmethod
-    def _indent(line: Line) -> Tuple[int, int]:
-        """文章の始まる位置。列と、その中での字下げ (先頭の空白とセルの書式のインデント)。"""
-        source = line.cells[0].source
+    def _cell_indent(cell: Cell) -> int:
+        """先頭の空白とセルの書式による字下げ。"""
+        source = cell.source
         value = getattr(source, "value", None)
         spaces = 0
         if isinstance(value, str):
             spaces = sum(2 if ch in "\u3000\t" else 1 for ch in value[:len(value) - len(value.lstrip())])
         alignment = getattr(source, "alignment", None)
-        return line.col, spaces + 2 * int(getattr(alignment, "indent", None) or 0)
+        return spaces + 2 * int(getattr(alignment, "indent", None) or 0)
 
     def _can_be_title(self, line: Line) -> bool:
         text = self._plain(line)
@@ -342,6 +377,8 @@ class SheetRenderer:
             return False  # 目次や参照先
         if len(line.cells) > 1 and line.cells[0].text.rstrip().endswith(("：", ":")):
             return False  # 「申請日：」と日付のような、項目名と値
+        if len(line.cells) > 1 and all(re.search(r"[^：:][：:].", cell.text) for cell in line.cells):
+            return False
         return len(text) <= _HEADING_LENGTH and "\n" not in text and not _TABLE_NOTE.match(text) and not text.endswith(_SENTENCE_END) and not (
             _BULLET.match(text) or text.startswith(("※", "*", "＊", "注", *CONTROL_MARKS))
         )
@@ -479,6 +516,8 @@ class SheetRenderer:
         first = min(certain)
         found = [i for i in range(first, len(texts)) if i in certain or texts[i].endswith((";", "{", "}", ")"))]
         start, end = found[0], found[-1] + 1
+        if end - start == 1 and is_data_line(texts[start]):
+            return None  # 「<氏名>」のような語句と区別できない
         # コードブロックの中ではリンクを表せない
         linked = any(hyperlink_info(cell.source) for line in lines[start:end] for cell in line.cells)
         return None if linked or len(found) * 2 < end - start else (start, end)

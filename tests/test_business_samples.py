@@ -3,6 +3,7 @@
 変換結果を意図して変えたときは、次のコマンドで作り直し、差分を確認する。
 
     uv run python scripts/make_business_samples.py --expected
+    uv run python scripts/make_more_business_samples.py --expected
 """
 import re
 from pathlib import Path

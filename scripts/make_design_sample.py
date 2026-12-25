@@ -155,15 +155,16 @@ def table_definition(ws):
 
 def _anchor(content, x, y, w, h):
     def marker(tag, col, row):
-        return (f"<xdr:{tag}><xdr:col>{col}</xdr:col><xdr:colOff>0</xdr:colOff>"
-                f"<xdr:row>{row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:{tag}>")
+        column_offset, row_offset = round(col % 1 * COLUMN_EMU), round(row % 1 * ROW_EMU)
+        return (f"<xdr:{tag}><xdr:col>{int(col)}</xdr:col><xdr:colOff>{column_offset}</xdr:colOff>"
+                f"<xdr:row>{int(row)}</xdr:row><xdr:rowOff>{row_offset}</xdr:rowOff></xdr:{tag}>")
     return (f'<xdr:twoCellAnchor>{marker("from", x, y)}{marker("to", x + w, y + h)}{content}'
             "<xdr:clientData/></xdr:twoCellAnchor>")
 
 
 def _transform(x, y, w, h):
-    return (f'<a:xfrm><a:off x="{x * COLUMN_EMU}" y="{y * ROW_EMU}"/>'
-            f'<a:ext cx="{w * COLUMN_EMU}" cy="{h * ROW_EMU}"/></a:xfrm>')
+    return (f'<a:xfrm><a:off x="{round(x * COLUMN_EMU)}" y="{round(y * ROW_EMU)}"/>'
+            f'<a:ext cx="{round(w * COLUMN_EMU)}" cy="{round(h * ROW_EMU)}"/></a:xfrm>')
 
 
 def shape(number, text, x, y, w, h, preset="rect", adjust=(), text_box=False, fill="FFFFFF"):

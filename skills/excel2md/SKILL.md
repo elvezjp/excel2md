@@ -16,7 +16,7 @@ excel2md book.xlsx --mermaid-enabled -o out/book.md
 ```
 
 - Writes `out/book.md`, and pictures to `out/book_images/`. Without `-o`, files go next to the workbook.
-- `--mermaid-enabled` turns shapes joined by lines into a Mermaid flowchart. Without it, the same content is written as text.
+- `--mermaid-enabled` turns shapes joined by lines into a Mermaid flowchart or sequence diagram. Without it, the same content is written as text.
 - For a large workbook add `--split-by-sheet`, list the files, and read only the sheets you need.
 - To read without creating files: `excel2md book.xlsx --mermaid-enabled -o -`. Pictures are then reported, not extracted.
 

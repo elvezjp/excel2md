@@ -7,58 +7,15 @@
 Mermaid を使わない場合は、すべての図形をここで出力する。
 """
 
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import List, Sequence, Tuple
 
+from .cell_links import cell_at
 from .cell_utils import md_escape
 from .drawing_shapes import Attachment, Drawing, DrawingItem, connections
 from .shape_groups import cluster_shapes, find_groups
 from .workbook_loader import a1_from_rc
 
-_EMU_PER_PIXEL = 9525
-_EMU_PER_POINT = 12700
-_PIXELS_PER_CHARACTER = 7  # 標準のフォントの場合。列幅の値は余白を含む
-
 _ARROWS = {"-->": "→", "<-->": "↔", "---": "—"}
-
-
-def _walk(offset: float, first: int, limit: int, size: Callable[[int], float]) -> int:
-    """first 番の行・列の先頭から offset だけ離れた位置にある、行・列の番号。"""
-    number = first
-    while offset < 0 and number > 1:
-        number -= 1
-        offset += size(number)
-    while offset >= size(number) and number < limit:
-        offset -= size(number)
-        number += 1
-    return number
-
-
-def _cell_at(ws, item: DrawingItem, point: Tuple[float, float]) -> Optional[Tuple[int, int]]:
-    """シート上の位置にあるセル。図形の左上のセルを基準に、行の高さと列の幅から求める。"""
-    if item.cell is None or item.rect is None or not hasattr(ws, "column_dimensions"):  # グラフシート
-        return None
-    default_width = ws.sheet_format.defaultColWidth or 64 / _PIXELS_PER_CHARACTER
-    default_height = ws.sheet_format.defaultRowHeight or 15.0
-    widths: Dict[int, float] = {}
-    for dimension in ws.column_dimensions.values():
-        width = 0.0 if dimension.hidden else dimension.width if dimension.customWidth else default_width
-        for col in range(dimension.min or 0, min(dimension.max or 0, 16384) + 1):
-            widths[col] = width
-
-    def column_width(col: int) -> float:
-        return widths.get(col, default_width) * _PIXELS_PER_CHARACTER * _EMU_PER_PIXEL
-
-    def row_height(row: int) -> float:
-        dimension = ws.row_dimensions[row] if row in ws.row_dimensions else None
-        if dimension is not None and dimension.hidden:
-            return 0.0
-        height = dimension.height if dimension is not None else None
-        return (height if height is not None else default_height) * _EMU_PER_POINT
-
-    return (
-        _walk(point[1] - item.rect[1], item.cell[0], min(item.cell[0] + 2000, 1048576), row_height),
-        _walk(point[0] - item.rect[0], item.cell[1], min(item.cell[1] + 500, 16384), column_width),
-    )
 
 
 def _inside(point: Tuple[float, float], item: DrawingItem) -> bool:
@@ -70,7 +27,7 @@ def _pointed(ws, drawing: Drawing, item: DrawingItem) -> str:
     """吹き出しが指しているもの。図形・画像の上ならその名前、それ以外はセルの位置。"""
     if item.tip is None or _inside(item.tip, item):
         return ""
-    cell = _cell_at(ws, item, item.tip)
+    cell = cell_at(ws, item, item.tip)
     parts = [a1_from_rc(*cell)] if cell else []
     targets = [
         other for other in drawing.of("shape", "picture")
@@ -111,7 +68,9 @@ def shapes_to_text(
         lines = []
         parents, lanes = find_groups(ws, cluster, links)
         for item in sorted(cluster, key=lambda s: s.cell or (0, 0)):
-            if item.text:
+            if item.in_cells:
+                converted.append(item)  # セルの内容として出力される
+            elif item.text:
                 pointed = _pointed(ws, drawing, item)
                 position = a1_from_rc(*item.cell) if item.cell else ""
                 frame = _one_line(parents[id(item)]) if id(item) in parents else md_escape(lanes.get(id(item), ""))

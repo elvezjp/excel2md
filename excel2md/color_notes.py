@@ -115,7 +115,8 @@ class ColorNotes:
                         found.setdefault(name, []).append(place)
                         count.setdefault(name, 0)
             for name, places in found.items():
-                if count[name] <= _MAX_RATIO * len(lines) or self._explained(name):
+                single = len(places) == 1 and not places[0].endswith("の行")  # 小さな表の1か所だけの色
+                if single or count[name] <= _MAX_RATIO * len(lines) or self._explained(name):
                     notes.append(f"{kind}が{name}: {_listed(places)}")
         return "※ " + "／".join(notes) if notes else ""
 

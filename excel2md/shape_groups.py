@@ -102,7 +102,7 @@ def _lanes(ws, shapes: Sequence[DrawingItem]) -> Dict[int, str]:
     """図の上 (または左) に並んだセルを見出しとする、レーンへの所属。"""
     boxes = [(item, item.bbox) for item in shapes if item.bbox]
     cells = getattr(ws, "_cells", None)
-    if len(boxes) < 2 or not cells:
+    if len(boxes) < 2 or not cells or any(item.in_cells for item in shapes):
         return {}
     top = min(box[0] for _, box in boxes) + 1
     left = min(box[1] for _, box in boxes) + 1

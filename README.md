@@ -23,7 +23,7 @@ Excel to Markdown converter. Reads Excel workbooks (.xlsx/.xlsm) and automatical
 - **Charts, SmartArt and comments**: Charts become tables of their values, SmartArt becomes nested lists, and cell comments are listed
 - **Colours and hidden content**: Notes describe colours that carry meaning (standard Markdown) and rows, columns and sheets hidden in Excel (both formats)
 - **Form controls and validation**: Check boxes and option buttons appear in their cells with their state (☑ / ☐), and drop-down choices and header/footer text are listed
-- **Mermaid Flowcharts**: Generates Mermaid diagrams from Excel shapes and tables
+- **Mermaid Diagrams**: Generates flowcharts and sequence diagrams from Excel shapes and tables (`--mermaid-enabled`), including lines between boxes made of cells, as in ER diagrams
 - **Hyperlink Support**: Multiple output modes (inline, footnote, plain text)
 - **Split by Sheet**: Generate individual files per sheet
 - **Customizable**: Detailed settings for formatting, alignment, and data processing
@@ -78,7 +78,7 @@ excel2md --version
 ```
 If the `excel2md` command is not on your PATH, use `python -m excel2md`.
 
-**Convert with Mermaid flowchart support:**
+**Convert diagrams to Mermaid:**
 ```bash
 excel2md input.xlsx --mermaid-enabled
 ```
@@ -186,7 +186,7 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | `text_only` | Display text only | `text` |
 | `both` | Inline + footnote | Both formats |
 
-### Mermaid Flowcharts
+### Mermaid Diagrams
 
 | Option | Default | Description |
 |--------|---------|-------------|

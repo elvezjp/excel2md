@@ -104,6 +104,7 @@ _NODE_SHAPES = {
     "connector": ("((", "))"),
     "subroutine": ("[[", "]]"),
     "database": ("[(", ")]"),
+    "rounded": ("(", ")"),
 }
 _PRESET_SHAPES = {
     "flowChartDecision": "decision",
@@ -118,8 +119,14 @@ _PRESET_SHAPES = {
     "hexagon": "prep",
     "flowChartManualOperation": "manual",
     "flowChartConnector": "connector",
+    "flowChartOffpageConnector": "connector",
+    "flowChartAlternateProcess": "rounded",
     "flowChartPredefinedProcess": "subroutine",
+    "cube": "subroutine",
     "flowChartMagneticDisk": "database",
+    "flowChartMagneticDrum": "database",
+    "flowChartMagneticTape": "database",
+    "flowChartOnlineStorage": "database",
     "can": "database",
 }
 
@@ -164,7 +171,30 @@ def shapes_to_flowcharts(drawing: Drawing, ws, opts) -> List[Tuple[List[DrawingI
     return [(chart, _flowchart(chart, links, ws, opts)) for chart in charts]
 
 
+def _sequence_diagram(shapes: List[DrawingItem], links: List[Connection]) -> str:
+    """シーケンス図。矢印は上から順に並べる。"""
+    def escaped(text: str) -> str:
+        for old, new in (("#", "#35;"), (";", "#59;"), ("#35#59;", "#35;"), ("<", "#lt;"), (">", "#gt;"), ("\n", "<br/>")):
+            text = text.replace(old, new)
+        return text
+
+    names = {}
+    lines = ["```mermaid", "sequenceDiagram"]
+    for number, item in enumerate(sorted(shapes, key=lambda s: s.rect or (0, 0, 0, 0)), start=1):
+        names[id(item)] = f"p{number}"
+        lines.append(f"  participant p{number} as {escaped(item.text or item.name)}")
+    for link in sorted(links, key=lambda link: link.line.start_point[1] if link.line.start_point else 0):
+        source, target = names.get(id(link.source)), names.get(id(link.target))
+        if source and target:
+            arrow = "-->>" if link.line.dashed else "->>"
+            lines.append(f"  {source}{arrow}{target}: {escaped(link.label) or ' '}")
+    lines.append("```")
+    return "\n".join(lines)
+
+
 def _flowchart(shapes: List[DrawingItem], links: List[Connection], ws, opts) -> str:
+    if all(item.is_participant for item in shapes):
+        return _sequence_diagram(shapes, links)
     names = {id(item): f"s{item.id}" if item.id else f"local{n}" for n, item in enumerate(shapes)}
     parents, lanes = find_groups(ws, shapes, links)
     frames = {id(item) for item in parents.values()}

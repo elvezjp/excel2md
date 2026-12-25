@@ -137,7 +137,7 @@ def format_number(value, fmt: str) -> Optional[str]:
     tokens = section.tokens
     kinds = [kind for kind, _ in tokens]
     if "other" in kinds:
-        return None
+        return _format_date_part(number, tokens)
     if "general" in kinds or "at" in kinds:
         body = format_general(abs(value))
         text = "".join(body if k in ("general", "at") else t for k, t in tokens)
@@ -156,6 +156,25 @@ def format_number(value, fmt: str) -> Optional[str]:
     if digits is None:
         return None
     return ("-" if minus else "") + digits
+
+
+def _format_date_part(number: Decimal, tokens) -> Optional[str]:
+    """openpyxl が日付とみなさない、曜日だけ (aaa) と和暦の年だけ (ggge) の書式。年は西暦で返す。"""
+    text = "".join(text for kind, text in tokens if kind == "other").lower()
+    if not 1 <= number < 2958466 or not re.fullmatch(r"aaaa?|g*e+", text):
+        return None
+    date = _dt.date(1899, 12, 30) + _dt.timedelta(days=int(number))
+    if text.startswith("a"):
+        shown = "月火水木金土日"[date.weekday()] + ("曜日" if text == "aaaa" else "")
+    else:
+        shown = str(date.year)
+    result, done = "", False
+    for kind, part in tokens:
+        if kind == "lit":
+            result += part
+        elif kind == "other" and not done:
+            result, done = result + shown, True
+    return result
 
 
 def _render_fraction(number: Decimal, tokens) -> Optional[str]:

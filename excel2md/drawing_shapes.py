@@ -7,6 +7,7 @@
 画像抽出、Mermaid 生成、未変換要素の報告は、いずれもこの結果を使う。
 """
 
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Dict, Iterator, List, Optional, Tuple
@@ -32,6 +33,9 @@ _SNAP_EMU = 150000  # 約4mm
 # 線のラベルとみなすテキストの最大文字数
 _MAX_LABEL_LENGTH = 20
 
+# 線の端の説明 (多重度など) とみなすテキストボックスの最大文字数
+_MAX_END_LABEL_LENGTH = 3
+
 # 線のラベルとみなすテキストボックスの、線からの距離の上限
 _LABEL_DISTANCE_EMU = 300000  # 約8mm
 
@@ -43,6 +47,7 @@ class DrawingItem:
     """描画オブジェクト1件。
 
     kind: shape (図形) / connector (線) / picture (画像) / chart / diagram (SmartArt) / other
+        / used (ほかの要素の解釈に使った線や文字)
     """
 
     kind: str
@@ -62,6 +67,9 @@ class DrawingItem:
     end_point: Optional[Tuple[float, float]] = None
     start_arrow: bool = False
     end_arrow: bool = False
+    dashed: bool = False
+    is_participant: bool = False  # シーケンス図の、時間軸の線を持つ図形
+    in_cells: bool = False  # セルで描いた箱。文字はシートの内容として出力される
     tip: Optional[Tuple[float, float]] = None  # 吹き出しの先端
 
     @property
@@ -134,6 +142,7 @@ def parse_drawing(xml_data: bytes) -> Drawing:
         bbox = _anchor_bbox(anchor)
         for element in _content(anchor):
             _collect(element, bbox, _Frame(), None, drawing.items)
+    _connect_lifelines(drawing)
     _connect_loose_ends(drawing)
     _connect_block_arrows(drawing)
     return drawing
@@ -253,6 +262,8 @@ def _collect(element, bbox, frame: _Frame, group_rect: Optional[Rect], out: List
     if properties is not None:
         item.id, item.name = properties.get("id", ""), properties.get("name", "")
         item.description = " ".join(properties.get("descr", "").split())
+        if re.fullmatch(r"(?:Picture|Image|図) *\d*", item.description):
+            item.description = ""  # 自動で付いた名前
     xfrm, rect = _xfrm(element)
     if rect is not None and tag != _XDR + "graphicFrame":  # graphicFrame の xfrm は常に 0
         item.rect = frame.map(rect)
@@ -306,6 +317,8 @@ def _read_connector(element, xfrm, item: DrawingItem) -> None:
         for tag, attribute in (("headEnd", "start_arrow"), ("tailEnd", "end_arrow")):
             end = line.find(_A + tag)
             setattr(item, attribute, end is not None and end.get("type", "none") != "none")
+        dash = line.find(_A + "prstDash")
+        item.dashed = dash is not None and dash.get("val", "solid") != "solid"
     # 回転した線の端点は単純には求まらないため、接続情報がなければ未接続のまま扱う
     if item.rect is not None and xfrm.get("rot", "0") == "0":
         x0, y0, x1, y1 = item.rect
@@ -387,9 +400,70 @@ def _distance(point: Tuple[float, float], rect: Rect) -> float:
     return (dx * dx + dy * dy) ** 0.5
 
 
+def distance_to_line(box: DrawingItem, line: DrawingItem) -> float:
+    return min((_distance(point, box.rect) for point in _line_points(line)), default=float("inf")) if box.rect else float("inf")
+
+
+def _connect_lifelines(drawing: Drawing) -> None:
+    """シーケンス図の、時間軸を結ぶ矢印を、その持ち主の図形を結ぶ線とみなす。
+
+    図形の下から垂直に伸びる矢じりのない線を時間軸とし、両端がその上にある横線を矢印とする。
+    時間軸の上の文字のない四角 (処理中の印) につながる線も、同じ持ち主につなぐ。
+    """
+    shapes = [s for s in drawing.of("shape") if s.rect is not None]
+    axes: List[Tuple[float, DrawingItem, DrawingItem]] = []
+    for line in drawing.of("connector"):
+        if line.start_point is None or line.end_point is None or line.start_arrow or line.end_arrow:
+            continue
+        (x0, y0), (x1, y1) = sorted((line.start_point, line.end_point), key=lambda point: point[1])
+        if abs(x1 - x0) > _SNAP_EMU or y1 - y0 < 4 * _SNAP_EMU:
+            continue
+        owners = [s for s in shapes if s.text and s.id and s.rect and s.rect[0] < x0 < s.rect[2] and abs(s.rect[3] - y0) <= _SNAP_EMU]
+        ends = [s for s in shapes if s.text and s.rect and s.rect[0] < x1 < s.rect[2] and abs(s.rect[1] - y1) <= _SNAP_EMU]
+        if owners and not ends:
+            axes.append((x0, owners[0], line))
+    if len(axes) < 2:
+        return
+    axes.sort(key=lambda axis: axis[0])
+    gap = min(b[0] - a[0] for a, b in zip(axes, axes[1:]))
+
+    def owner_at(x: float) -> Optional[DrawingItem]:
+        distance, number = min((abs(axis[0] - x), n) for n, axis in enumerate(axes))
+        return axes[number][1] if distance <= gap / 4 else None
+
+    bars = {
+        s.id: owner for s in shapes if not s.text and s.rect and s.rect[2] - s.rect[0] < gap / 2
+        for owner in [owner_at((s.rect[0] + s.rect[2]) / 2)] if owner is not None
+    }
+    lifelines = {id(line) for _, _, line in axes}
+    messages = []
+    for line in drawing.of("connector"):
+        if id(line) in lifelines or not (line.start_arrow or line.end_arrow) or not line.start_point or not line.end_point:
+            continue
+        level = abs(line.start_point[1] - line.end_point[1]) <= max(_SNAP_EMU, abs(line.start_point[0] - line.end_point[0]) / 2)
+        first = bars.get(line.start_id) or owner_at(line.start_point[0])
+        last = bars.get(line.end_id) or owner_at(line.end_point[0])
+        if first and last and (level or first is last):
+            messages.append((line, first, last))
+    if not messages:
+        return
+    for line, first, last in messages:
+        line.start_id, line.end_id = first.id, last.id
+    for _, owner, line in axes:
+        owner.is_participant = True
+        line.kind = "used"
+    for shape in shapes:
+        if shape.id in bars:
+            shape.kind = "used"
+
+
 def _connect_loose_ends(drawing: Drawing) -> None:
     """図形に接続されていない線の端を、すぐ近くにある図形へ結び付ける。"""
-    shapes = [(s.rect, s.id) for s in drawing.of("shape") if s.rect is not None and s.id]
+    shapes = [
+        (s.rect, s.id) for s in drawing.of("shape")
+        # 「1」「N」のような短い文字は、線の端の説明
+        if s.rect is not None and s.id and not (s.is_text_box and len(s.text) <= _MAX_END_LABEL_LENGTH)
+    ]
     for line in drawing.of("connector"):
         for id_name, other_name, point in (
             ("start_id", "end_id", line.start_point), ("end_id", "start_id", line.end_point),
@@ -515,4 +589,6 @@ def flowchart_shapes(drawing: Drawing) -> List[DrawingItem]:
         return parts if not drawing.of("connector") and len(parts) > 1 and len(flow) * 2 >= len(parts) else []
     linked = {id(s) for link in links for s in (link.source, link.target)}
     labels = {id(box) for link in links for box in link.labels}
+    if any(s.is_participant for s in shapes):
+        return [s for s in shapes if id(s) in linked or s.is_participant]
     return [s for s in shapes if id(s) in linked or (s.text and not s.is_note and id(s) not in labels)]

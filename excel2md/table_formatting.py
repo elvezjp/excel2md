@@ -20,8 +20,17 @@ _SQL = re.compile(
     r"(?:SELECT|INSERT INTO|UPDATE|DELETE FROM|CREATE (?:TABLE|INDEX|VIEW)|ALTER TABLE|FROM|WHERE|(?:LEFT |RIGHT |INNER |OUTER )*JOIN"
     r"|VALUES|ORDER BY|GROUP BY|HAVING|UNION(?: ALL)?)\b|(?:ON|AND|OR|SET)\b[\x00-\x7f]*$", re.ASCII
 )
+# JSON の1行と、XML・HTML の要素だけの行
+_DATA = re.compile(
+    r"(?:[\[{(]?\s*\"[^\"]+\"\s*:\s*\S.*|[{}\[\]]{1,4},?|</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>(?:[^<>]*</[\w:.-]+>)?|<\?xml .*\?>)$", re.ASCII | re.DOTALL
+)
 _CODE_SYMBOLS = ("{", "}", ";", "//", "/*", "*/")
 _URL = re.compile(r"\b[a-z][a-z0-9+.-]*://\S*", re.IGNORECASE)
+
+
+def is_data_line(text: str) -> bool:
+    """JSON か XML の1行らしいかどうか。"""
+    return bool(_DATA.match(text.strip()))
 
 
 def is_source_code(text: str) -> bool:
@@ -29,7 +38,7 @@ def is_source_code(text: str) -> bool:
     text = _URL.sub("", text or "").strip()  # URL の // をコメントとみなさない
     if re.match(r"@(?:[A-Z]\w*|[A-Za-z_][\w.]*\()", text, re.ASCII):
         return True  # アノテーション
-    if _SQL.match(text):
+    if _SQL.match(text) or is_data_line(text):
         return True
     symbols = sum(symbol in text for symbol in _CODE_SYMBOLS)
     return symbols >= 2 or (symbols == 1 and bool(_CODE_KEYWORD.search(text)))
@@ -60,6 +69,11 @@ def detect_code_language(lines: list) -> str:
 
     if re.match(r"(?:select|insert into|update|delete from|create|alter table|with)\b", combined.strip()):
         return "sql"
+
+    if combined.lstrip().startswith(("{", "[")) and re.search(r'"\s*:', combined):
+        return "json"
+    if combined.lstrip().startswith("<"):
+        return "xml"
 
     # Java indicators
     if any(kw in combined for kw in ['public class', 'private class', 'import java', '@override', '@annotation']):

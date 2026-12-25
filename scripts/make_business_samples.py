@@ -6,6 +6,8 @@
 使い方:
     uv run python scripts/make_business_samples.py            ダミーのブックを作る
     uv run python scripts/make_business_samples.py --expected  変換結果も作り直す (差分を必ず確認すること)
+
+make_more_business_samples.py も同じように使う。
 """
 
 import re
@@ -444,9 +446,9 @@ SAMPLES = {
 }
 
 
-def main():
+def write_samples(samples):
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    for name, (build, drawings) in SAMPLES.items():
+    for name, (build, drawings) in samples.items():
         wb = openpyxl.Workbook()
         wb.remove(wb.active)
         build(wb)
@@ -462,4 +464,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    write_samples(SAMPLES)

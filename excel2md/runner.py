@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from . import __version__ as VERSION
 from .attachments import convert_attachments
+from .cell_links import connect_cells
 from .cell_marks import ColoredRuns, Runs, apply_hyperlink_formulas, find_runs
 from .color_notes import ColorNotes
 from .colors import theme_colors
@@ -168,6 +169,7 @@ class _WorkbookConverter:
         ws = self.workbook[name]
         if getattr(getattr(ws, "protection", None), "sheet", False):
             info(f"Sheet '{name}' is protected (read-only); proceeding with read-only extraction.")
+        connect_cells(ws, self.index.drawing(name))
         return ws
 
     # ------------------------------------------------------------------
