@@ -280,6 +280,7 @@ Real input / output samples (including images) live under [docs/examples/](https
 - `output-default/` — default mode (CSV markdown + image extraction)
 - `output-markdown/` — standard Markdown mode (`--no-csv-markdown-enabled`)
 - `output-mermaid/` — Mermaid flowchart enabled (`--mermaid-enabled`)
+- `output-ai/` — the options from "Giving Design Documents to AI", plus the SVG for checking shapes (`--shape-svg`)
 - `output-macro/` — conversion of an `.xlsm` (macro-enabled) workbook
 
 The regeneration commands for each pattern are documented in [docs/examples/README.md](https://github.com/elvezjp/excel2md/blob/main/docs/examples/README.md).

@@ -278,6 +278,7 @@ excel2md --help
 - `output-default/` — デフォルト設定（CSV markdown + 画像抽出）
 - `output-markdown/` — 標準 Markdown モード (`--no-csv-markdown-enabled`)
 - `output-mermaid/` — Mermaid フローチャート有効 (`--mermaid-enabled`)
+- `output-ai/` — 「設計書をAIに渡す」の指定と、図形の確認用SVG (`--shape-svg`)
 - `output-macro/` — `.xlsm`（マクロ有効ブック）の変換
 
 各パターンの再生成コマンドは [docs/examples/README.md](https://github.com/elvezjp/excel2md/blob/main/docs/examples/README.md) を参照してください。
