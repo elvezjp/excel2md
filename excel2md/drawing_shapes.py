@@ -9,6 +9,7 @@ Excelの線は、図形に接続されている場合 (stCxn / endCxn) と、図
 """
 
 import math
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterator, List, Optional, Set, Tuple
@@ -20,6 +21,8 @@ Transform = Callable[[Point], Point]
 
 _XDR = "{%s}" % _DRAWINGML_NS["xdr"]
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+
+_CONNECTOR_KIND = re.compile(r"(straight|bent|curved)Connector\d")
 
 _EMU_PER_PIXEL = 9525
 # 線の端が図形に「触れている」とみなす距離
@@ -80,6 +83,21 @@ def _walk(parent, anchor, transform, in_group):
                 content = child.find(_MC + "Fallback")
             if content is not None:
                 yield from _walk(content, anchor, transform, in_group)
+
+
+def is_line(element: ET.Element) -> bool:
+    """線として扱う要素か。
+
+    古い形式 (.xls) から変換したブックなどでは、線が xdr:cxnSp ではなく、線の形をした
+    図形 (xdr:sp) として保存されている。文字を持つものは、文字を残すため図形として扱う。
+    """
+    if element.tag == _XDR + "cxnSp":
+        return True
+    geometry = element.find("xdr:spPr/a:prstGeom", _DRAWINGML_NS)
+    kind = geometry.get("prst", "") if geometry is not None else ""
+    if kind != "line" and not _CONNECTOR_KIND.fullmatch(kind):
+        return False
+    return not any(t.text and t.text.strip() for t in element.iterfind(".//a:t", _DRAWINGML_NS))
 
 
 def _number(value: Optional[str], default: float = 0.0) -> float:

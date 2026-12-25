@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Shapes and lines inside groups (previously only one shape per group was read)
   - Arrow direction (arrowhead at the start, both ends, or neither)
   - Text beside a line (previously emitted as an unrelated node)
+- Lines stored as line-shaped `xdr:sp` elements (workbooks converted from older formats) are now emitted as edges instead of boxes
+- Text such as `[Back]` in shapes was rendered as `&[Back&]` by Mermaid. Only `"` and `<` are escaped now (`spec_appendix.md` B.3)
+- A single preparation (hexagon) shape produced invalid Mermaid syntax and prevented the whole diagram from rendering
 
 ### Added
 - `excel2md.drawing_shapes` — module that reads shapes and lines and resolves what each line connects

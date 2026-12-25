@@ -10,6 +10,7 @@ from .drawing_shapes import (
     Line,
     Shape,
     attach_labels,
+    is_line,
     is_plain_text,
     iter_shapes,
     read_line,
@@ -170,7 +171,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
 
         # Scan shapes (including those inside groups)
         for element, anc, transform, in_group in iter_shapes(root):
-            sp = element if element.tag.endswith("}sp") else None
+            sp = None if is_line(element) else element
             # グループ内の図形のセル範囲は分からないため、周辺セルの文字は使わない
             bbox = None if in_group else cell_bbox(anc)
 
@@ -230,18 +231,8 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
         node_id_policy = opts.get("mermaid_node_id_policy", "auto")
 
         def escape_mermaid_text(text: str) -> str:
-            """Mermaid表示名の特殊文字をHTMLエンティティに変換"""
-            if not text:
-                return ""
-            # 主要な特殊文字をHTMLエンティティに変換
-            text = text.replace("[", "&#91;")
-            text = text.replace("]", "&#93;")
-            text = text.replace("{", "&#123;")
-            text = text.replace("}", "&#125;")
-            text = text.replace("|", "&#124;")
-            text = text.replace('"', "&quot;")
-            text = text.replace("'", "&#39;")
-            return text
+            """二重引用符の中で意味を持つ文字だけを変換する (spec_appendix.md §B.3)"""
+            return (text or "").replace('"', "&quot;").replace("<", "&lt;")
 
         def format_node(nid: str, display: str, shape_type: str) -> str:
             """シェイプ種類に応じたMermaidノード形式を生成"""
@@ -253,7 +244,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
             elif shape_type == "io":
                 return f'  {nid}[("{display_escaped}")]'
             elif shape_type == "prep":
-                return f'  {nid}[{{"{display_escaped}"}}]'
+                return f'  {nid}{{{{"{display_escaped}"}}}}'
             elif shape_type in ("manual", "document"):
                 return f'  {nid}[("{display_escaped}")]'
             else:  # process, connector, その他

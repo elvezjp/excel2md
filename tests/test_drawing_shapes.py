@@ -179,10 +179,45 @@ class TestUnconnectedLines:
         assert "--" not in out and "-.-" not in out
 
 
+class TestLinesSavedAsShapes:
+    """古い形式から変換したブックの、線の形をした図形 (xdr:sp)。"""
+
+    def as_shape(self, connector):
+        return connector.replace("cxnSp>", "sp>").replace("nvCxnSpPr", "nvSpPr").replace("cNvCxnSpPr", "cNvSpPr")
+
+    @pytest.mark.parametrize("kind", ["line", "straightConnector1", "bentConnector3"])
+    def test_line_shape_becomes_an_edge(self, to_mermaid, kind):
+        out = to_mermaid(A, B, self.as_shape(line(4, 100, 20, 200, 0, kind=kind)))
+        assert 's2 -->|"推定"| s3' in out
+        assert "s4[" not in out and "線 4" not in out
+
+    def test_line_shape_with_text_stays_a_node(self, to_mermaid):
+        out = to_mermaid(A, B, shape(4, "注記", 100, 20, 200, 0, kind="line"))
+        assert 's4["注記"]' in out
+
+    def test_filled_arrow_shape_stays_a_node(self, to_mermaid):
+        assert 's4["移行"]' in to_mermaid(A, B, shape(4, "移行", 100, 0, 200, 40, kind="rightArrow"))
+
+
+class TestSpecialCharacters:
+    @pytest.mark.parametrize("xml, expected", [
+        ("[戻る]", "[戻る]"), ("{a|b}", "{a|b}"), ("it's", "it's"),
+        ('a "b"', "a &quot;b&quot;"), ("&lt;id> → A->B", "&lt;id> → A->B"),
+    ])
+    def test_only_quote_and_tag_start_are_escaped(self, to_mermaid, xml, expected):
+        out = to_mermaid(shape(2, xml, 0, 0), B, line(4, 100, 20, 200, 0, 2, 3), label(5, xml, 180, 0))
+        assert f's2["{expected}"]' in out
+        assert f's2 -->|"{expected}"| s3' in out
+
+
+def test_preparation_shape_uses_valid_mermaid_syntax(to_mermaid):
+    assert 's2{{"準備"}}' in to_mermaid(shape(2, "準備", 0, 0, kind="flowChartPreparation"))
+
+
 class TestLineLabels:
     def test_text_beside_a_line_becomes_its_label(self, to_mermaid):
         out = to_mermaid(A, B, line(4, 100, 20, 200, 0, 2, 3), label(5, "[はい]", 180, 0))
-        assert 's2 -->|"&#91;はい&#93;"| s3' in out
+        assert 's2 -->|"[はい]"| s3' in out
         assert "s5[" not in out
         assert "%% 線の文字は、図形の位置から対応付けたもの（推定）" in out
 

@@ -470,7 +470,7 @@ DrawingMLの図形（Shape）とコネクタ（Connector）を解析してMermai
 | flowChartDecision, diamond | `{"テキスト"}` | 判断 |
 | flowChartTerminator, ellipse | `(["テキスト"])` | 開始/終了 |
 | flowChartInputOutput, trapezoid | `[("テキスト")]` | 入出力 |
-| flowChartPreparation, hexagon | `[{"テキスト"}]` | 準備 |
+| flowChartPreparation, hexagon | `{{"テキスト"}}` | 準備 |
 | flowChartManualOperation | `[("テキスト")]` | 手動操作 |
 | flowChartDocument | `[("テキスト")]` | 文書 |
 | その他 | `["テキスト"]` | 処理 |
