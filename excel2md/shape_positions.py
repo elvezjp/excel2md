@@ -104,16 +104,17 @@ def _kind_name(shape: Shape) -> str:
     return _KIND_NAMES.get(kind, "図形")
 
 
-def describe_positions(ws, shapes: List[Shape], names: List[str], cells: Dict[Tuple[int, int], str],
+def describe_positions(ws, marks, shapes: List[Shape], names: List[str], cells: Dict[Tuple[int, int], str],
                        ) -> List[str]:
     """図形ごとの位置の説明を、Markdownの箇条書きの行で返す。
 
     Args:
+        marks: drawing_shapes.anchor_marks() で求めた、列と行の開始位置
         shapes: 説明する図形
         names: shapes と同じ順の、Mermaidでの呼び名
         cells: 空でないセルの文字。キーは0から始まる (行, 列)
     """
-    grid = CellGrid(ws, shapes)
+    grid = CellGrid(ws, marks)
     by_row: Dict[int, List[int]] = {}
     for row, column in cells:
         by_row.setdefault(row, []).append(column)

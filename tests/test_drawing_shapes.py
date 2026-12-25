@@ -58,8 +58,8 @@ def group(x, y, w, h, child_box, *children):
 
 @pytest.fixture
 def make_book(tmp_path):
-    def make(*elements, cells=None, corners=None, edit=None):
-        """corners は、要素の番号 → アンカーの左上 (列, 行)。edit は、保存前のブックを変更する関数。"""
+    def make(*elements, cells=None, corners=None, ends=None, edit=None):
+        """corners と ends は、要素の番号 → アンカーの左上と右下 (列, 行)。edit は、保存前のブックを変更する関数。"""
         source, path = tmp_path / "source.xlsx", tmp_path / "book.xlsx"
         workbook = openpyxl.Workbook()
         workbook.active.title = "図"
@@ -72,8 +72,8 @@ def make_book(tmp_path):
                   "<xdr:row>{1}</xdr:row><xdr:rowOff>0</xdr:rowOff>")
         starts = [(corners or {}).get(i, (0, 0)) for i in range(len(elements))]
         anchors = "".join(
-            f"<xdr:twoCellAnchor><xdr:from>{corner.format(*start)}</xdr:from><xdr:to>{corner.format(start[0] + 1, start[1] + 1)}</xdr:to>"
-            f"{e}<xdr:clientData/></xdr:twoCellAnchor>" for e, start in zip(elements, starts))
+            f"<xdr:twoCellAnchor><xdr:from>{corner.format(*start)}</xdr:from><xdr:to>{corner.format(*(ends or {}).get(i, (start[0] + 1, start[1] + 1)))}</xdr:to>"
+            f"{e}<xdr:clientData/></xdr:twoCellAnchor>" for i, (e, start) in enumerate(zip(elements, starts)))
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(path, "w") as dst:
             for name in src.namelist():
                 dst.writestr(name, src.read(name))
@@ -88,8 +88,8 @@ def make_book(tmp_path):
 
 @pytest.fixture
 def to_mermaid(make_book):
-    def convert(*elements, cells=None, corners=None, print_areas=None, **opts):
-        path = make_book(*elements, cells=cells, corners=corners)
+    def convert(*elements, cells=None, corners=None, ends=None, print_areas=None, **opts):
+        path = make_book(*elements, cells=cells, corners=corners, ends=ends)
         return _v14_extract_shapes_to_mermaid(
             str(path), openpyxl.load_workbook(path).active, {"mermaid_node_id_policy": "shape_id", **opts},
             print_areas=print_areas)
@@ -280,3 +280,74 @@ class TestLineLabels:
     def test_empty_text_box_does_not_label_a_line(self, to_mermaid):
         out = to_mermaid(A, B, line(4, 100, 20, 200, 0, 2, 3), label(5, "", 180, 0))
         assert "s2 --> s3" in out
+
+
+class TestSequenceFrames:
+    """シーケンス図の「loop」などの枠に、線の端を取られないこと。"""
+    PARTS = [shape(2, "画面", 40, 60, 120, 34), shape(3, "API", 260, 60, 120, 34), shape(4, "DB", 480, 60, 120, 34),
+             line(5, 100, 94, 0, 306, 2, tail=False), line(6, 320, 94, 0, 306, 3, tail=False),
+             line(7, 540, 94, 0, 306, 4, tail=False), line(8, 100, 150, 220, 0), line(9, 320, 200, 220, 0)]
+
+    @pytest.mark.parametrize("box", [(80, 130, 480, 150), (280, 130, 290, 150), (80, 130, 260, 100), (20, 20, 640, 400)])
+    def test_lines_reach_the_lifelines(self, to_mermaid, box):
+        frame = shape(10, "loop", *box, look="<a:noFill/>" + SOLID_LINE % "")
+        out = to_mermaid(*self.PARTS, frame)
+        assert 's2 -->|"推定"| s3' in out and 's3 -->|"推定"| s4' in out and "不明" not in out
+
+    def test_line_ending_inside_a_box_is_still_connected(self, to_mermaid):
+        out = to_mermaid(shape(2, "A", 0, 0, 100, 100), shape(3, "B", 300, 0, 100, 100), line(4, 50, 50, 300, 0))
+        assert 's2 -->|"推定"| s3' in out
+
+
+class TestDuplicateIds:
+    def test_line_goes_to_the_shape_it_touches(self, to_mermaid):
+        copied = shape(2, "C", 0, 300)
+        assert 's2 -->|"推定"| s3' in to_mermaid(A, B, copied, line(9, 100, 20, 200, 0))
+        out = to_mermaid(A, B, copied, line(9, 100, 320, 200, -300, 2, 3))
+        assert 's2["A"]' in out and 's2_2["C"]' in out and 's2_2 -->|"推定"| s3' in out
+
+    def test_ambiguous_connection_is_not_guessed(self, to_mermaid):
+        out = to_mermaid(A, B, shape(2, "C", 0, 300), line(9, 150, 200, 150, -180, 2, 3))
+        assert "s2 --" not in out and "つながり先を特定できない線: 不明 → 「B」" in out
+
+
+class TestTexts:
+    def test_linked_cell_text_and_line_breaks_are_read(self, to_mermaid):
+        linked = A.replace("<a:r><a:t>A</a:t></a:r>", '<a:fld id="{1}" type="TxLink"><a:rPr/><a:t>1,200円</a:t></a:fld>')
+        broken = B.replace("<a:t>B</a:t></a:r>", "<a:t>Order</a:t></a:r><a:br/><a:r><a:t>Entry</a:t></a:r>")
+        out = to_mermaid(linked, broken, cells={"B2": "となりのセル"})
+        assert 's2["1,200円"]' in out and 's3["Order\nEntry"]' in out
+
+    @pytest.mark.parametrize("text, expected", [
+        (r"C:\new\name", "C:&bsol;new&bsol;name"), ("R&amp;D &amp;lt;", "R&D &amp;lt;"), ("#12;", "#35;12;"),
+        ("```", "#96;#96;#96;"),
+    ])
+    def test_text_that_mermaid_would_change(self, to_mermaid, text, expected):
+        assert f's2["{expected}"]' in to_mermaid(shape(2, text, 0, 0))
+
+    @pytest.mark.parametrize("word", ["end", "style", "class", "graph", "click", "subgraph"])
+    def test_reserved_word_is_not_used_as_an_id(self, to_mermaid, word):
+        out = to_mermaid(shape(2, word, 0, 0), B, line(4, 100, 20, 200, 0, 2, 3), mermaid_node_id_policy="auto")
+        assert f'{word}_["{word}"]' in out and f"{word}_ --> B" in out
+
+    def test_text_taken_from_cells_is_marked(self, to_mermaid):
+        out = to_mermaid(shape(2, "", 0, 0), B, cells={"B2": "となりのセル"}, corners={1: (10, 10)})
+        assert "%% 文字のない図形に、周りのセルの文字を付けたもの（推定）: s2\n" in out
+        assert "推定" not in to_mermaid(A, B)
+
+
+def test_anchor_written_in_two_ways_is_read_once(make_book):
+    path = make_book(A)
+    with zipfile.ZipFile(path) as book:
+        files = {name: book.read(name) for name in book.namelist()}
+    drawing = files["xl/drawings/drawing1.xml"].decode()
+    start, end = drawing.index("<xdr:twoCellAnchor>"), drawing.index("</xdr:wsDr>")
+    anchor = drawing[start:end]
+    files["xl/drawings/drawing1.xml"] = (
+        f'{drawing[:start]}<mc:AlternateContent xmlns:mc="{MC}"><mc:Choice Requires="a14">{anchor}</mc:Choice>'
+        f"<mc:Fallback>{anchor}</mc:Fallback></mc:AlternateContent>{drawing[end:]}")
+    with zipfile.ZipFile(path, "w") as book:
+        for name, content in files.items():
+            book.writestr(name, content)
+    out = _v14_extract_shapes_to_mermaid(str(path), openpyxl.load_workbook(path).active, {})
+    assert out.count('["A"]') == 1

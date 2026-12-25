@@ -82,11 +82,21 @@ def test_callout_tip_points_to_a_shape(positions):
 def test_ranges_are_right_even_if_the_book_font_widens_columns(positions):
     # 標準フォントの違いで、列の実際の幅が72pxになっているブック。
     # グループ内の図形にはセル番地がないため、他の図形のアンカーから求める
-    wide = shape(2, "目印", 720, 0)
+    wide = shape(2, "目印", 720, 0, 144, 40)
     inner = group(648, 0, 60, 20, (648, 0, 60, 20), shape(3, "中", 648, 0, 60, 20))
-    out = positions(wide, inner, corners={0: (10, 0)})
+    out = positions(wide, inner, corners={0: (10, 0)}, ends={0: (12, 2)})
     assert "`s2`「目印」: 四角、K1:L2" in out
     assert "`s3`「中」: 四角、J1" in out
+
+
+@pytest.mark.parametrize("width", [64, 72])
+def test_right_end_of_a_frame_also_corrects_the_columns(positions, width):
+    """すべての図形が左端のA列から始まるシートでは、枠の右端の位置から補正する。"""
+    frame = shape(2, "枠", 0, 20, width * 8, 60)
+    out = positions(frame, cells={"H2": "中", "I2": "外"}, corners={0: (0, 1)}, ends={0: (8, 4)})
+    assert "`s2`「枠」: 四角、A2:H4。範囲内のセル: H2「中」" in out
+    grouped = group(width * 8, 60, 100, 40, (0, 0, 100, 40), shape(3, "A", 0, 0))
+    assert "`s3`「A」: 四角、I4:" in positions(grouped, corners={0: (8, 3)}, ends={0: (10, 5)})
 
 
 def test_rotated_shape_does_not_mislead_the_columns(positions):

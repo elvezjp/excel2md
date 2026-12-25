@@ -10,11 +10,12 @@ from .drawing_index import WorkbookDrawingIndex
 from .drawing_shapes import (
     Line,
     Shape,
-    anchor_corner,
+    anchor_marks,
     attach_labels,
     is_line,
     is_plain_text,
     iter_shapes,
+    paragraph_text,
     read_line,
     resolve_line_ends,
     shape_rect,
@@ -36,6 +37,11 @@ def _v14_normalize_header_name(s: str) -> str:
     s = " ".join(s.split())
     return s
 
+_MERMAID_RESERVED = {
+    "end", "style", "class", "classDef", "linkStyle", "graph", "flowchart", "subgraph", "click", "href", "call",
+    "interpolate", "_self", "_blank", "_parent", "_top",
+}
+
 def _v14_sanitize_node_id(name: str) -> str:
     s = _unicodedata.normalize("NFKC", name or "")
     # keep only ascii letters, digits, underscore. Replace others with underscore.
@@ -46,7 +52,15 @@ def _v14_sanitize_node_id(name: str) -> str:
         s = "_" + s
     # collapse multiple underscores
     s = _re.sub(r"_+", "_", s)
-    return s
+    # Reserved words of Mermaid would break the whole diagram
+    return f"{s}_" if s in _MERMAID_RESERVED else s
+
+def _escape_mermaid_text(text: str) -> str:
+    """二重引用符の中で意味を持つ文字だけを変換する (spec_appendix.md §B.3)"""
+    text = _re.sub(r"&(?=#?\w+;)", "&amp;", text or "")
+    text = _re.sub(r"#(?=\w+;)", "#35;", text)
+    return (text.replace('"', "&quot;").replace("<", "&lt;").replace("\\n", "&bsol;n")
+            .replace("```", "#96;#96;#96;"))
 
 def _v14_resolve_columns_by_name(header_row, mapping):
     norm_map = {k: _v14_normalize_header_name(v) for k, v in mapping.items() if v}
@@ -114,10 +128,15 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
         lines_found: List[Line] = []
         tmp_id = 1
 
+        id_counts: Dict[str, int] = {}
+
         def get_id(cnv):
-            if cnv is not None and "id" in cnv.attrib:
-                return f"s{cnv.attrib['id']}"
             nonlocal tmp_id
+            if cnv is not None and "id" in cnv.attrib:
+                # IDが重複したブックもあるため、2つ目からは番号を付けて区別する
+                shape_id = f"s{cnv.attrib['id']}"
+                count = id_counts[shape_id] = id_counts.get(shape_id, 0) + 1
+                return shape_id if count == 1 else f"{shape_id}_{count}"
             tmp_id += 1
             return f"local{tmp_id}"
 
@@ -125,31 +144,14 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
             """Get text from txBody element.
 
             Note: In Excel DrawingML, text is stored in xdr:txBody (not a:txBody).
-            The structure is: xdr:txBody -> a:p -> a:r -> a:t
+            The structure is: xdr:txBody -> a:p -> a:r / a:fld -> a:t
             """
-            texts = []
-            # First try xdr:txBody (correct structure in Excel)
-            for txbody in sp.findall(".//xdr:txBody", _DRAWINGML_NS):
-                for p in txbody.findall(".//a:p", _DRAWINGML_NS):
-                    runs = []
-                    for r in p.findall(".//a:r", _DRAWINGML_NS):
-                        t = r.find("a:t", _DRAWINGML_NS)
-                        if t is not None and t.text:
-                            runs.append(t.text)
-                    if runs:
-                        texts.append("".join(runs))
-            # Fallback: try a:txBody (for compatibility)
-            if not texts:
-                for txbody in sp.findall(".//a:txBody", _DRAWINGML_NS):
-                    for p in txbody.findall(".//a:p", _DRAWINGML_NS):
-                        runs = []
-                        for r in p.findall(".//a:r", _DRAWINGML_NS):
-                            t = r.find("a:t", _DRAWINGML_NS)
-                            if t is not None and t.text:
-                                runs.append(t.text)
-                        if runs:
-                            texts.append("".join(runs))
-            return "\n".join([t.strip() for t in texts if t and t.strip()])
+            for name in ("xdr:txBody", "a:txBody"):  # The latter is for compatibility
+                texts = [paragraph_text(p).strip() for body in sp.iterfind(f".//{name}", _DRAWINGML_NS)
+                         for p in body.iterfind(".//a:p", _DRAWINGML_NS)]
+                if any(texts):
+                    return "\n".join(t for t in texts if t)
+            return ""
 
         def cell_bbox(anc):
             def int_or_none(e):
@@ -195,6 +197,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                 text = own_text = get_text_from_txBody(sp)
                 if not text:
                     text = text_from_bbox(bbox)
+                is_borrowed = bool(text) and not own_text
                 if not text:
                     text = name or ""
 
@@ -218,20 +221,25 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                     elif prst == "flowChartConnector":
                         shape_type = "connector"
 
-                nodes.append({"id": _id, "name": name, "text": text, "bbox": bbox, "type": shape_type})
-                shapes.append(Shape(sp, _id, own_text, shape_rect(sp, transform), transform,
-                                    anchor_corner(sp, anc, in_group)))
+                nodes.append({"id": _id, "name": name, "text": text, "bbox": bbox, "type": shape_type,
+                              "is_borrowed": is_borrowed})
+                shapes.append(Shape(sp, _id, own_text, shape_rect(sp, transform), transform))
             else:
                 lines_found.append(read_line(element, transform))
 
         if not nodes:
             return None
 
+        for line in lines_found:
+            # 接続先のIDを持つ図形が複数あるときは、どれか決められないため、位置から判断する
+            if id_counts.get(line.start_id, 0) > 1:
+                line.start_id = None
+            if id_counts.get(line.end_id, 0) > 1:
+                line.end_id = None
         connected = {i for line in lines_found for i in (line.start_id, line.end_id) if i}
         text_of = {n["id"]: n["text"] for n in nodes}
         plain_texts = [s for s in shapes
                        if s.id not in connected and s.rect and s.text and is_plain_text(s.element)]
-        # IDが重複したブックもあるため、IDではなく図形そのもので見分ける
         plain_keys = {id(s) for s in plain_texts}
         resolve_line_ends(lines_found, [s for s in shapes if id(s) not in plain_keys])
         attached, unattached = attach_labels(lines_found, plain_texts, set(text_of))
@@ -243,13 +251,9 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
         direction = opts.get("mermaid_direction", "TD")
         node_id_policy = opts.get("mermaid_node_id_policy", "auto")
 
-        def escape_mermaid_text(text: str) -> str:
-            """二重引用符の中で意味を持つ文字だけを変換する (spec_appendix.md §B.3)"""
-            return (text or "").replace('"', "&quot;").replace("<", "&lt;")
-
         def format_node(nid: str, display: str, shape_type: str) -> str:
             """シェイプ種類に応じたMermaidノード形式を生成"""
-            display_escaped = escape_mermaid_text(display)
+            display_escaped = _escape_mermaid_text(display)
             if shape_type == "decision":
                 return f'  {nid}{{"{display_escaped}"}}'
             elif shape_type == "terminator":
@@ -321,7 +325,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
             label = " / ".join(one_line(t) for t in line.labels)
             if line.inferred:
                 label += "（推定）" if label else "推定"
-            label_part = f'|"{escape_mermaid_text(label)}"|' if label else ""
+            label_part = f'|"{_escape_mermaid_text(label)}"|' if label else ""
             lines.append(f"  {start} {arrow}{label_part} {end}")
 
         if attached:
@@ -329,6 +333,9 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
         for text, candidates in unattached:
             near = "、".join(describe(line) for line in candidates)
             comments.append(f"  %% どの線の文字か特定できない: 「{one_line(text)}」（近くの線: {near}）")
+        borrowed = [node_map[n["id"]] for n in nodes if n["is_borrowed"]]
+        if borrowed:
+            comments.append(f"  %% 文字のない図形に、周りのセルの文字を付けたもの（推定）: {', '.join(borrowed)}")
         lines.extend(comments)
 
         lines.append("```")
@@ -338,7 +345,7 @@ def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Opti
                 (r, c): text for (r, c), text in grid.items()
                 if any(r0 <= r + 1 <= r1 and c0 <= c + 1 <= c1 for r0, c0, r1, c1 in print_areas)}
             try:
-                positions = describe_positions(ws, shapes, node_names, cells)
+                positions = describe_positions(ws, anchor_marks(root), shapes, node_names, cells)
                 lines += ["", "図形の位置（先頭はMermaidのノードID）:", "", *positions]
             except Exception as e:
                 warn(f"Shape position description failed: {e}")
@@ -492,10 +499,23 @@ def build_mermaid(md_rows, opts, colmap):
             nid = f"{base}_{i}"; i += 1
         return nid
 
+
+    def unescape(text):
+        """md_rows の文字は、Markdownの表のためにエスケープされている (cell_utils.md_escape)。"""
+        text = str(text or "")
+        if opts.get("markdown_escape_level", "safe") != "minimal":
+            text = _re.sub(r"\\(.)", r"\1", text)
+        return text.replace("\\|", "|")
+
+    def plain_or_quoted(text):
+        """記号を含む文字は、Mermaidの文法エラーになるため引用符で囲む。"""
+        text = str(text)
+        return text if _re.fullmatch(r"[\w ]+", text) else f'"{_escape_mermaid_text(text)}"'
+
     def get_val(row, idx):
         try:
             if idx is None: return ""
-            return row[idx] if idx < len(row) else ""
+            return unescape(row[idx]) if idx < len(row) else ""
         except Exception:
             return ""
 
@@ -536,13 +556,13 @@ def build_mermaid(md_rows, opts, colmap):
     # subgraphs (only if group_behavior="subgraph")
     if group_behavior == "subgraph":
         for gname in sorted(groups.keys()):
-            lines.append(f"  subgraph {gname}")
+            lines.append(f"  subgraph {plain_or_quoted(gname)}")
             for nid in sorted(groups[gname]):
                 # find display name
                 disp = None
                 for k,v in nodes.items():
                     if v==nid: disp = k; break
-                lines.append(f'    {nid}["{str(disp)}"]')
+                lines.append(f'    {nid}["{_escape_mermaid_text(str(disp))}"]')
             lines.append("  end")
 
     # nodes not in any group
@@ -550,12 +570,12 @@ def build_mermaid(md_rows, opts, colmap):
     for k, nid in sorted(nodes.items(), key=lambda kv: str(kv[0])):
         if nid in grouped:
             continue
-        lines.append(f'  {nid}["{str(k)}"]')
+        lines.append(f'  {nid}["{_escape_mermaid_text(str(k))}"]')
 
     # edges
     for (a,b,lab) in sorted(edges):
         if lab:
-            lines.append(f'  {a} -->|{lab}| {b}')
+            lines.append(f'  {a} -->|{plain_or_quoted(lab)}| {b}')
         else:
             lines.append(f'  {a} --> {b}')
     lines.append("```")

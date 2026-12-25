@@ -5,12 +5,15 @@
 """
 
 import bisect
-from typing import Dict, List, Tuple
+from typing import Dict, Tuple
 
-from .drawing_shapes import EMU_PER_PIXEL, Point, Rect, Shape
+from .drawing_shapes import EMU_PER_PIXEL, Point, Rect
 
 _EMU_PER_POINT = 12700
 _MAX_INDEX = 1_048_576  # Excelの最大行数
+
+# 列幅の設定から求めた長さに対する、実際の長さの比として、あり得る範囲
+_MIN_SCALE, _MAX_SCALE = 0.75, 1.5
 
 
 class _Axis:
@@ -27,6 +30,8 @@ class _Axis:
         self._actual, self._declared = [0.0], [0.0]
         for index, position in sorted(marks.items()):
             declared = self._start_of(index)
+            if declared and not _MIN_SCALE <= position / declared <= _MAX_SCALE:
+                continue  # 標準フォントの違いでは説明できない。番号と座標が食い違うアンカーは使わない
             if position > self._actual[-1] and declared > self._declared[-1]:
                 self._actual.append(position)
                 self._declared.append(declared)
@@ -65,19 +70,12 @@ class _Axis:
 class CellGrid:
     """シート上の座標 (EMU) とセルの対応。行と列の番号は0から始まる。"""
 
-    def __init__(self, ws, shapes: List[Shape]):
+    def __init__(self, ws, marks: Tuple[Dict[int, float], Dict[int, float]]):
+        """marks は drawing_shapes.anchor_marks() の結果。"""
         if not hasattr(ws, "column_dimensions"):
             # 列幅が分からないまま既定値で求めると、違うセルを指してしまう
             raise ValueError("column widths are not available with --read-only")
-        column_marks: Dict[int, float] = {}
-        row_marks: Dict[int, float] = {}
-        for shape in shapes:
-            corner = shape.anchor_corner
-            if corner is None or shape.rect is None:
-                continue
-            (column, column_offset), (row, row_offset) = corner
-            column_marks.setdefault(column, shape.rect[0] - column_offset)
-            row_marks.setdefault(row, shape.rect[1] - row_offset)
+        column_marks, row_marks = marks
         fmt = ws.sheet_format
         columns: Dict[int, float] = {}
         for dimension in ws.column_dimensions.values():

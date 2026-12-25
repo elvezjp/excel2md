@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Lines without a connection setting are now resolved from the position of their ends and marked `推定` (inferred). Lines and texts that cannot be resolved to a single target are reported in Mermaid comments
 
 ### Fixed
+- A shape whose text is a Mermaid reserved word such as `end` or `style` broke the whole diagram. Labels with `()` or `|` in Mermaid generated from tables did the same, and symbols were preceded by `\`
+- The text of shapes linked to a cell was replaced with the text of nearby cells in Mermaid, and line breaks inside a paragraph were lost
+- When a shape without text is labelled with the text of nearby cells, a Mermaid comment now says so
+- In workbooks with duplicate shape IDs, lines were connected to the wrong shape
+- Text such as `C:\new`, or a line with only ```` ``` ````, broke the Mermaid label or code block
 - Links and footnotes in standard Markdown were escaped (`\[text\]\(…\)`, `text\[^1\]`) and did not work as links
 - The part of a link after `#` (`sec2` in `https://example.com/p#sec2`) was dropped
 - Large numbers such as `20260401` in cells with a date format were written as `#VALUE!`. The value is now written as it is

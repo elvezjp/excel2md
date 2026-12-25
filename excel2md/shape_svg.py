@@ -27,11 +27,12 @@ from .drawing_shapes import (
     Point,
     Rect,
     Shape,
-    anchor_corner,
+    anchor_marks,
     geometry_of,
     is_line,
     iter_shapes,
     map_points,
+    paragraph_text,
     read_line,
     shape_rect,
 )
@@ -290,16 +291,8 @@ def _paragraphs(element):
     """図形の文字を (文字, 大きさpx, 色の要素, 太字か, 揃え) の段落ごとに返す。"""
     body = element.find("xdr:txBody", NS)
     for paragraph in body.iterfind("a:p", NS) if body is not None else ():
-        text, first = "", None
-        for run in paragraph:
-            tag = run.tag.rsplit("}", 1)[-1]
-            if tag == "br":
-                text += "\n"
-            elif tag in ("r", "fld"):
-                content = run.findtext("a:t", "", NS)
-                text += content
-                if first is None and content.strip():
-                    first = run.find("a:rPr", NS)
+        text = paragraph_text(paragraph)
+        first = next((run.find("a:rPr", NS) for run in paragraph if run.findtext("a:t", "", NS).strip()), None)
         properties = paragraph.find("a:pPr", NS)
         align = properties.get("algn", "l") if properties is not None else "l"
         size = first.get("sz", "") if first is not None else ""
@@ -351,6 +344,13 @@ class _Canvas:
         return self.colors.drawing(style) if style is not None and style.get("idx") != "0" else None
 
     @staticmethod
+    def _opacity(element) -> str:
+        """半透明の塗り。下のセルが見えるように、透明度も再現する。"""
+        alpha = element.find("xdr:spPr/a:solidFill/*/a:alpha", NS)
+        value = alpha.get("val", "") if alpha is not None else ""
+        return f' fill-opacity="{int(value) / 100000:g}"' if value.isdigit() and int(value) < 100000 else ""
+
+    @staticmethod
     def _stroke(style) -> str:
         color, width, pattern = style
         dash = " ".join(_n(float(v) * width) for v in pattern.split()) if pattern else ""
@@ -360,6 +360,8 @@ class _Canvas:
     def line(self, line: Line, element, title: str):
         path = [(x / EMU_PER_PIXEL, y / EMU_PER_PIXEL) for x, y in line.path]
         if not path:
+            return
+        if element.find("xdr:spPr/a:ln/a:noFill", NS) is not None:
             return
         self.include(path)
         style = self._line_style(element) or ("#000000", 1.0, None)
@@ -412,7 +414,7 @@ class _Canvas:
         if outline:
             points = to_sheet(outline)
             self.include(points)
-            parts.append(f'<path d="{_path(points, True)}" fill="{fill or "none"}" {stroke}/>')
+            parts.append(f'<path d="{_path(points, True)}" fill="{fill or "none"}"{self._opacity(element)} {stroke}/>')
         for path in extra:
             points = to_sheet(path)
             self.include(points)
@@ -492,11 +494,6 @@ class _Canvas:
 def _title(element) -> str:
     properties = element.find(".//xdr:cNvPr", NS)
     return f"<title>{_text(properties.get('name', ''))}</title>" if properties is not None else ""
-
-
-def _is_hidden(element) -> bool:
-    properties = element.find(".//xdr:cNvPr", NS)
-    return properties is not None and properties.get("hidden") in ("1", "true")
 
 
 def _anchor_rect(anchor, grid: CellGrid) -> Optional[Rect]:
@@ -620,12 +617,12 @@ def build_shape_svg(drawing_xml: bytes, ws, areas, opts) -> Optional[str]:
     Args:
         areas: 印刷領域。1から始まる (最小行, 最小列, 最大行, 最大列)
     """
-    found = [f for f in iter_shapes(ET.fromstring(drawing_xml), ("sp", "cxnSp", "pic", "graphicFrame"))
-             if not _is_hidden(f[0])]
+    root = ET.fromstring(drawing_xml)
+    found = list(iter_shapes(root, ("sp", "cxnSp", "pic", "graphicFrame"), skip_hidden=True))
     if not any(f[0].tag.endswith(("}sp", "}cxnSp")) for f in found):
         return None
-    located = [Shape(e, "", "", shape_rect(e, t), t, anchor_corner(e, a, g)) for e, a, t, g in found]
-    grid = CellGrid(ws, located)
+    located = [Shape(e, "", "", shape_rect(e, t), t) for e, _, t, _ in found]
+    grid = CellGrid(ws, anchor_marks(root))
     canvas = _Canvas(_Colors(getattr(ws.parent, "loaded_theme", None)))
     missing = 0
     for (element, anchor, transform, in_group), shape in zip(found, located):

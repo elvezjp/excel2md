@@ -185,3 +185,25 @@ def test_file_names_never_collide():
     names = unique_file_names(["A|B", "A<B", "A_B_2", "a>b", "図"])
     assert names["A_B_2"] == "A_B_2" and names["図"] == "図"
     assert len({n.lower() for n in names.values()}) == 5
+
+
+def test_transparency_is_kept(svg):
+    look = '<a:solidFill><a:srgbClr val="FF0000"><a:alpha val="30000"/></a:srgbClr></a:solidFill>'
+    see_through, solid = paths(svg(shape(2, "", 0, 0, look=look), shape(3, "", 200, 0, look=look.replace("30000", "100000"))))
+    assert see_through.get("fill-opacity") == "0.3" and solid.get("fill-opacity") is None
+
+
+def test_hidden_group_and_line_without_color_are_not_drawn(svg):
+    hidden = group(300, 0, 100, 40, (300, 0, 100, 40), shape(3, "B", 300, 0)).replace(
+        'name="グループ"', 'name="グループ" hidden="1"')
+    unseen = line(4, 100, 20, 200, 0).replace(SOLID_LINE % '<a:tailEnd type="triangle"/>', "<a:ln><a:noFill/></a:ln>")
+    root = svg(shape(2, "A", 0, 0), hidden, unseen)
+    assert "A" in texts(root) and "B" not in texts(root) and len(paths(root)) == 1
+
+
+def test_chart_in_a_group_is_shown_where_it_is(svg):
+    chart = ('<xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="5" name="グラフ"/><xdr:cNvGraphicFramePr/>'
+             '</xdr:nvGraphicFramePr><xdr:xfrm><a:off x="952500" y="0"/><a:ext cx="952500" cy="952500"/></xdr:xfrm>'
+             "</xdr:graphicFrame>")
+    out = texts(svg(group(0, 0, 200, 100, (0, 0, 200, 100), shape(2, "A", 0, 0), chart)))
+    assert "グラフなど" in out and not any("位置が分からず" in t for t in out if t)
