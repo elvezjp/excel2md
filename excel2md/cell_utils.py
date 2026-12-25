@@ -4,8 +4,14 @@
 仕様書参照: §5 セル・テーブル処理規則
 """
 
+import datetime
 import re
 import unicodedata
+from typing import Any, Dict, Optional
+
+from openpyxl.utils.datetime import WINDOWS_EPOCH
+
+from .number_format import JAPANESE_BUILTIN_FORMATS, DisplayText, display_text
 
 MD_RESERVED_SAFE = r"\\|\||\*|_|~|#|>|\[|\]|\(|\)|\{|\}|\+|\-|\.|!|`"
 MD_ESCAPE_RE = re.compile(MD_RESERVED_SAFE)
@@ -191,15 +197,38 @@ def normalize_text(text: str, opts) -> str:
     return text.strip() if opts["strip_whitespace"] else text
 
 
+def format_as_excel(value: Any, number_format: str, opts: Dict[str, Any], epoch=WINDOWS_EPOCH) -> Optional[DisplayText]:
+    """Text of the value as Excel displays it. None means the value is written as usual."""
+    japanese = str(opts.get("locale", "ja-JP")).lower().startswith("ja")
+    shown = display_text(value, number_format, epoch, japanese)
+    if shown is None and isinstance(value, datetime.datetime) and value.time() != datetime.time():
+        # Unsupported format: never drop the time of day
+        date = format_date(datetime.datetime.combine(value, datetime.time()), opts)
+        if format_date(value, opts) == date:
+            return DisplayText(f"{date} {value:%H:%M:%S}", True)
+    return shown
+
+
+def number_format_of(cell) -> str:
+    """Number format code, including the Japanese built-in dates that openpyxl reports as General."""
+    code = cell.number_format
+    if code == "General":
+        code = JAPANESE_BUILTIN_FORMATS.get(cell._style.numFmtId, code)
+    return code
+
+
 def format_value(cell, opts) -> str:
     """Display value with basic formatting."""
     v = cell.value
     if v is None:
         return ""
+    if opts.get("excel_number_format", False) and cell.data_type != "e":
+        shown = format_as_excel(v, number_format_of(cell), opts, cell.parent.parent.epoch)
+        if shown is not None:
+            return shown.text
     # Dates
     if opts.get("detect_dates", True) and excel_is_date(cell):
-        import datetime as _dt
-        if isinstance(v, (_dt.datetime, _dt.date)):
+        if isinstance(v, (datetime.datetime, datetime.date)):
             return format_date(v, opts)
     # Strings
     if isinstance(v, str):

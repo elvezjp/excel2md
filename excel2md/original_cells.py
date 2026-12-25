@@ -18,6 +18,7 @@ from openpyxl.styles.numbers import BUILTIN_FORMATS, is_date_format
 
 from .drawing_index import resolve_target
 from .drawing_shapes import iter_shapes
+from .number_format import JAPANESE_BUILTIN_FORMATS
 
 Cell = Tuple[int, int]
 _R_ID = re.compile(r"\{[^}]*\}id$")
@@ -32,6 +33,7 @@ class OriginalValue:
     kind: str
     text: str
     number_format: str = "General"
+    is_iso: bool = False  # 日時が通し番号ではなく ISO 8601 の文字で保存されているか
 
 
 @dataclass
@@ -64,6 +66,7 @@ class OriginalWorkbook:
                              if d.get("name") == "_xlnm.Print_Area" and d.get("localSheetId", "").isdigit()
                              and int(d.get("localSheetId")) < len(all_names)}
         self._strings = self._read_strings()
+        self._japanese_formats: Set[int] = set()
         self._formats = self._read_formats()
 
     def __enter__(self):
@@ -128,7 +131,10 @@ class OriginalWorkbook:
         custom = {f.get("numFmtId"): f.get("formatCode", "General") for f in _find(root, "numFmt")}
         formats = next(_find(root, "cellXfs"), [])
         ids = [xf.get("numFmtId", "0") for xf in formats]
-        return [custom.get(i) or BUILTIN_FORMATS.get(int(i), "General") for i in ids]
+        self._japanese_formats = {n for n, i in enumerate(ids)
+                                  if i not in custom and int(i) not in BUILTIN_FORMATS and int(i) in JAPANESE_BUILTIN_FORMATS}
+        return [custom.get(i) or BUILTIN_FORMATS.get(int(i)) or JAPANESE_BUILTIN_FORMATS.get(int(i), "General")
+                for i in ids]
 
     def _read_row(self, row: ET.Element, row_number: int, values: Dict[Cell, OriginalValue]) -> None:
         column = 0
@@ -157,19 +163,21 @@ class OriginalWorkbook:
         if style and int(style) < len(self._formats):
             number_format = self._formats[int(style)]
         if kind == "inlineStr":
-            return OriginalValue("string", _rich_text(inline)) if inline is not None else None
+            return OriginalValue("string", _rich_text(inline), number_format) if inline is not None else None
         if text is None:
             return OriginalValue("missing", "") if has_formula and kind != "str" else None
         if kind == "s":
-            return OriginalValue("string", self._strings[int(text)])
+            return OriginalValue("string", self._strings[int(text)], number_format)
         if kind == "str":
-            return OriginalValue("string", text)
+            return OriginalValue("string", text, number_format)
         if kind == "b":
             return OriginalValue("boolean", str(text.strip() == "1"))
         if kind == "e":
             return OriginalValue("error", text)
         if kind == "d":
-            return OriginalValue("date", text, "ISO 8601")
+            return OriginalValue("date", text, number_format, is_iso=True)
+        if style and int(style) in self._japanese_formats:
+            return OriginalValue("number", text, number_format)  # 変換では、日付ではなく数値として読まれる
         return OriginalValue("date" if is_date_format(number_format) else "number", text, number_format)
 
     def _read_drawing(self, path: str, sheet: OriginalSheet) -> None:

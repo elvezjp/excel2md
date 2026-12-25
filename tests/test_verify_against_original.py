@@ -138,7 +138,8 @@ class TestInformationNotInTheOutput:
 
     def test_time_of_day(self, book, convert):
         path = book({"A1": datetime.datetime(2026, 4, 1, 9, 30), "A2": datetime.datetime(2026, 4, 1)})
-        assert self.notes(convert(path)["markdown"]) == ["日時の時刻を省いたセル1個: A1"]
+        assert self.notes(convert(path)["markdown"]) == [
+            "日時の時刻を省いたセル1個: A1（`--excel-number-format` を付けると、Excelの表示どおりに出力する）"]
         assert self.notes(convert(path, date_default_format="YYYY-MM-DD HH:mm")["markdown"]) == []
 
     def test_shapes_unless_mermaid_is_enabled(self, make_book, convert):  # noqa: F811

@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shapes were not read from workbooks whose drawing relationships use absolute paths
 
 ### Added
+- **`--excel-number-format`**: option to write numbers, dates and times as Excel displays them (percent, zero padding, thousands separators, time of day, Japanese eras, weekdays). The default output is unchanged
+- `excel2md.number_format` — module that converts values to text by number format
 - `--mermaid-shape-positions` — describes each shape's cell range, enclosed shapes, callout target, and color after the Mermaid block (off by default), covering positional information Mermaid cannot express, such as which item a cross mark or red frame is on ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `--shape-svg` — writes one SVG per sheet showing the shapes and nearby cells (off by default), for people to check the conversion against the original. The Markdown is unchanged ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `excel2md.drawing_shapes` — module that reads shapes and lines and resolves what each line connects

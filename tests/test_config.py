@@ -83,6 +83,7 @@ def _build_opts_dict_inline(args):
         "csv_include_metadata": getattr(args, "csv_include_metadata", True),
         "csv_include_description": getattr(args, "csv_include_description", True),
         "image_extraction": getattr(args, "image_extraction", True),
+        "excel_number_format": getattr(args, "excel_number_format", False),
         "shape_svg": getattr(args, "shape_svg", False),
     }
 

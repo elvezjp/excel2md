@@ -61,6 +61,7 @@ class ConversionConfig:
     locale: str = "ja-JP"
     markdown_escape_level: str = "safe"             # safe / minimal / aggressive
     prefer_excel_display: bool = True
+    excel_number_format: bool = False             # Excelの表示形式どおりに出力する (付録C.8)
 
     # ----- Mermaid -----
     mermaid_enabled: bool = False
@@ -162,6 +163,7 @@ class ConversionConfig:
             "dispatch_skip_code_and_mermaid_on_fallback": self.dispatch_skip_code_and_mermaid_on_fallback,
             "detect_dates": True,  # runner.run() でハードコードされている
             "prefer_excel_display": self.prefer_excel_display,
+            "excel_number_format": self.excel_number_format,
             "csv_output_dir": self.csv_output_dir,
             "csv_apply_merge_policy": self.csv_apply_merge_policy,
             "csv_normalize_values": self.csv_normalize_values,

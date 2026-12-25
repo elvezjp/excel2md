@@ -37,6 +37,8 @@
 - 図形と画像の参照先を絶対パスで書くツールで作ったブックから、図形を読み取れない問題を修正
 
 ### 追加
+- **`--excel-number-format`**: 数値と日時を、Excelの表示形式どおりに出力するオプション（パーセント、ゼロ埋め、桁区切り、時刻、和暦、曜日など）。既定の出力は変わらない
+- `excel2md.number_format` — 表示形式に従って値を文字にするモジュール
 - `--mermaid-shape-positions` — 図形ごとのセル範囲、枠の中の図形、吹き出しの先、色などを、Mermaidの後に出力するオプション（既定はオフ）。×印や赤枠がどの項目にあるかなど、Mermaidでは表せない位置関係を補う ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `--shape-svg` — 図形とその周りのセルを描いたSVGを、シートごとに別ファイルで出力するオプション（既定はオフ）。変換結果を人が原本と見比べるためのもので、Markdownの内容は変わらない ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `excel2md.drawing_shapes` — 図形と線の読み取り、つながり先の判断を行うモジュール

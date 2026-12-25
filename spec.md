@@ -47,6 +47,7 @@ excel2md/
 ├── image_extraction.py   # 画像抽出・ファイル出力
 ├── drawing_index.py      # DrawingML索引（ワークブック単位のZIP/XML解析集約）
 ├── csv_export.py         # CSV Markdown出力
+├── number_format.py      # Excelの表示形式に従った文字列化
 ├── original_cells.py     # 原本に保存されている値の直接読み取り（検証用）
 └── verify_csv_markdown.py # CSV Markdownと原本の照合
 ```
@@ -103,6 +104,7 @@ cli.py
 | image_extraction.py | DrawingML解析による画像抽出、ファイル出力 |
 | drawing_index.py | xlsx ZIPと関係ファイル（workbook.xml / rels）のワークブック単位での一括解析、シート名→drawingパス・画像リレーションの索引提供 |
 | csv_export.py | CSV形式Markdown出力 |
+| number_format.py | 数値と日時の、Excelの表示形式に従った文字列化 |
 | original_cells.py | ブック内のXMLから、セルの値、結合、リンク、画像と図形の有無を直接読み取り（変換とは別の経路） |
 | verify_csv_markdown.py | CSV Markdownと原本の照合、検証用メタデータ生成、`excel2md-verify` コマンド |
 | output.py | 警告・情報メッセージの標準エラー出力 |
@@ -146,6 +148,7 @@ cli.py
 | strip_whitespace | true | 前後空白の除去 |
 | date_format_override | なし | 日付フォーマット強制指定 |
 | date_default_format | YYYY-MM-DD | 日付の既定フォーマット |
+| excel_number_format | false | 数値と日時を、Excelの表示形式どおりに出力（付録C.8） |
 
 **数値処理**
 
@@ -390,7 +393,7 @@ CSV Markdown出力が有効な場合（デフォルト）、通常Markdownは最
 セル値は以下の手順で取得・正規化される。
 
 1. **値取得**: value_mode設定に基づき、表示値/数式/両方を取得
-2. **日付判定**: 日付型の場合、指定フォーマットで文字列化
+2. **日付判定**: 日付型の場合、指定フォーマットで文字列化。excel_number_format=true の場合は、数値と日時をExcelの表示形式で文字列化（付録C.8）
 3. **Unicode正規化**: NFC形式に正規化
 4. **制御文字除去**: 不可視制御文字の除去
 5. **空白処理**: strip_whitespace=true時、前後空白を除去
@@ -730,6 +733,7 @@ excel2md/
     ├── test_shape_positions.py  # 図形の位置の説明関連
     ├── test_shape_svg.py        # 図形の確認用SVG関連
     ├── test_print_areas_and_images.py     # 印刷領域の統合、画像リンク関連
+    ├── test_number_format.py    # Excelの表示形式関連
     ├── test_verify_against_original.py    # 原本との照合関連
     ├── test_hyperlink.py        # ハイパーリンク処理関連
     └── test_integration.py      # 統合テスト

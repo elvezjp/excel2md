@@ -22,8 +22,9 @@ from openpyxl.styles.numbers import is_timedelta_format
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_ISO8601, from_excel
 
-from .cell_utils import format_date, normalize_numeric_text, normalize_text
+from .cell_utils import format_as_excel, format_date, normalize_numeric_text, normalize_text
 from .config import ConversionConfig
+from .number_format import is_date_code
 from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
 from .output import warn
 
@@ -40,7 +41,13 @@ _SETTINGS = (
     "date_format_override", "date_default_format", "numeric_thousand_sep", "percent_format",
     "currency_symbol", "percent_divide_100", "max_sheet_count", "mermaid_enabled",
     "mermaid_detect_mode", "csv_apply_merge_policy", "csv_normalize_values", "image_extraction",
+    "excel_number_format", "locale",
 )
+
+# 省かれる情報の種類と、その説明
+_NO_TIME = "日時の時刻を省いたセル{}個: {}（`--excel-number-format` を付けると、Excelの表示どおりに出力する）"
+_ROUNDED = "Excelの表示に合わせ、桁や時刻などの一部を省いたセル{}個: {}"
+_SERIAL_DATE = "日付を通し番号の数値で出力したセル{}個: {}（`--excel-number-format` を付けると、日付で出力する）"
 
 
 # ----------------------------------------------------------------------
@@ -94,32 +101,49 @@ def _address(cell: Tuple[int, int]) -> str:
     return f"{get_column_letter(cell[1])}{cell[0]}"
 
 
-def _expected_text(value: OriginalValue, opts: Dict[str, Any], date1904: bool) -> Tuple[str, bool]:
-    """設定に従って変換したときの文字と、時刻が省かれるか。"""
-    if value.kind != "date":
-        text = value.text.replace("x005F_", "") if value.kind == "string" else value.text
-        text = normalize_text(text, opts)
-        if opts["csv_normalize_values"]:
-            text = normalize_numeric_text(text, opts)
-        return re.sub("\r\n|\r|\n", " ", text), False
-    if value.number_format == "ISO 8601":
-        date = from_ISO8601(value.text)
+def _stored_value(value: OriginalValue, date1904: bool) -> Any:
+    """保存されている文字を、数値や日時にしたもの。"""
+    if value.kind == "number":
+        return float(value.text) if re.search(r"[.eE]", value.text) else int(value.text)
+    if value.kind == "date":
+        date = from_ISO8601(value.text) if value.is_iso else from_excel(
+            float(value.text), MAC_EPOCH if date1904 else WINDOWS_EPOCH,
+            timedelta=is_timedelta_format(value.number_format))
+        return datetime.datetime.combine(date, datetime.time()) if type(date) is datetime.date else date
+    return value.text.replace("x005F_", "") if value.kind == "string" else value.text
+
+
+def _expected_text(value: OriginalValue, opts: Dict[str, Any], date1904: bool) -> Tuple[str, Optional[str]]:
+    """設定に従って変換したときの文字と、省かれる情報の種類 (なければ None)。"""
+    stored = _stored_value(value, date1904)
+    omitted = None
+    shown = None
+    if opts["excel_number_format"] and value.kind in ("number", "date", "string"):
+        shown = format_as_excel(stored, value.number_format, opts, MAC_EPOCH if date1904 else WINDOWS_EPOCH)
+    if shown is not None:
+        text = shown.text
+        omitted = None if shown.is_exact else _ROUNDED
+    elif isinstance(stored, datetime.datetime):
+        text = format_date(stored, opts)
+        midnight = datetime.datetime.combine(stored, datetime.time())
+        if stored != midnight and text == format_date(midnight, opts):
+            omitted = _NO_TIME
+    elif value.kind == "date":
+        text = str(stored)
     else:
-        date = from_excel(float(value.text), MAC_EPOCH if date1904 else WINDOWS_EPOCH,
-                          timedelta=is_timedelta_format(value.number_format))
-    if type(date) is datetime.date:
-        date = datetime.datetime.combine(date, datetime.time())
-    if not isinstance(date, datetime.datetime):
-        return str(date), False
-    text = format_date(date, opts)
-    has_time = date.time() != datetime.time()
-    return text, has_time and text == format_date(datetime.datetime.combine(date, datetime.time()), opts)
+        text = stored if value.kind == "string" else value.text
+        if value.kind == "number" and is_date_code(value.number_format):
+            omitted = _SERIAL_DATE
+    text = normalize_text(text, opts)
+    if opts["csv_normalize_values"]:
+        text = normalize_numeric_text(text, opts)
+    return re.sub("\r\n|\r|\n", " ", text), omitted
 
 
 def _same(value: OriginalValue, expected: str, actual: str) -> bool:
     if actual == expected:
         return True
-    if value.kind != "number":
+    if value.kind != "number" or expected != value.text:
         return False
     try:
         return math.isclose(float(actual), float(value.text), rel_tol=1e-14)
@@ -161,7 +185,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
     errors: List[str] = []
     notes: List[str] = []
     checked = 0
-    no_time: List[str] = []
+    omissions: Dict[str, List[Tuple[int, int]]] = {}
 
     inside = {cell: v for cell, v in original.values.items()
               if top <= cell[0] <= bottom and left <= cell[1] <= right}
@@ -186,15 +210,15 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                 value = inside.get(corner) if spread else None
                 linked = linked or (spread and corner in original.links
                                     and corner[0] >= top and corner[1] >= left)
-            expected, drops_time = "", False
+            expected, omitted = "", None
             if value is not None and value.kind != "missing":
                 try:
-                    expected, drops_time = _expected_text(value, opts, date1904)
+                    expected, omitted = _expected_text(value, opts, date1904)
                 except (ValueError, OverflowError):
                     expected = value.text
             checked += bool(expected)
-            if drops_time:
-                no_time.append(cell)
+            if omitted:
+                omissions.setdefault(omitted, []).append(cell)
 
             where = _address(cell)
             if value is not None and value.kind == "missing":
@@ -221,8 +245,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                 shown = f"CSV「{_shorten(actual)}」" if actual else "CSVは空"
                 errors.append(f"{where}: 原本「{_shorten(expected)}」、{shown}")
 
-    if no_time:
-        notes.append(f"日時の時刻を省いたセル{len(no_time)}個: {_list(no_time)}")
+    notes += [text.format(len(cells), _list(cells)) for text, cells in omissions.items()]
     if original.shape_count and not (opts["mermaid_enabled"] and opts["mermaid_detect_mode"] == "shapes"):
         notes.append(f"図形と線{original.shape_count}個（`--mermaid-enabled` を付けると出力する）")
     if original.chart_count:
