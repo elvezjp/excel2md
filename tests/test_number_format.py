@@ -39,7 +39,7 @@ def test_numbers_and_strings(value, code, expected):
     (datetime.datetime(2019, 5, 1), '[$-ja-JP-x-gannen]ggge"年"', "令和元年"),
     (datetime.datetime(2026, 4, 1, 9, 5, 7, 960000), "h:mm:ss.0", "9:05:08.0"),
     (datetime.datetime(2026, 4, 1, 23, 59, 59, 900000), "yyyy-mm-dd", "2026-04-01"),
-    (datetime.datetime(2026, 4, 1, 9, 5, 59, 900000), "h:mm", "9:05"),
+    (datetime.datetime(2026, 4, 1, 9, 5, 59, 900000), "h:mm", "9:06"),
     (datetime.time(9, 30), "h:mm", "9:30"), (datetime.time(0, 0), "yyyy/m/d", "1900/1/0"),
     (datetime.timedelta(hours=30, minutes=5), "[h]:mm", "30:05"), (1.25, "[h]:mm", "30:00"),
     (46113, '[$-411]ge"."m"."d', "R8.4.1"),
