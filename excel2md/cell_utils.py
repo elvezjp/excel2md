@@ -12,8 +12,10 @@ from .number_format import (
     format_clock,
     format_elapsed,
     format_general,
+    format_month,
     format_number,
     format_text,
+    format_weekday,
     has_time,
     round_to_second,
 )
@@ -120,10 +122,15 @@ def format_value(cell, opts) -> str:
                 and not any(token in fmt for token in ("HH", "mm", "ss"))
                 and has_time(_number_format(cell))
             )
+            month = "" if opts.get("date_format_override") or fmt != "YYYY-MM-DD" else format_month(v, _number_format(cell))
+            if month:
+                return month
             if append_time:
                 # 日付をまたぐ丸めに備え、日付と時刻の両方に丸めた値を使う
                 v = round_to_second(v)
             text = v.strftime(pyfmt)
+            if not opts.get("date_format_override"):
+                text += format_weekday(v, _number_format(cell))
             if append_time:
                 text += " " + format_clock(v, _number_format(cell))
             return text

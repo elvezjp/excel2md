@@ -193,7 +193,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir)
     return str(path)
 
 
-def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None, included_areas=None):
+def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None, included_areas=None, descriptions=None):
     """Extract all cell values from print area for CSV output.
 
     This function processes cells within the specified print area and extracts their
@@ -210,6 +210,9 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
         included_areas: Optional list of print areas inside ``area``. With several
                        print areas ``area`` is their bounding rectangle, and cells
                        that belong to none of them are output as empty.
+
+        descriptions: Optional dict mapping image paths to the alternative text
+                       set in Excel, used when the cell has no text.
 
     Rows and columns hidden in Excel are left out when hidden_policy is "exclude".
 
@@ -254,16 +257,13 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
                 cell = ws.cell(row=R, column=C)
                 alt_text = " ".join(cell_display_value(cell, opts).split())  # 改行はCSVの1行を崩す
 
-                # Fallback to cell reference if no meaningful alt text
-                if not alt_text:
-                    alt_text = f"Image at {a1_from_rc(R, C)}"
-
                 # Create Markdown image link: ![alt text](path)
                 # Encode only specific characters that break Markdown links
                 links = []
                 for path in [img_path] if isinstance(img_path, str) else img_path:
+                    alt = alt_text or (descriptions or {}).get(path) or f"Image at {a1_from_rc(R, C)}"
                     encoded_path = path.replace('%', '%25').replace(' ', '%20').replace('(', '%28').replace(')', '%29').replace('#', '%23')
-                    links.append(f"![{alt_text}]({encoded_path})")
+                    links.append(f"![{alt}]({encoded_path})")
                 row_vals.append(" ".join(links))
                 continue
 

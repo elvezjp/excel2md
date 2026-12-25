@@ -3,13 +3,14 @@
 
 仕様書参照: §5.1.1 表示形式の反映
 
-対応していない表示形式 (分数、数値に対する日付トークンなど) では None を返し、
+対応していない表示形式 (数値に対する日付トークンなど) では None を返し、
 呼び出し側が元の値を出力する。値を欠落させないことを優先する。
 """
 
 import datetime as _dt
 import re
 from decimal import ROUND_HALF_UP, Decimal, localcontext
+from fractions import Fraction
 from functools import lru_cache
 from typing import List, NamedTuple, Optional, Tuple
 
@@ -148,12 +149,34 @@ def format_number(value, fmt: str) -> Optional[str]:
             return None
         return ("-" if minus and text.strip() else "") + text
     if any(k == "lit" and t == "/" for k, t in tokens):
-        return None  # 分数
+        fraction = _render_fraction(abs(number), tokens)
+        return None if fraction is None else ("-" if minus else "") + fraction
 
     digits = _render_digits(abs(number), tokens)
     if digits is None:
         return None
     return ("-" if minus else "") + digits
+
+
+def _render_fraction(number: Decimal, tokens) -> Optional[str]:
+    """「# ?/?」のような分数。ほかの文字を含む書式には対応しない。"""
+    match = re.fullmatch(r"(?:([#0?,]+) +)?([#0?]+) */ *(?:([#0?]+)|(\d+)) *", "".join(text for _, text in tokens))
+    if not match:
+        return None
+    whole_digits, _, digits, fixed = match.groups()
+    exact = Fraction(number)
+    if fixed and int(fixed):
+        denominator = int(fixed)
+        numerator = int(exact * denominator + Fraction(1, 2))
+    else:
+        nearest = exact.limit_denominator(10 ** min(len(digits or "#"), 5) - 1)
+        numerator, denominator = nearest.numerator, nearest.denominator
+    if whole_digits is None:
+        return f"{numerator}/{denominator}"
+    whole, numerator = divmod(numerator, denominator)
+    if not numerator:
+        return str(whole)
+    return f"{whole} {numerator}/{denominator}" if whole else f"{numerator}/{denominator}"
 
 
 def _render_digits(number: Decimal, tokens) -> Optional[str]:
@@ -265,6 +288,31 @@ def has_time(fmt: str) -> bool:
     """時刻 (時または秒) を表示する書式かどうか。"""
     tokens = _time_tokens(fmt)
     return "h" in tokens or "s" in tokens
+
+
+def format_weekday(value, fmt: str) -> str:
+    """曜日を表示する書式なら、日付の後に続ける「（水）」のような文字列を返す。"""
+    parts = "".join(text if kind == "other" else " " for kind, text in _parse(fmt)[0].tokens).lower()
+    match = re.search(r"aaaa?|dddd?", parts)
+    if not match:
+        return ""
+    if match.group().startswith("d"):
+        name = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[value.weekday()]
+    else:
+        name = "月火水木金土日"[value.weekday()] + "曜日"
+    return f"（{name if len(match.group()) == 4 else name[:3 if match.group() == 'ddd' else 1]}）"
+
+
+def format_month(value, fmt: str) -> str:
+    """年と月だけを表示する書式の月初の日付なら、その年月。それ以外は空文字列。"""
+    if value.day != 1:
+        return ""  # 表示されていない日の値を落とさない
+    tokens = _time_tokens(fmt)
+    if not re.search(r"[ye]", tokens) or "m" not in tokens or re.search(r"[dhsa]", tokens):
+        return ""
+    if any("年" in text for kind, text in _parse(fmt)[0].tokens if kind == "lit"):
+        return f"{value.year}年{value.month}月"
+    return f"{value.year:04d}-{value.month:02d}"
 
 
 def round_to_second(value):

@@ -5,6 +5,7 @@
 """
 
 import re
+import warnings
 import zipfile
 from io import BytesIO
 from typing import List, Tuple
@@ -76,8 +77,11 @@ def _clean_merge_range(ws, merged) -> None:
 
 
 def _read(source, options):
-    reader = _Reader(source, **options)
-    reader.read()
+    with warnings.catch_warnings():
+        # 入力規則の拡張やヘッダーなど、openpyxl が対応していないものは自前で読む
+        warnings.filterwarnings("ignore", module="openpyxl")
+        reader = _Reader(source, **options)
+        reader.read()
     return reader.wb
 
 

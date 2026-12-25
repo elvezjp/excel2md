@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plain Markdown: notes written just right of a table row are added as its last column
 - Form controls such as check boxes, option buttons and combo boxes are output in the cells they lie on (they were silently lost before)
 - Drop-down choices, conditions and prompts of data validations, and header/footer text are output
+- Frames and swimlanes in drawings are output as Mermaid `subgraph`s and in the list of shapes
+- Colours used on part of a table, or explained in the sheet, are described after the table
+- A note tells which rows, columns and sheets are hidden in Excel
+- The alternative text of images is output
+- Headers using "Center Across Selection" are joined like merged headers
+- Weekday, year-month and fraction number formats
 
 ### Fixed
 - Links to images placed outside the cells with content were missing from CSV Markdown when the sheet had no print area
@@ -73,6 +79,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In the CSV format, line breaks in the text of a cell holding an image split its record over several lines
 - In the CSV format, a cell holding only ``` ended the CSV block early
 - In Mermaid charts made from tables, nodes named like "group1" clashed with the groups
+- Borderless tables were split when a shape or chart lay beside them
+- Separate diagrams on one sheet were merged into one Mermaid chart, out of order with the text
+- A line holding only a link became the title of the table below
+- Comments without an author showed "None"
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`

@@ -280,6 +280,8 @@ def _comments(ws, areas: Iterable[Tuple[int, int, int, int]], exclude_hidden: bo
             continue
         text = (comment.text or "").replace("\r\n", "\n")
         author = (comment.author or "").strip()
+        if author == "None":  # openpyxl は、作成者のないコメントをこの文字列にする
+            author = ""
         threaded = _THREADED.match(text)
         if threaded:
             text, author = text[threaded.end():], ""  # 作成者は内部の ID になっている

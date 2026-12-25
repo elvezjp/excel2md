@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 from .drawing_index import WorkbookDrawingIndex
+from .drawing_shapes import DrawingItem
 from .output import warn, info
 
 ImagePaths = Union[str, List[str]]
@@ -51,13 +52,18 @@ def _image_extension(data: bytes, declared: str = "") -> str:
     return "png"
 
 
+def _pictures(ws, index: WorkbookDrawingIndex) -> List[DrawingItem]:
+    rels = index.image_rels(ws.title)
+    return [p for p in index.drawing(ws.title).of("picture") if p.cell and p.rel_id in rels]
+
+
 def _iter_embedded(ws, index: Optional[WorkbookDrawingIndex]) -> Iterator[Tuple[int, Tuple[int, int], bytes, str]]:
     """DrawingML が参照する画像を (番号, セル, 内容, 拡張子) で返す。"""
     if index is None:
         return
     rels = index.image_rels(ws.title)
-    pictures = [(p.cell, rels[p.rel_id]) for p in index.drawing(ws.title).of("picture") if p.cell and p.rel_id in rels]
-    for number, (cell, member) in enumerate(pictures, start=1):
+    for number, picture in enumerate(_pictures(ws, index), start=1):
+        cell, member = picture.cell or (1, 1), rels[picture.rel_id]
         if not index.exists(member):
             warn(f"Image file not found in xlsx: {member}")
             continue
@@ -82,6 +88,16 @@ def _iter_openpyxl(ws) -> Iterator[Tuple[int, Tuple[int, int], bytes, str]]:
             yield number, (position.row + 1, position.col + 1), data, _image_extension(data, getattr(img, "format", ""))
         except Exception as e:
             warn(f"Failed to extract image {number}: {e}")
+
+
+def image_descriptions(
+    ws, sheet_label: str, basename: str, index: WorkbookDrawingIndex, files: Dict[str, bytes],
+) -> Dict[str, str]:
+    """load_images が返した画像のパス → Excel で設定された代替テキスト。"""
+    pictures = _pictures(ws, index)
+    label = sanitize_sheet_name(sheet_label)
+    names = {f"{basename}_images/{label}_img_{n}": item.description for n, item in enumerate(pictures, start=1)}
+    return {path: names[path.rsplit(".", 1)[0]] for path in files if names.get(path.rsplit(".", 1)[0])}
 
 
 def load_images(

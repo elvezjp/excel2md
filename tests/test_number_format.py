@@ -46,8 +46,7 @@ def test_format_number(value, fmt, expected):
     assert format_number(value, fmt) == expected
 
 
-@pytest.mark.parametrize("value, fmt", [
-    (0.5, "# ?/?"),      # 分数
+@pytest.mark.parametrize("value, fmt", [      # 分数
     (5, ";;;"),          # 何も表示しない書式
     (45000, "yyyy/m/d"),
 ])

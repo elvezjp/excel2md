@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""シートの設定にある内容 (入力規則、ヘッダーとフッター) の出力。
+"""シートの設定にある内容 (入力規則、ヘッダーとフッター、非表示) の出力。
 
 仕様書参照: §7.5 入力規則とヘッダー・フッター
 """
@@ -7,14 +7,16 @@
 import re
 import xml.etree.ElementTree as ET
 from html import unescape
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
+from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.cell_range import MultiCellRange
 
-from .cell_utils import md_escape
+from .cell_utils import cell_display_value, md_escape
 from .drawing_index import WorkbookDrawingIndex
 from .drawing_shapes import Attachment
 from .output import warn
+from .table_detection import collect_hidden
 from .workbook_loader import referenced_values, visible_areas
 
 Area = Tuple[int, int, int, int]
@@ -158,6 +160,49 @@ def _header_footer(data: bytes) -> Optional[Attachment]:
             if text:
                 lines.append(f"- {prefix}{label}: {text}")
     return Attachment("ヘッダー・フッター", "\n".join(lines)) if lines else None
+
+
+def _runs(numbers: Iterable[int]) -> List[Tuple[int, int]]:
+    """連続する番号をまとめる。"""
+    runs: List[Tuple[int, int]] = []
+    for number in sorted(numbers):
+        if runs and number == runs[-1][1] + 1:
+            runs[-1] = runs[-1][0], number
+        else:
+            runs.append((number, number))
+    return runs
+
+
+def hidden_note(ws, areas: Iterable[Area], opts) -> str:
+    """出力した内容のうち、Excel で非表示になっているものの説明。なければ空文字列。"""
+    if opts["hidden_policy"] == "exclude":
+        return ""
+    notes = [] if ws.sheet_state == "visible" else ["このシート"]
+    rows, cols = collect_hidden(ws)
+    first_in_row: Dict[int, str] = {}
+    first_in_col: Dict[int, str] = {}
+    if rows or cols:
+        areas = list(areas)
+        for (row, col), cell in sorted((getattr(ws, "_cells", None) or {}).items()):
+            if (row not in rows and col not in cols) or cell.value is None:
+                continue
+            if any(a[0] <= row <= a[2] and a[1] <= col <= a[3] for a in areas):
+                text = " ".join(cell_display_value(cell, opts).split())
+                if text:
+                    first_in_row.setdefault(row, text)
+                    first_in_col.setdefault(col, text)
+
+    def add(found: Dict[int, str], hidden: Set[int], name: Callable[[int], str], unit: str) -> None:
+        runs = _runs(number for number in found if number in hidden)
+        for first, last in runs[:_MAX_RANGES]:
+            label = found[first][:20]
+            notes.append(f"{name(first)}{unit}「{md_escape(label)}」" if first == last else f"{name(first)}〜{name(last)}{unit}")
+        if len(runs) > _MAX_RANGES:
+            notes.append(f"ほか{len(runs) - _MAX_RANGES}か所の{unit[0]}")
+
+    add(first_in_col, cols, get_column_letter, "列")
+    add(first_in_row, rows, str, "行目")
+    return f"※ Excelでは非表示: {'、'.join(notes)}" if notes else ""
 
 
 def describe_settings(

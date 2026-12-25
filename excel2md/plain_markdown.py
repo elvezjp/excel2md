@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .cell_utils import hyperlink_info, is_valid_url, md_escape, md_link_target, numeric_like
 from .cell_marks import Runs
+from .color_notes import ColorNotes
 from .form_controls import CONTROL_MARKS
 from .layout import FILL_MARK, Block, Cell, DrawingBlock, ImageBlock, Line, TableBlock, TextBlock
 from .mermaid_generator import build_mermaid, is_flow_table
@@ -69,13 +70,21 @@ def _header_depth(rows: List[List[List[Cell]]]) -> int:
     """見出しの行数。
 
     先頭行に、縦に結合した見出し (「No」など) と横に結合した見出し (「予定」など) の両方が
-    あれば、縦の結合が続くところまでを見出しとみなす。
+    あれば、縦の結合が続くところまでを見出しとみなす。縦に結合していなくても、2行目が
+    横に結合した見出しの下にだけあれば、2行とも見出しとみなす。
     """
     first = [cell for cells in rows[0] for cell in cells]
     if not first:
         return 1
     top = first[0].row
     bottom = max(cell.bottom for cell in first)
+    if bottom == top and len(rows) > 2:
+        wide = [cell for cell in first if cell.right > cell.col]
+        second = [cell for cells in rows[1] for cell in cells]
+        if wide and len(wide) < len(first) and all(any(w.col <= c.col <= w.right for w in wide) for c in second) and all(
+            sum(w.col <= c.col <= w.right for c in second) > 1 for w in wide
+        ):
+            return 2
     if bottom == top or bottom > top + 2 or not any(cell.right > cell.col and cell.bottom < bottom for cell in first):
         return 1
     depth = sum(1 for row in rows if any(top <= cell.row <= bottom for cells in row for cell in cells))
@@ -105,17 +114,21 @@ class SheetRenderer:
 
     def __init__(
         self, opts: Dict[str, Any], footnotes: Footnotes, struck: Optional[Dict[Tuple[int, int], Runs]] = None,
+        descriptions: Optional[Dict[str, str]] = None, theme: Optional[List[str]] = None,
     ) -> None:
         self.opts = opts
         self.struck = struck or {}
+        self.descriptions = descriptions or {}  # 画像のパス → 代替テキスト
         self.struck_fonts: Dict[int, bool] = {}
         self.footnotes = footnotes
         self.table_number = 0
         self.font_size = 0.0
+        self.colors = ColorNotes(theme or [])
 
     def render(self, blocks: List[Block]) -> List[str]:
         """Markdown を、空行で区切るべき部分のリストとして返す。"""
         self.font_size = max(self.font_size, self._usual_font_size(blocks))
+        self.colors.read(blocks)
         parts: List[str] = []
         for i, block in enumerate(blocks):
             if isinstance(block, ImageBlock):
@@ -130,6 +143,11 @@ class SheetRenderer:
                 after = blocks[i + 1] if i + 1 < len(blocks) else None
                 parts += self._text(block, isinstance(after, TableBlock) and after.top <= block.bottom + 2)
         return parts
+
+    def closing_notes(self) -> List[str]:
+        """シートの最後に置く説明。"""
+        note = self.colors.text_note()
+        return [note] if note else []
 
     # ------------------------------------------------------------------
     # セル
@@ -196,7 +214,7 @@ class SheetRenderer:
         return text
 
     def _images(self, paths: List[str]) -> str:
-        return "\n".join(f"![{md_escape(PurePosixPath(path).stem)}]({md_link_target(path)})" for path in paths)
+        return "\n".join(f"![{md_escape(self.descriptions.get(path) or PurePosixPath(path).stem)}]({md_link_target(path)})" for path in paths)
 
     # ------------------------------------------------------------------
     # 表
@@ -239,6 +257,9 @@ class SheetRenderer:
             parts.append(table)
         if block.fills:
             parts.append(_fill_note(block.fills))
+        note = self.colors.table_note(rows[depth:])
+        if note:
+            parts.append(note)
         if truncated:
             parts.append("_※ このテーブルは max_cells_per_table 制限により途中で打ち切られました。_")
         if block.images:
@@ -301,6 +322,8 @@ class SheetRenderer:
 
     def _can_be_title(self, line: Line) -> bool:
         text = self._plain(line)
+        if any(hyperlink_info(cell.source) for cell in line.cells):
+            return False  # 目次や参照先
         if len(line.cells) > 1 and line.cells[0].text.rstrip().endswith(("：", ":")):
             return False  # 「申請日：」と日付のような、項目名と値
         return len(text) <= _HEADING_LENGTH and "\n" not in text and not _TABLE_NOTE.match(text) and not text.endswith(_SENTENCE_END) and not (

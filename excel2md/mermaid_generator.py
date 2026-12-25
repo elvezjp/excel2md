@@ -5,13 +5,14 @@
 """
 
 from .drawing_index import WorkbookDrawingIndex
-from .drawing_shapes import Drawing, connections, flowchart_shapes
+from .drawing_shapes import Connection, Drawing, DrawingItem, connections, flowchart_shapes
 from .output import warn
+from .shape_groups import cluster_flowcharts, find_groups
 from .table_formatting import is_code_block
 
 import re as _re
 import unicodedata as _unicodedata
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 def _normalize_header_name(s: str) -> str:
     s = s or ""
@@ -86,7 +87,8 @@ def shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Optional[Workbook
                 index.close()
         if not drawing.of("shape"):
             return None
-        return _shapes_to_flowchart(drawing, ws, opts)
+        shapes = flowchart_shapes(drawing)
+        return _flowchart(shapes, connections(drawing), ws, opts) if shapes else None
     except Exception as e:
         warn(f"Shape extraction failed: {e}")
         return None
@@ -152,39 +154,58 @@ def _nearby_cell_text(ws, bbox) -> str:
     return longest if len(longest) >= 4 else "\n".join(texts[:4])
 
 
-def _shapes_to_flowchart(drawing: Drawing, ws, opts) -> Optional[str]:
+def shapes_to_flowcharts(drawing: Drawing, ws, opts) -> List[Tuple[List[DrawingItem], str]]:
+    """シートの図形を、離れた図ごとに (図形, Mermaid) にする。"""
     shapes = flowchart_shapes(drawing)
     if not shapes:
-        return None
-    ids = {id(item): f"s{item.id}" if item.id else f"local{n}" for n, item in enumerate(shapes)}
-    nodes: List[Dict[str, Any]] = [
-        {
-            "id": ids[id(item)],
-            "text": item.text or _nearby_cell_text(ws, item.bbox) or item.name,
-            "bbox": item.bbox,
-            "type": _PRESET_SHAPES.get(item.preset, "process"),
-        }
-        for item in shapes
-    ]
-    edges = [(ids[id(c.source)], ids[id(c.target)], c.arrow, c.label) for c in connections(drawing)]
-    if not edges:
-        # 線が1本も無い図だけ、上下の位置関係から流れを推定する
-        edges = [(e["from"], e["to"], "-.->", "inferred") for e in _infer_edges(nodes, [])]
+        return []
+    links = connections(drawing)
+    charts = cluster_flowcharts(shapes, links) if links else [shapes]
+    return [(chart, _flowchart(chart, links, ws, opts)) for chart in charts]
+
+
+def _flowchart(shapes: List[DrawingItem], links: List[Connection], ws, opts) -> str:
+    names = {id(item): f"s{item.id}" if item.id else f"local{n}" for n, item in enumerate(shapes)}
+    parents, lanes = find_groups(ws, shapes, links)
+    frames = {id(item) for item in parents.values()}
+    ids: Dict[int, str] = {}
+    labels: Dict[int, str] = {}
+    for item in shapes:
+        text = item.text or _nearby_cell_text(ws, item.bbox) or item.name or names[id(item)]
+        node_id = names[id(item)]
+        if opts.get("mermaid_node_id_policy", "auto") == "auto":
+            node_id = _unique_id(_sanitize_node_id(text), ids.values())
+        ids[id(item)] = node_id
+        labels[id(item)] = _escape_mermaid_text(text)
 
     lines = ["```mermaid", f"flowchart {opts.get('mermaid_direction', 'TD')}"]
-    node_map: Dict[str, str] = {}
-    for node in nodes:
-        display = node["text"] or node["id"]
-        node_id = node["id"]
-        if opts.get("mermaid_node_id_policy", "auto") == "auto":
-            node_id = _unique_id(_sanitize_node_id(display), node_map.values())
-        node_map[node["id"]] = node_id
-        opening, closing = _NODE_SHAPES.get(node["type"], ("[", "]"))
-        lines.append(f'  {node_id}{opening}"{_escape_mermaid_text(display)}"{closing}')
-    for source, target, arrow, label in edges:
-        if source in node_map and target in node_map:
-            text = f'|"{_escape_mermaid_text(label)}"|' if label and label != "inferred" else f"|{label}|" if label else ""
-            lines.append(f"  {node_map[source]} {arrow}{text} {node_map[target]}")
+
+    def write(items: List[DrawingItem], indent: str) -> None:
+        for item in items:
+            node_id, label = ids[id(item)], labels[id(item)]
+            if id(item) in frames:
+                lines.append(f'{indent}subgraph {node_id}["{label}"]')
+                write([child for child in shapes if parents.get(id(child)) is item], indent + "  ")
+                lines.append(f"{indent}end")
+            else:
+                opening, closing = _NODE_SHAPES.get(_PRESET_SHAPES.get(item.preset, "process"), ("[", "]"))
+                lines.append(f'{indent}{node_id}{opening}"{label}"{closing}')
+
+    outer = [item for item in shapes if id(item) not in parents]
+    for number, lane in enumerate(dict.fromkeys(lanes.values()), start=1):
+        lines.append(f'  subgraph {_unique_id(f"lane{number}", ids.values())}["{_escape_mermaid_text(lane)}"]')
+        write([item for item in outer if lanes.get(id(item)) == lane], "    ")
+        lines.append("  end")
+    write([item for item in outer if id(item) not in lanes], "  ")
+
+    for link in links:
+        if id(link.source) in ids and id(link.target) in ids:
+            text = f'|"{_escape_mermaid_text(link.label)}"|' if link.label else ""
+            lines.append(f"  {ids[id(link.source)]} {link.arrow}{text} {ids[id(link.target)]}")
+    if not links:
+        # 線が1本も無い図だけ、上下の位置関係から流れを推定する
+        nodes = [{"id": ids[id(item)], "bbox": item.bbox} for item in shapes if id(item) not in frames]
+        lines += [f"  {edge['from']} -.->|inferred| {edge['to']}" for edge in _infer_edges(nodes, [])]
     lines.append("```")
     return "\n".join(lines)
 

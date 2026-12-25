@@ -21,6 +21,7 @@ Excel to Markdown converter. Reads Excel workbooks (.xlsx/.xlsm) and automatical
 - **Image Extraction**: Extracts images from Excel files and outputs them as Markdown image links
 - **Text in shapes**: Text boxes, callouts and the lines between shapes are written as text; callouts show the cell or shape they point at
 - **Charts, SmartArt and comments**: Charts become tables of their values, SmartArt becomes nested lists, and cell comments are listed
+- **Colours and hidden content**: Notes describe colours that carry meaning (standard Markdown) and rows, columns and sheets hidden in Excel (both formats)
 - **Form controls and validation**: Check boxes and option buttons appear in their cells with their state (☑ / ☐), and drop-down choices and header/footer text are listed
 - **Mermaid Flowcharts**: Generates Mermaid diagrams from Excel shapes and tables
 - **Hyperlink Support**: Multiple output modes (inline, footnote, plain text)

@@ -242,6 +242,20 @@ def _fill_color(cell) -> str:
     return "" if getattr(color, "indexed", None) in (1, 9, 64, 65) else f"?indexed{getattr(color, 'indexed', '')}"
 
 
+def _centered_spans(slots: Dict[Tuple[int, int], bool], right: int) -> Dict[Tuple[int, int], int]:
+    """「選択範囲内で中央」の文字が広がる右端の列。slots は、その配置のセル → 値があるか。"""
+    spans = {}
+    for (row, col), has_value in slots.items():
+        if not has_value:
+            continue
+        end = col
+        while end < right and slots.get((row, end + 1)) is False:
+            end += 1
+        if end > col:
+            spans[row, col] = end
+    return spans
+
+
 def _perimeter(top: int, left: int, bottom: int, right: int) -> Iterable[Tuple[int, int]]:
     for col in range(left, right + 1):
         yield top, col
@@ -282,6 +296,8 @@ def _read(ws, area: Area, opts) -> Tuple[List[Cell], _Borders, Fills]:
     sides_of = {}
     fills: Fills = {}
     fill_cache: Dict[Any, str] = {}
+    centered_cache: Dict[Any, bool] = {}
+    centered: Dict[Tuple[int, int], bool] = {}
     for row, col, cell in _iter_cells(ws, area):
         sides = _sides(cell, cache)
         if any(sides):
@@ -294,6 +310,12 @@ def _read(ws, area: Area, opts) -> Tuple[List[Cell], _Borders, Fills]:
         if hidden_cols and all(c in hidden_cols for c in range(col, right + 1)):
             continue
         text = normalize_numeric_text(cell_display_value(cell, opts), opts)
+        key = getattr(getattr(cell, "_style", None), "alignmentId", None)
+        if key:
+            if key not in centered_cache:
+                centered_cache[key] = cell.alignment.horizontal == "centerContinuous"
+            if centered_cache[key]:
+                centered[row, col] = bool(text and text.strip())
         if text and text.strip():
             contents.append(Cell(row, col, bottom, right, text, cell))
         else:
@@ -303,6 +325,10 @@ def _read(ws, area: Area, opts) -> Tuple[List[Cell], _Borders, Fills]:
             color = fill_cache.get(key, "")
             if color:
                 fills[row, col] = color
+
+    spans = _centered_spans(centered, area[3])
+    for content in contents if spans else []:
+        content.right = max(content.right, spans.get((content.row, content.col), 0))
 
     # 結合セルの罫線は外周のセルに分かれているため、範囲全体で判定する
     for top, left, bottom, right in merged.values():
@@ -539,18 +565,29 @@ def _drop_empty_columns(rows: List[List[List[Cell]]]) -> List[List[List[Cell]]]:
 # 罫線のない部分
 # ----------------------------------------------------------------------
 
-def _split_rows(rows: List[List[Cell]], breaks: Set[int]) -> List[List[List[Cell]]]:
-    """空行、または breaks の行の直後で分ける。"""
+def _split_rows(rows: List[List[Cell]]) -> List[List[List[Cell]]]:
+    """空行で分ける。"""
     groups: List[List[List[Cell]]] = []
-    previous = bottom = 0
+    bottom = 0
     for row in rows:
         number = row[0].row
-        if not groups or number > bottom + 1 or not breaks.isdisjoint(range(previous, number)):
+        if not groups or number > bottom + 1:
             groups.append([])
         groups[-1].append(row)
-        previous = number
         bottom = max(bottom, *(cell.bottom for cell in row))
     return groups
+
+
+def _split_text(block: TextBlock, breaks: Set[int]) -> List[Block]:
+    """文章を、breaks の行の直後で分ける。"""
+    parts: List[Block] = []
+    lines: List[Line] = []
+    for line in block.lines:
+        if lines and not breaks.isdisjoint(range(lines[-1].row, line.row)):
+            parts.append(TextBlock(lines))
+            lines = []
+        lines.append(line)
+    return [*parts, TextBlock(lines)]
 
 
 def _rows_of(cells: List[Cell]) -> List[List[Cell]]:
@@ -705,10 +742,12 @@ def analyze(
     grid_paper = is_grid_paper(ws, area)
     blocks += drawings
     breaks = {row for row, _ in loose} | {block.top for block in drawings}
-    for group in _split_rows(_rows_of(remaining), breaks) if remaining else []:
+    for group in _split_rows(_rows_of(remaining)) if remaining else []:
         for part in [group] if grid_paper else _split_columns(group):
-            for region in _split_rows(part, set()):
-                blocks += _blocks_without_borders(region, grid_paper, repeat_merged)
+            for region in _split_rows(part):
+                for block in _blocks_without_borders(region, grid_paper, repeat_merged):
+                    # 横に図形やグラフがあっても、表は分けない
+                    blocks += _split_text(block, breaks) if isinstance(block, TextBlock) else [block]
 
     # 同じ行では文章を画像や図形より先に置く
     blocks.sort(key=lambda block: (block.top, isinstance(block, (ImageBlock, DrawingBlock)), block.left))

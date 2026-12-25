@@ -317,6 +317,40 @@ SCREEN_TRANSITION = [
     shape(22, "権限のない利用者には、メニューに受注を表示しない。", 22, 5, 14, 2, text_box=True),
 ]
 
+def flow_and_colors(wb):
+    """担当のレーンと囲みのある業務フロー、離れた2つの図、色と非表示で意味を表した表。"""
+    ws = wb.create_sheet("業務フロー")
+    grid_paper(ws, 36, 40)
+    text(ws, "B1", "出荷の流れ", bold=True)
+    for col, name in ((2, "営業"), (14, "倉庫"), (26, "配送")):
+        box(ws, 3, col, 12, name, fill=HEADER, center=True)
+    text(ws, "B24", "システムの構成", bold=True)
+
+    ws = wb.create_sheet("変更一覧")
+    ws["A1"], ws["B1"], ws["D1"] = "番号", "予定", "実績"
+    put(ws, [[None, "開始", "終了", "開始", "終了"], [1, "4/1", "4/3", "4/1", "4/3"], [2, "4/4", "4/8", "4/4", "4/10"],
+             [3, "4/9", "4/10", "4/11", "4/12"], [4, "4/11", "4/15", None, None], [5, "4/16", "4/18", None, None]], top=2)
+    for position in ("B1", "C1", "D1", "E1"):
+        ws[position].alignment = Alignment(horizontal="centerContinuous")
+    fill(ws, "A4:E4", "FFC7CE")
+    ws["C5"].font = Font(color="FF0000")
+    ws.row_dimensions[7].hidden = True
+    ws["A9"] = "赤字は前回からの変更箇所"
+    ws = wb.create_sheet("旧版")
+    ws["A1"] = "前の版の予定は破棄した。"
+    ws.sheet_state = "hidden"
+
+
+FLOW_SHAPES = [
+    shape(2, "受注確定", 3, 5, 8, 2), shape(3, "在庫引当", 15, 9, 8, 2), shape(4, "梱包", 15, 13, 8, 2),
+    shape(5, "配達", 27, 17, 8, 2), line(6, (2, 2), (3, 0), 7, 7, 12, 2), line(7, (3, 2), (4, 0), 19, 11, 0, 2),
+    line(8, (4, 2), (5, 0), 19, 15, 12, 2),
+    shape(10, "社内ネットワーク", 2, 26, 22, 8), shape(11, "Webサーバー", 3, 28, 8, 2),
+    shape(12, "DBサーバー", 15, 28, 8, 2, "can"), shape(13, "利用者", 28, 28, 7, 2, "ellipse"),
+    line(14, (11, 3), (12, 1), 11, 29, 4, 0), line(15, (13, 1), (10, 3), 24, 29, 4, 0),
+]
+
+
 def form_control(kind, row, col, label="", dx=5, width=1, **settings):
     """Excel が書くものと同じ形のフォームの部品。row と col は 1 から数える。"""
     values = "".join(f"<x:{name}>{value}</x:{name}>" for name, value in settings.items())
@@ -392,6 +426,7 @@ FORM_CONTROLS = {"entry_sheet": {1: ENTRY_CONTROLS}}
 
 SAMPLES = {
     "entry_sheet": (entry_sheet, {}),
+    "flow_and_colors": (flow_and_colors, {1: FLOW_SHAPES}),
     "test_specification": (test_specification, {}),
     "estimate": (estimate, {}),
     "minutes": (minutes, {}),

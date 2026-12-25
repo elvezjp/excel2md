@@ -48,6 +48,7 @@ class DrawingItem:
     kind: str
     id: str = ""
     name: str = ""
+    description: str = ""  # 代替テキスト
     cell: Optional[Tuple[int, int]] = None  # 左上のセル (1-based の行・列)
     bbox: Optional[List[int]] = None  # 0-based の [行, 列, 行, 列]
     rect: Optional[Rect] = None  # シート上の位置 (EMU)
@@ -251,6 +252,7 @@ def _collect(element, bbox, frame: _Frame, group_rect: Optional[Rect], out: List
     item = DrawingItem(kind=kind)
     if properties is not None:
         item.id, item.name = properties.get("id", ""), properties.get("name", "")
+        item.description = " ".join(properties.get("descr", "").split())
     xfrm, rect = _xfrm(element)
     if rect is not None and tag != _XDR + "graphicFrame":  # graphicFrame の xfrm は常に 0
         item.rect = frame.map(rect)

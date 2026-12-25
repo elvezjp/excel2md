@@ -10,15 +10,13 @@ Mermaid を使わない場合は、すべての図形をここで出力する。
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .cell_utils import md_escape
-from .drawing_shapes import Attachment, Connection, Drawing, DrawingItem, connections
+from .drawing_shapes import Attachment, Drawing, DrawingItem, connections
+from .shape_groups import cluster_shapes, find_groups
 from .workbook_loader import a1_from_rc
 
 _EMU_PER_PIXEL = 9525
 _EMU_PER_POINT = 12700
 _PIXELS_PER_CHARACTER = 7  # 標準のフォントの場合。列幅の値は余白を含む
-
-# 図形の間がこの行数より離れていれば、別の図とみなす
-_CLUSTER_GAP = 3
 
 _ARROWS = {"-->": "→", "<-->": "↔", "---": "—"}
 
@@ -87,25 +85,6 @@ def _one_line(item: DrawingItem) -> str:
     return md_escape(" ".join((item.text or item.name or "図形").split()))
 
 
-def _clusters(shapes: Sequence[DrawingItem], links: Sequence[Connection]) -> List[List[DrawingItem]]:
-    """図形を、縦に離れた集まりごとに分ける。線でつながった図形は同じ集まりにする。"""
-    spans = []
-    linked: Dict[int, List[DrawingItem]] = {}
-    for link in links:
-        linked.setdefault(id(link.source), []).append(link.target)
-    for item in shapes:
-        rows = [box for other in [item, *linked.get(id(item), [])] for box in [other.bbox] if box]
-        spans.append((min((b[0] for b in rows), default=0), max((b[2] for b in rows), default=0), item))
-    clusters: List[List[DrawingItem]] = []
-    end = 0
-    for top, bottom, item in sorted(spans, key=lambda span: span[:2]):
-        if not clusters or top > end + _CLUSTER_GAP:
-            clusters.append([])
-        clusters[-1].append(item)
-        end = max(end, bottom)
-    return clusters
-
-
 def shapes_to_text(
     ws, drawing: Drawing, in_flowchart: Sequence[DrawingItem] = (), split: bool = False,
 ) -> Tuple[List[Attachment], List[DrawingItem]]:
@@ -128,13 +107,16 @@ def shapes_to_text(
     linked = {id(item) for link in links for item in (link.source, link.target)}
     shapes = [item for item in drawing.of("shape") if id(item) not in done and (item.text or id(item) in linked)]
     result = []
-    for cluster in _clusters(shapes, links) if split else [shapes] if shapes else []:
+    for cluster in cluster_shapes(shapes, links) if split else [shapes] if shapes else []:
         lines = []
+        parents, lanes = find_groups(ws, cluster, links)
         for item in sorted(cluster, key=lambda s: s.cell or (0, 0)):
             if item.text:
                 pointed = _pointed(ws, drawing, item)
                 position = a1_from_rc(*item.cell) if item.cell else ""
-                head = position + (f"（{pointed} への吹き出し）" if pointed else "")
+                frame = _one_line(parents[id(item)]) if id(item) in parents else md_escape(lanes.get(id(item), ""))
+                notes = [f"{pointed} への吹き出し"] * bool(pointed) + [f"「{frame}」の中"] * bool(frame)
+                head = position + (f"（{'、'.join(notes)}）" if notes else "")
                 lines.append(f"- {head}: {md_escape(item.text)}" if head else f"- {md_escape(item.text)}")
                 converted.append(item)
         members = {id(item) for item in cluster}
