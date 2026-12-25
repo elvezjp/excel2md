@@ -256,6 +256,10 @@ csv_markdown_enabled=true（既定）時の出力形式。
 - 設定や仕様によって出力していない情報（日時の時刻、図形、グラフ、コメントなど）は、ステータスを変えずに「出力していない情報」として書く
 - 規則は付録C.7を参照
 
+**シートごとの出力**（split_by_sheet=true。通常Markdownも同じ）
+- ファイル名は `<Excelファイル名>_<シート名>_csv.md`（通常Markdownは `<出力ファイル名>_<シート名>.md`）
+- シート名の、文字、数字、空白、`-`、`_` 以外は `_` に置き換える。ほかのシートと同じ名前になる場合は `_2` から番号を付ける
+
 #### 3.2.2 通常Markdown
 
 csv_markdown_enabled=false 時の出力形式。
@@ -619,6 +623,7 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 ```
 {サニタイズ済シート名}_img_{連番}.{拡張子}
 ```
+ほかのシートと同じ名前になる場合は、シート名に `_2` から番号を付ける。
 
 **対応画像形式**
 - PNG
@@ -745,6 +750,7 @@ excel2md/
     ├── test_shape_positions.py  # 図形の位置の説明関連
     ├── test_shape_svg.py        # 図形の確認用SVG関連
     ├── test_chart_sheets.py     # グラフだけのシート関連
+    ├── test_sheet_file_names.py # シートごとのファイル名関連
     ├── test_print_areas_and_images.py     # 印刷領域の統合、画像リンク関連
     ├── test_number_format.py    # Excelの表示形式関連
     ├── test_verify_against_original.py    # 原本との照合関連

@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Lines without a connection setting are now resolved from the position of their ends and marked `推定` (inferred). Lines and texts that cannot be resolved to a single target are reported in Mermaid comments
 
 ### Fixed
+- With `--split-by-sheet`, sheets with similar names such as `Spec(1)` and `Spec.1.` overwrote each other's file and only one was left. A number such as `_2` is now added from the second one on. Image file names are fixed in the same way
 - Converting a workbook with a chart sheet stopped with an error. The other sheets are converted now, and the chart sheets that were not converted are named in the output and in a warning
 - Dates stored with the built-in Japanese formats (such as `yyyy年m月d日`), and formats showing only the weekday or the Japanese era year, were written as serial numbers such as `46113`. They are now written like other dates (`2026-04-01`)
 - Fixed the CSV code block being closed early by a row containing only backticks

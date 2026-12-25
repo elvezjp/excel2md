@@ -36,7 +36,7 @@ from .drawing_shapes import (
     shape_rect,
 )
 from .image_extraction import _DRAWINGML_NS as NS
-from .image_extraction import sanitize_sheet_name
+from .image_extraction import unique_file_names
 from .output import info, warn
 from .shape_positions import callout_unit_tip
 
@@ -685,24 +685,6 @@ def build_shape_svg(drawing_xml: bytes, ws, areas, opts) -> Optional[str]:
         *cells, *shapes, *footer, "</svg>", ""])
 
 
-def _file_names(titles: List[str]) -> Dict[str, str]:
-    """シート名ごとのファイル名。使えない文字の置き換えで重なる場合は、番号で分ける。"""
-    # 置き換えの要らないシート名を先に確保し、番号を付けた名前がそれと重ならないようにする
-    names = {t: t for t in titles if sanitize_sheet_name(t) == t}
-    used = {t.lower() for t in names}
-    for title in titles:
-        if title in names:
-            continue
-        base = name = sanitize_sheet_name(title)
-        number = 2
-        while name.lower() in used:
-            name = f"{base}_{number}"
-            number += 1
-        names[title] = name
-        used.add(name.lower())
-    return names
-
-
 def write_shape_svg(ws, areas, opts, drawing_index: WorkbookDrawingIndex, output_dir: Path) -> Optional[Path]:
     """シートに図形があれば <シート名>.svg を書き出す。失敗しても変換は続ける。"""
     try:
@@ -711,7 +693,7 @@ def write_shape_svg(ws, areas, opts, drawing_index: WorkbookDrawingIndex, output
         if svg is None:
             return None
         output_dir.mkdir(parents=True, exist_ok=True)
-        path = output_dir / f"{_file_names(ws.parent.sheetnames)[ws.title]}.svg"
+        path = output_dir / f"{unique_file_names(ws.parent.sheetnames)[ws.title]}.svg"
         path.write_text(svg, encoding="utf-8")
         info(f"Shape SVG saved: {path}")
         return path

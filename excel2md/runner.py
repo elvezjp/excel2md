@@ -18,9 +18,14 @@ from .mermaid_generator import _v14_extract_shapes_to_mermaid
 from .table_detection import build_merged_lookup, grid_to_tables, union_rects
 from .table_extraction import extract_table, dispatch_table_output
 from .table_formatting import make_markdown_table
-from .image_extraction import extract_images_from_sheet
+from .image_extraction import extract_images_from_sheet, unique_file_names
 from .shape_svg import write_shape_svg
 from .csv_export import coords_to_excel_range, write_csv_markdown, extract_print_area_for_csv
+
+def _split_file_name(sheet_name: str) -> str:
+    """シートごとの出力ファイル名に使う文字だけを残す。"""
+    return "".join(c if c.isalnum() or c in (' ', '-', '_') else '_' for c in sheet_name)
+
 
 def run(input_path: str, output_path: Optional[str], args):
     """Excel→Markdown変換のメイン処理を実行する。
@@ -37,6 +42,10 @@ def run(input_path: str, output_path: Optional[str], args):
     sheets = wb.sheetnames
 
     split_by_sheet = config.split_by_sheet
+
+    # 違うシートのファイルが同じ名前になり、上書きされることを防ぐ
+    split_file_names = unique_file_names(sheets, _split_file_name)
+    image_file_names = unique_file_names(sheets)
 
     # split_by_sheetモード: シートごとにMarkdown行と脚注を管理
     if split_by_sheet:
@@ -133,7 +142,7 @@ def run(input_path: str, output_path: Optional[str], args):
             cell_to_image = {}
             is_skipped = opts["no_print_area_mode"] == "skip_sheet" and not getattr(ws, "print_area", None)
             if opts.get("csv_markdown_enabled", True) and opts.get("image_extraction", True) and not is_skipped:
-                cell_to_image = extract_images_from_sheet(ws, Path(csv_output_dir), sname, csv_basename, opts, xlsx_path=input_path, drawing_index=drawing_index)
+                cell_to_image = extract_images_from_sheet(ws, Path(csv_output_dir), image_file_names[sname], csv_basename, opts, xlsx_path=input_path, drawing_index=drawing_index)
 
             # 印刷領域取得
             areas = get_print_areas(ws, opts["no_print_area_mode"], cell_to_image)
@@ -303,12 +312,10 @@ def run(input_path: str, output_path: Optional[str], args):
                     for sname in sheets:
                         if sname not in csv_markdown_data:
                             continue
-                        # シート名をファイル名用にサニタイズ
-                        safe_sheet_name = "".join(c if c.isalnum() or c in (' ', '-', '_') else '_' for c in sname)
                         single_sheet_data = {sname: csv_markdown_data[sname]}
                         csv_file = write_csv_markdown(
                             wb, single_sheet_data,
-                            f"{output_basename}_{safe_sheet_name}",
+                            f"{output_basename}_{split_file_names[sname]}",
                             opts, csv_output_dir or str(output_dir),
                             source_path=input_path, expected_areas={sname: csv_areas[sname]},
                             chart_sheets=chart_sheets
@@ -340,9 +347,7 @@ def run(input_path: str, output_path: Optional[str], args):
         for sname in sheets:
             if sname not in sheet_md_dict:
                 continue
-            # シート名をファイル名用にサニタイズ
-            safe_sheet_name = "".join(c if c.isalnum() or c in (' ', '-', '_') else '_' for c in sname)
-            sheet_output_path = output_dir / f"{output_basename}_{safe_sheet_name}.md"
+            sheet_output_path = output_dir / f"{output_basename}_{split_file_names[sname]}.md"
             Path(sheet_output_path).write_text("\n".join(sheet_md_dict[sname]), encoding="utf-8")
             output_files.append(str(sheet_output_path))
 

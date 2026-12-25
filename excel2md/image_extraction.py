@@ -5,7 +5,7 @@
 """
 
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
 import xml.etree.ElementTree as _ET
 
 from .drawing_index import WorkbookDrawingIndex
@@ -41,7 +41,7 @@ def extract_images_from_xlsx_drawing(xlsx_path: str, ws, output_dir: Path, sheet
         xlsx_path: Path to the Excel (.xlsx) file
         ws: openpyxl worksheet object (used to get sheet title)
         output_dir: Base directory where images will be saved
-        sheet_name: Name of the current sheet
+        sheet_name: Name of the current sheet (used in filename generation)
         md_basename: Base name of the markdown file (used as subdirectory name)
         opts: Options dictionary
         drawing_index: Optional pre-built WorkbookDrawingIndex. Pass it in to reuse
@@ -279,3 +279,21 @@ def sanitize_sheet_name(sheet_name: str) -> str:
     for ch in unsafe_chars:
         sanitized = sanitized.replace(ch, '_')
     return sanitized
+
+
+def unique_file_names(titles: List[str], sanitize: Callable[[str], str] = sanitize_sheet_name) -> Dict[str, str]:
+    """シート名ごとのファイル名。使えない文字の置き換えで重なる場合は、番号で分ける。"""
+    # 置き換えの要らないシート名を先に確保し、番号を付けた名前がそれと重ならないようにする
+    names = {t: t for t in titles if sanitize(t) == t}
+    used = {t.lower() for t in names}
+    for title in titles:
+        if title in names:
+            continue
+        base = name = sanitize(title)
+        number = 2
+        while name.lower() in used:
+            name = f"{base}_{number}"
+            number += 1
+        names[title] = name
+        used.add(name.lower())
+    return names

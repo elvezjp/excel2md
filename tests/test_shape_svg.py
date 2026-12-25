@@ -9,7 +9,7 @@ import pytest
 from openpyxl.styles import Border, PatternFill, Side
 
 from excel2md import convert_to_markdown
-from excel2md.shape_svg import _file_names
+from excel2md.image_extraction import unique_file_names
 from tests.test_drawing_shapes import NS, SOLID_LINE, group, line, make_book, shape  # noqa: F401
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -182,6 +182,6 @@ def test_text_outside_the_shape_is_inside_the_viewport(svg, body, attrs, side):
 
 
 def test_file_names_never_collide():
-    names = _file_names(["A|B", "A<B", "A_B_2", "a>b", "図"])
+    names = unique_file_names(["A|B", "A<B", "A_B_2", "a>b", "図"])
     assert names["A_B_2"] == "A_B_2" and names["図"] == "図"
     assert len({n.lower() for n in names.values()}) == 5
