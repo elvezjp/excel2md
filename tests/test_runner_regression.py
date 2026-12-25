@@ -285,7 +285,7 @@ class TestIssue26CsvOnlySkipsNormalMarkdown:
                 calls["count"] += 1
                 return "```mermaid\nflowchart TD\n  A --> B\n```"
 
-            monkeypatch.setattr(runner_module, "_v14_extract_shapes_to_mermaid", fake_shapes_mermaid)
+            monkeypatch.setattr(runner_module, "shapes_to_mermaid", fake_shapes_mermaid)
 
             args = _parse_args([
                 str(xlsx),

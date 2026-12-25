@@ -21,7 +21,7 @@ from .exceptions import OutputError
 from .formulas import apply_formulas
 from .image_extraction import find_image_cells, load_images, sanitize_sheet_name
 from .layout import DrawingBlock, analyze
-from .mermaid_generator import _v14_extract_shapes_to_mermaid
+from .mermaid_generator import shapes_to_mermaid
 from .output import info, warn
 from .plain_markdown import Footnotes, SheetRenderer
 from .shapes_text import shapes_to_text
@@ -87,6 +87,7 @@ class _WorkbookConverter:
             if config.hidden_policy != "exclude" or workbook[name].sheet_state == "visible"
         ]
         self.file_labels = _unique_labels(self.sheets, _split_file_label)
+        self.image_labels = _unique_labels(self.sheets, sanitize_sheet_name)
 
     @property
     def converted_sheets(self) -> List[str]:
@@ -109,7 +110,7 @@ class _WorkbookConverter:
     def _shapes_mermaid(self, ws) -> Optional[str]:
         if not self.config.mermaid_enabled or self.config.mermaid_detect_mode != "shapes":
             return None
-        return _v14_extract_shapes_to_mermaid("", ws, self.opts, drawing_index=self.index)
+        return shapes_to_mermaid("", ws, self.opts, drawing_index=self.index)
 
     def _outside_cells(
         self, ws, areas: List[Area], shapes_converted: bool = False, split_shapes: bool = False,
@@ -152,12 +153,11 @@ class _WorkbookConverter:
 
     def to_csv_markdown(self) -> Conversion:
         result = Conversion()
-        image_labels = _unique_labels(self.sheets, sanitize_sheet_name)
         data = {}
         for name in self.converted_sheets:
             ws = self._worksheet(name)
             try:
-                sheet_data = self._csv_sheet(ws, image_labels[name], result.files)
+                sheet_data = self._csv_sheet(ws, self.image_labels[name], result.files)
             except Exception as e:
                 warn(f"CSV data extraction failed for sheet '{name}': {e}")
                 continue
@@ -225,7 +225,6 @@ class _WorkbookConverter:
     def to_plain_markdown(self) -> Conversion:
         split = self.config.split_by_sheet
         per_sheet_footnotes = split or self.config.footnote_scope == "sheet"
-        image_labels = _unique_labels(self.sheets, sanitize_sheet_name)
         converted = set(self.converted_sheets)
         result = Conversion()
         parts = [
@@ -243,7 +242,7 @@ class _WorkbookConverter:
             else:
                 parts.append(f"## {name}")
             if name in converted:
-                content = self._plain_sheet(self._worksheet(name), image_labels[name], footnotes, result.files)
+                content = self._plain_sheet(self._worksheet(name), self.image_labels[name], footnotes, result.files)
                 empty = empty and not content
                 parts += content or ["（内容なし）"]
             else:

@@ -4,6 +4,7 @@
 仕様書参照: §3.2.1 CSV Markdown
 """
 
+import re
 import csv as csv_module
 from io import StringIO
 from pathlib import Path
@@ -143,7 +144,8 @@ def render_csv_markdown(csv_data_dict, source_name, file_name, opts) -> str:
             output = StringIO()
             writer = csv_module.writer(output, delimiter=',', quoting=csv_module.QUOTE_MINIMAL, lineterminator='\n')
             writer.writerows(rows)
-            csv_content = output.getvalue()
+            # 値が ``` だけの行は、コードブロックの終わりとみなされないように引用符で囲む
+            csv_content = re.sub(r"^([ \t]*`{3,}[ \t]*)$", r'"\1"', output.getvalue(), flags=re.MULTILINE)
 
             # Write CSV code block
             f.write("```csv\n")
@@ -250,7 +252,7 @@ def extract_print_area_for_csv(ws, area, opts, merged_lookup, cell_to_image=None
 
                 # Get cell value for alt text (accessibility)
                 cell = ws.cell(row=R, column=C)
-                alt_text = cell_display_value(cell, opts).strip()
+                alt_text = " ".join(cell_display_value(cell, opts).split())  # 改行はCSVの1行を崩す
 
                 # Fallback to cell reference if no meaningful alt text
                 if not alt_text:

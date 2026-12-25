@@ -67,6 +67,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Columns with negative numbers written as `▲100` / `△100` were not right-aligned
 - Plain Markdown: list levels made with leading spaces or cell indents were lost
 - Plain Markdown: a note such as "（単位：千円）" was used as the table title
+- `--read-only` ignored print areas and output content outside them
+- In the CSV format, line breaks in the text of a cell holding an image split its record over several lines
+- In the CSV format, a cell holding only ``` ended the CSV block early
+- In Mermaid charts made from tables, nodes named like "group1" clashed with the groups
 
 ### Changed
 - Numbers and times now follow Excel's number formats (e.g. `0.125` → `12.5%`, `7` → `0007`, `1234567` → `1,234,567`). Use `--no-prefer-excel-display` for the stored values. Dates are still normalized to `YYYY-MM-DD`
@@ -76,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `safe` escape level of standard Markdown now escapes only the characters that need it (e.g. `2024\-01\-01` → `2024-01-01`)
 - Mermaid: text boxes and callouts without lines are written as text instead of flowchart nodes. Flow is guessed for drawings without lines only when they mostly use flowchart shapes
 - Plain Markdown: flowcharts, shape text, charts and SmartArt are placed between the text at their position on the sheet
+- Workbooks with many merged cells load faster (40 grid-paper sheets with about 25,000 merged boxes: from about 20 to 5 seconds)
+- Wide tables convert faster (1,000 columns by 150 rows: from about 12 to 4 seconds)
 
 ## [2.3.0] - 2026-07-02
 

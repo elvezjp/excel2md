@@ -12,6 +12,7 @@
 
 import re
 import statistics
+from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
@@ -167,7 +168,6 @@ class _Borders:
             self.horizontal.add((row + 1, col))
         if sum(sides) >= 2:
             self.boxed.add((row, col))
-
 
     def find_faces(self) -> None:
         """四方を線で囲まれた長方形を探す。
@@ -396,17 +396,14 @@ def _group_by_box(positions: Iterable[Any], boxes: List[Area], at=lambda p: p) -
 
 def _column_starts(cells: List[Cell], box: Area, lines: Set[int]) -> List[int]:
     """表の各列の左端。縦線の位置で分け、縦線のない表では値の位置で分ける。"""
-    _, left, _, right = box
-    starts = sorted({left} | lines)
+    starts = sorted({box[1]} | lines)
+    inside: List[Dict[int, Set[int]]] = [{} for _ in starts]  # 縦線の間ごとの、行 → 値のある列
+    for cell in cells:
+        inside[_interval(starts, cell.col)].setdefault(cell.row, set()).add(cell.col)
     result = set(starts)
-    for i, start in enumerate(starts):
-        end = starts[i + 1] if i + 1 < len(starts) else right + 1
-        inside: Dict[int, Set[int]] = {}
-        for cell in cells:
-            if start <= cell.col < end:
-                inside.setdefault(cell.row, set()).add(cell.col)
-        if sum(len(cols) > 1 for cols in inside.values()) >= 2:
-            result |= set().union(*inside.values())
+    for rows in inside:
+        if sum(len(cols) > 1 for cols in rows.values()) >= 2:
+            result |= set().union(*rows.values())
     return sorted(result)
 
 
@@ -505,7 +502,7 @@ def _take_side_notes(tables: List[TableBlock], cells: List[Cell]) -> List[Cell]:
 
 
 def _interval(starts: List[int], col: int) -> int:
-    return max(0, sum(start <= col for start in starts) - 1)
+    return max(0, bisect_right(starts, col) - 1)
 
 
 def _to_grid(
@@ -513,15 +510,21 @@ def _to_grid(
 ) -> List[Tuple[int, List[List[Cell]]]]:
     """セルを (シートの行番号, 列ごとのセル) に並べる。"""
     rows: Dict[int, List[List[Cell]]] = {}
+
+    def slots(row: int) -> List[List[Cell]]:
+        if row not in rows:
+            rows[row] = [[] for _ in starts]
+        return rows[row]
+
     for cell in cells:
         top, left = (faces or {}).get(id(cell), (cell.row, cell.col))[:2]
         first = _interval(starts, left)
-        rows.setdefault(top, [[] for _ in starts])[first].append(cell)
+        slots(top)[first].append(cell)
         if not repeat_merged:
             continue
         for row in range(cell.row, cell.bottom + 1):
             for i in range(first, _interval(starts, cell.right) + 1):
-                target = rows.setdefault(row, [[] for _ in starts])[i]
+                target = slots(row)[i]
                 if cell not in target:
                     target.append(cell)
     return sorted(rows.items(), key=lambda item: item[0])
@@ -559,15 +562,34 @@ def _rows_of(cells: List[Cell]) -> List[List[Cell]]:
 
 def _split_columns(rows: List[List[Cell]]) -> List[List[List[Cell]]]:
     """空の列をはさんで左右に並ぶ表を分ける。"""
-    cells = [cell for row in rows for cell in row]
-    covered = {col for cell in cells for col in range(cell.col, cell.right + 1)}
-    for col in range(min(covered), max(covered)):
-        if col in covered:
-            continue
-        sides = [[c for c in cells if c.col < col], [c for c in cells if c.col > col]]
-        if all(len({c.row for c in side}) >= 2 and len({c.col for c in side}) >= 2 for side in sides):
-            return [part for side in sides for part in _split_columns(_rows_of(side))]
-    return [rows]
+    columns: Dict[int, List[Cell]] = {}
+    for row in rows:
+        for cell in row:
+            columns.setdefault(cell.col, []).append(cell)
+    order = sorted(columns)
+
+    # その列から右に、2行2列以上の値がある列
+    enough_to_right = set()
+    seen: Set[int] = set()
+    for col, right in reversed(list(zip(order, order[1:]))):
+        seen.update(cell.row for near in (col, right) for cell in columns[near])
+        if len(seen) >= 2:
+            enough_to_right.add(col)
+
+    parts: List[List[Cell]] = [[]]
+    used: Set[int] = set()  # 今の部分で値のある列
+    end = order[0]
+    for col in order:
+        if (
+            col > end + 1 and col in enough_to_right
+            and len(used) >= 2 and len({cell.row for cell in parts[-1]}) >= 2
+        ):
+            parts.append([])
+            used = set()
+        parts[-1] += columns[col]
+        used.add(col)
+        end = max(end, *(cell.right for cell in columns[col]))
+    return [_rows_of(part) for part in parts] if len(parts) > 1 else [rows]
 
 
 def _is_marked(row: List[Cell]) -> bool:

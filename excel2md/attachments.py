@@ -20,7 +20,7 @@ from .number_format import format_general, format_number, has_time
 from .output import warn
 from .table_detection import collect_hidden
 from .table_formatting import make_markdown_table
-from .workbook_loader import a1_from_rc
+from .workbook_loader import a1_from_rc, print_area_of
 
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 _CX = "{http://schemas.microsoft.com/office/drawing/2014/chartex}"
@@ -280,7 +280,7 @@ _THREADED = re.compile(r"^\[[^\]]*\].*?\n(?:コメント|Comment):\s*\n", re.DOT
 
 def _comments(ws, areas: Iterable[Tuple[int, int, int, int]], exclude_hidden: bool) -> Optional[Attachment]:
     # 印刷領域が未設定なら、値のある範囲の外にあるコメントも出力する
-    areas = list(areas) if getattr(ws, "print_area", None) else [(1, 1, 1048576, 16384)]
+    areas = list(areas) if print_area_of(ws) else [(1, 1, 1048576, 16384)]
     hidden_rows, hidden_cols = collect_hidden(ws) if exclude_hidden else (set(), set())
     lines = []
     cells = getattr(ws, "_cells", None) or {}

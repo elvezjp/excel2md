@@ -8,7 +8,8 @@ import re
 import zipfile
 from io import BytesIO
 
-from openpyxl import load_workbook
+from openpyxl.cell.cell import MergedCell
+from openpyxl.reader.excel import ExcelReader
 
 from .exceptions import WorkbookOpenError
 from .output import warn, info
@@ -21,16 +22,56 @@ def load_workbook_safe(path, read_only=False, max_uncompressed_mb=0):
 
 
 def open_workbook(source, **options):
-    """検査済みのブックを開く。options は openpyxl の load_workbook に渡す。"""
+    """検査済みのブックを開く。options は openpyxl の load_workbook と同じ。"""
     try:
-        return load_workbook(source, **options)
+        return _read(source, options)
     except Exception as e:
         # openpyxl は、対応していないグラフなどが1つあるだけでブック全体の読み込みに失敗する
         # ことがある。描画オブジェクトは自前で解析しているため、除いて読み込み直す。
         try:
-            return load_workbook(_without_drawings(source), **options)
+            return _read(_without_drawings(source), options)
         except Exception:
             raise WorkbookOpenError(f"Failed to open workbook: {e}") from e
+
+
+class _Reader(ExcelReader):
+    """結合セルの罫線を作り直さない ExcelReader。
+
+    openpyxl は、結合セルごとに外周のすべてのセルへ罫線を設定し直す。升目を結合した方眼紙では
+    読み込み時間の大半を占めるが、罫線はファイルに保存されたもので足りる。
+    """
+
+    def read_worksheets(self):
+        create = self.wb.create_sheet
+
+        def create_sheet(*args, **kwargs):
+            ws = create(*args, **kwargs)
+            ws._clean_merge_range = lambda merged: _clean_merge_range(ws, merged)
+            return ws
+
+        self.wb.create_sheet = create_sheet
+        try:
+            super().read_worksheets()
+        finally:
+            del self.wb.create_sheet
+
+
+def _clean_merge_range(ws, merged) -> None:
+    """結合範囲の左上以外を、値を持たないセルにする。書式は残す。"""
+    cells = ws._cells
+    for row, col in merged.cells:
+        if (row, col) == (merged.min_row, merged.min_col):
+            continue
+        cell = MergedCell(ws, row, col)
+        if (row, col) in cells:
+            cell._style = cells[row, col]._style
+        cells[row, col] = cell
+
+
+def _read(source, options):
+    reader = _Reader(source, **options)
+    reader.read()
+    return reader.wb
 
 
 def _without_drawings(source) -> BytesIO:
@@ -83,6 +124,14 @@ def _split_print_area(value: str):
     return [p.strip() for p in parts if p.strip()]
 
 
+def print_area_of(ws):
+    """シートに設定された印刷領域。未設定なら空。"""
+    area = getattr(ws, "print_area", None)
+    if area is None:  # read_only のシートは、読み取った値を公開していない
+        area = str(getattr(ws, "_print_area", None) or "")
+    return area
+
+
 def get_print_areas(ws, mode: str, image_cells=()):
     """Get print areas from worksheet, with validation.
 
@@ -102,7 +151,7 @@ def get_print_areas(ws, mode: str, image_cells=()):
     sheet_max_col = max([ws.max_column] + [c for _, c in image_cells])
 
     try:
-        pa = ws.print_area
+        pa = print_area_of(ws)
         if pa:
             if isinstance(pa, str):
                 rngs = _split_print_area(pa)

@@ -31,39 +31,21 @@ def is_source_code(text: str) -> bool:
     symbols = sum(symbol in text for symbol in _CODE_SYMBOLS)
     return symbols >= 2 or (symbols == 1 and bool(_CODE_KEYWORD.search(text)))
 
+
+def _code_lines(md_rows) -> list:
+    """ソースコードらしい最初の行から後の、各行の先頭の値。コードらしい行がなければ空。"""
+    lines: list = []
+    for row in md_rows or []:
+        text = next((str(value).strip() for value in row or [] if value and str(value).strip()), "")
+        if lines or is_source_code(text):
+            lines.append(text)
+    return lines
+
+
 def is_code_block(md_rows) -> bool:
     """Check if rows appear to be a code block."""
-    if not md_rows:
-        return False
+    return bool(_code_lines(md_rows))
 
-    code_lines = []
-    is_code = False
-
-    for row in md_rows:
-        if not row:
-            if is_code:
-                code_lines.append("")
-            continue
-
-        # Get the first non-empty cell value
-        row_text = ""
-        for val in row:
-            if val and str(val).strip():
-                row_text = str(val).strip()
-                break
-
-        if row_text and is_source_code(row_text):
-            code_lines.append(row_text)
-            is_code = True
-        elif is_code and row_text:
-            # If we've started a code block, continue collecting lines
-            code_lines.append(row_text)
-        elif is_code and not row_text:
-            # Empty line in code block - preserve it
-            code_lines.append("")
-
-    # If we detected code, return True
-    return is_code and len(code_lines) > 0
 
 def detect_code_language(lines: list) -> str:
     """Detect programming language from code lines."""
@@ -98,47 +80,11 @@ def detect_code_language(lines: list) -> str:
 
     return ""
 
+
 def build_code_block_from_rows(md_rows):
     """Build code block from rows if they look like source code; otherwise return None."""
-    if not md_rows:
-        return None
-
-    code_lines = []
-    is_code_block = False
-
-    for row in md_rows:
-        if not row:
-            if is_code_block:
-                # Empty line in code block - preserve it
-                code_lines.append("")
-            continue
-
-        # Get the first non-empty cell value
-        row_text = ""
-        for val in row:
-            if val and val.strip():
-                row_text = val.strip()
-                break
-
-        if row_text and is_source_code(row_text):
-            code_lines.append(row_text)
-            is_code_block = True
-        elif is_code_block and row_text:
-            # If we've started a code block, continue collecting lines
-            # even if they don't match code patterns (might be continuation)
-            code_lines.append(row_text)
-        elif is_code_block and not row_text:
-            # Empty line in code block - preserve it
-            code_lines.append("")
-
-    if is_code_block and code_lines:
-        language = detect_code_language(code_lines)
-        code_block = "```" + (language if language else "") + "\n"
-        code_block += "\n".join(code_lines)
-        code_block += "\n```"
-        return code_block
-
-    return None
+    lines = _code_lines(md_rows)
+    return "\n".join(["```" + detect_code_language(lines), *lines, "```"]) if lines else None
 
 
 def choose_header_row_heuristic(md_rows):

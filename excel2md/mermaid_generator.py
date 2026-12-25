@@ -13,14 +13,14 @@ import re as _re
 import unicodedata as _unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Set
 
-def _v14_normalize_header_name(s: str) -> str:
+def _normalize_header_name(s: str) -> str:
     s = s or ""
     s = _unicodedata.normalize("NFKC", s)
     s = s.casefold()
     s = " ".join(s.split())
     return s
 
-def _v14_sanitize_node_id(name: str) -> str:
+def _sanitize_node_id(name: str) -> str:
     s = _unicodedata.normalize("NFKC", name or "")
     # keep only ascii letters, digits, underscore. Replace others with underscore.
     s = "".join(ch if ("a"<=ch<="z" or "A"<=ch<="Z" or "0"<=ch<="9" or ch=="_") else "_" for ch in s)
@@ -44,12 +44,12 @@ def _unique_id(base: str, used: Iterable[str]) -> str:
         number += 1
     return node_id
 
-def _v14_resolve_columns_by_name(header_row, mapping):
-    norm_map = {k: _v14_normalize_header_name(v) for k, v in mapping.items() if v}
+def _resolve_columns_by_name(header_row, mapping):
+    norm_map = {k: _normalize_header_name(v) for k, v in mapping.items() if v}
     index = {}
     dups = set()
     for i, name in enumerate(header_row):
-        key = _v14_normalize_header_name(str(name or ""))
+        key = _normalize_header_name(str(name or ""))
         for want_k, want in norm_map.items():
             if key == want and want_k not in index:
                 index[want_k] = i
@@ -61,7 +61,7 @@ def _v14_resolve_columns_by_name(header_row, mapping):
         return None
     return index
 
-def _v14_extract_shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Optional[str]:
+def shapes_to_mermaid(xlsx_path: str, ws, opts, drawing_index: Optional[WorkbookDrawingIndex] = None) -> Optional[str]:
     """Extract shapes from DrawingML and build Mermaid flowchart.
 
     Args:
@@ -169,7 +169,7 @@ def _shapes_to_flowchart(drawing: Drawing, ws, opts) -> Optional[str]:
     edges = [(ids[id(c.source)], ids[id(c.target)], c.arrow, c.label) for c in connections(drawing)]
     if not edges:
         # 線が1本も無い図だけ、上下の位置関係から流れを推定する
-        edges = [(e["from"], e["to"], "-.->", "inferred") for e in _v14_infer_edges(nodes, [])]
+        edges = [(e["from"], e["to"], "-.->", "inferred") for e in _infer_edges(nodes, [])]
 
     lines = ["```mermaid", f"flowchart {opts.get('mermaid_direction', 'TD')}"]
     node_map: Dict[str, str] = {}
@@ -177,7 +177,7 @@ def _shapes_to_flowchart(drawing: Drawing, ws, opts) -> Optional[str]:
         display = node["text"] or node["id"]
         node_id = node["id"]
         if opts.get("mermaid_node_id_policy", "auto") == "auto":
-            node_id = _unique_id(_v14_sanitize_node_id(display), node_map.values())
+            node_id = _unique_id(_sanitize_node_id(display), node_map.values())
         node_map[node["id"]] = node_id
         opening, closing = _NODE_SHAPES.get(node["type"], ("[", "]"))
         lines.append(f'  {node_id}{opening}"{_escape_mermaid_text(display)}"{closing}')
@@ -189,7 +189,7 @@ def _shapes_to_flowchart(drawing: Drawing, ws, opts) -> Optional[str]:
     return "\n".join(lines)
 
 
-def _v14_infer_edges(nodes: List[Dict], exist_edges: List[Dict], max_out: int = 2, v_bias: float = 1.0) -> List[Dict]:
+def _infer_edges(nodes: List[Dict], exist_edges: List[Dict], max_out: int = 2, v_bias: float = 1.0) -> List[Dict]:
     """Infer edges based on vertical proximity."""
     def center_of(bbox):
         if not bbox or None in bbox:
@@ -254,7 +254,7 @@ def is_flow_table(md_rows, opts):
             return False, None
 
         mapping = opts.get("mermaid_columns", {"from":"From","to":"To","label":"Label","group":None,"note":None})
-        colmap = _v14_resolve_columns_by_name(header, mapping)
+        colmap = _resolve_columns_by_name(header, mapping)
         if colmap:
             return True, colmap
         return False, None
@@ -313,7 +313,7 @@ def build_mermaid(md_rows, opts, colmap):
 
     def node_id(name: str) -> str:
         if name not in nodes:
-            nodes[name] = _unique_id(_v14_sanitize_node_id(name), nodes.values())
+            nodes[name] = _unique_id(_sanitize_node_id(name), nodes.values())
         return nodes[name]
 
     edges = []
@@ -337,7 +337,8 @@ def build_mermaid(md_rows, opts, colmap):
     labels = {node: f'{node}["{_escape_mermaid_text(name)}"]' for name, node in nodes.items()}
     placed: Set[str] = set()
     for number, (group, members) in enumerate(groups.items(), start=1):
-        lines.append(f'  subgraph group{number}["{_escape_mermaid_text(group)}"]')
+        group_id = _unique_id(f"group{number}", labels)
+        lines.append(f'  subgraph {group_id}["{_escape_mermaid_text(group)}"]')
         lines += [f"    {labels[node]}" for node in labels if node in members - placed]
         lines.append("  end")
         placed |= members

@@ -1,14 +1,7 @@
 # -*- coding: utf-8 -*-
 """ConversionConfig — Python ネイティブな変換設定を表現する dataclass。
 
-Issue #16 (excel2md をライブラリとして再利用可能にするリファクタリング) の Phase 1。
-CLI 以外の呼び出し元（Web デモ、MCP サーバー、ノートブック等）が
-argparse.Namespace を組み立てずに済むようにする。
-
-このコミット時点では `runner.run()` はまだこの dataclass を使っていない。
-PR D で runner 側を ConversionConfig ベースに置換する際、`to_opts_dict()` の
-出力が現在 `runner.run()` で組み立てている opts 辞書と **完全に一致** することを
-test_config.py の roundtrip テストで担保している。
+CLI とライブラリの両方がこの設定を使う。CLI の既定値も、ここから取る (cli.py)。
 """
 from __future__ import annotations
 
@@ -20,8 +13,7 @@ from typing import Any, Dict, Optional
 class ConversionConfig:
     """Excel→Markdown 変換の設定を保持する。
 
-    フィールドは現在の CLI (cli.py の build_argparser) と 1:1 で対応し、
-    既定値も argparse と同一。CLI の文字列（"first_row"/"numbers_right" 等）は
+    フィールドは CLI のオプションと 1:1 で対応する。CLI の文字列（"first_row"/"numbers_right" 等）は
     そのまま文字列として保持し、内部の bool 化や辞書展開は to_opts_dict() に
     一元化する。
     """
@@ -111,14 +103,7 @@ class ConversionConfig:
         return cls(**kwargs)
 
     def to_opts_dict(self) -> Dict[str, Any]:
-        """runner.run() が期待する opts 辞書を返す。
-
-        現状の runner.run() における opts 辞書構築箇所 (v2.2.0/excel2md/runner.py
-        の lines 47-105 相当) と **完全に一致** する辞書を返す。PR D で runner を
-        ConversionConfig ベースに置換する際、この一致が振る舞いの不変性を担保する。
-        test_config.py の test_to_opts_dict_matches_runner_inline_dict_* がこの
-        一致を検証する回帰テスト。
-        """
+        """変換処理の各関数に渡す opts 辞書を返す。"""
         return {
             "no_print_area_mode": self.no_print_area_mode,
             "value_mode": self.value_mode,
