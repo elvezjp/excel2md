@@ -13,7 +13,7 @@
 
 Excel to Markdown converter. Reads Excel workbooks (.xlsx/.xlsm) and automatically generates Markdown format output.
 
-The default output is **CSV markdown**. It keeps the rows and columns of each sheet as CSV and adds shapes and images in Markdown, so that both AI and people can read design documents and specifications written in Excel without losing information.
+The default output is **CSV markdown**. It keeps the rows and columns of each sheet as CSV and adds links to images. Shapes are added as Mermaid when requested. The format is meant to let both AI and people read design documents and specifications written in Excel, and any information that is not written is listed at the end of the file.
 
 ## Features
 
@@ -113,7 +113,7 @@ excel2md input.xlsx --value-mode both --excel-number-format --mermaid-enabled --
 - If the metadata at the end says `FAILED`, or lists information not included (「出力していない情報」), check that part in the original Excel file
 - For documents with many shapes, `--shape-svg` writes drawings that people can compare with the original
 
-We checked the effect of the shape information with 36 questions about dummy design documents made for this project (6 sheets), answered once each by Claude Haiku and Sonnet. The numbers of correct answers were 0 and 2 without shapes, 31 for both with Mermaid only, and 35 and 36 with the position descriptions added. These are not results from real design documents.
+We checked the effect of the shape information with 36 questions about dummy design documents made for this project (6 sheets), answered once each by Claude Haiku and Sonnet. The numbers of correct answers were 0 and 2 without shapes, 31 for both with Mermaid only, and 35 and 36 with the position descriptions added. These are not results from real design documents. The questions, the dummy documents and the scoring results are not included in this repository.
 
 ### Common Examples
 
@@ -192,7 +192,8 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | `--csv-include-metadata` | true | Include validation metadata in CSV output |
 | `--csv-front-matter` | false | Write the source file and its hash, sheet ranges, version, time and verification result as YAML at the top of CSV output |
 | `--image-extraction` | true | Enable image extraction (CSV markdown only) |
-| `-o`, `--output` | - | Output file path for standard Markdown (only with `--no-csv-markdown-enabled`) |
+| `--hidden-policy` | ignore | Hidden rows and columns. Their values are written by default. With `exclude`, the rows and columns stay and their values are left empty |
+| `-o`, `--output` | - | Output file path for standard Markdown (used with `--no-csv-markdown-enabled`). For CSV markdown, it is used only as the start of the file names made by `--split-by-sheet` |
 
 ### Hyperlink Formats
 
@@ -242,7 +243,9 @@ The CSV markdown ends with the result of comparing every CSV cell with the origi
 excel2md-verify input.xlsx input_csv.md
 ```
 
-Differences are reported as `FAILED` with the cell address and both values. Information that does not appear in the CSV, such as shapes, charts, comments, superscripts and subscripts, and hidden rows and columns, is listed as information not included (「出力していない情報」).
+Differences are reported as `FAILED` with the cell address and both values. Information that does not appear in the CSV, such as shapes, charts, comments, superscripts and subscripts, and the fact that rows and columns are hidden, is listed as information not included (「出力していない情報」).
+
+The check uses the settings of the conversion, which are recorded in the verification metadata (「既定と異なる設定」). A file converted with `--no-csv-include-metadata` has no such record, so if it was converted with settings other than the defaults, write the same settings in a YAML file and pass it with `--config` (PyYAML is required). Without it, the result may be `FAILED` even when the content is correct.
 
 If a workbook does not store the calculated results of its formulas (for example, when it was made with a tool other than Excel), the values cannot be written and the result is `FAILED`. Open and save it in Excel once, and it can be converted.
 

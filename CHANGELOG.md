@@ -14,15 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - It used to compare the row and column counts of the output with themselves, so the status was always `OK` even when values were missing
   - Every CSV cell is compared with the original value. Differences are reported as `FAILED` with the cell address and both values. Files that used to be `OK` may become `FAILED` (for example, formulas without a stored result)
   - Information left out of the output, such as times of day, shapes, charts and comments, is listed. So are superscripts and subscripts (`10⁵` is output as `105`), printed headers and footers, and the hidden state of sheets, rows and columns
-  - The "検証フェーズ" line is now "検証方法", and "照合した値" and "エラー数" were added
-  - Removed the internal functions `parse_excel_metadata`, `validate_metadata` and `append_verification_metadata_from_data` of `excel2md.verify_csv_markdown`
+  - The "検証フェーズ" line is now "検証方法", and "照合した値", "エラー数", "エラー", "出力していない情報" and "既定と異なる設定" were added. When a file with YAML front matter is checked against an original that changed after the conversion, "原本の変更" is also written
+  - When a difference is found, the conversion also prints a warning (`CSV markdown does not match the original Excel file`). The exit code does not change
+  - Removed the internal functions `parse_excel_metadata`, `validate_metadata` and `append_verification_metadata_from_data` of `excel2md.verify_csv_markdown`. The return values of `verify_csv_markdown()` and `parse_csv_markdown()` and the arguments of `update_metadata_section()` also changed
   - `excel2md-verify` performs the same check, and can now read single-sheet files with a description and files with Mermaid
 - **Edges are no longer created from shape proximity alone** (`--mermaid-enabled`, shapes mode) ([#53](https://github.com/elvezjp/excel2md/issues/53))
   - Drawings with few connected lines used to get non-existent edges, emitted as `-.->|inferred|`
   - Lines without a connection setting are now resolved from the position of their ends and marked `推定` (inferred). Lines and texts that cannot be resolved to a single target are reported in Mermaid comments
+- **The description at the top now says only what applies to the output**. It no longer describes Mermaid for workbooks without shapes, or link targets with `--read-only`. It says that the range of a sheet without a print area follows the setting
+- **Hidden shapes and lines are no longer written to Mermaid** (`--mermaid-enabled`, shapes mode), because they do not appear on screen. Their number is reported in a Mermaid comment
+- A warning is printed when images far from the values extend the output range by a large amount (more than 200 rows or 50 columns; setting a print area limits the range)
 
 ### Fixed
 - Standard Markdown wrote `javascript:`, `vbscript:` and `data:` link targets as they were. Only the text is written now, with a warning, as the specification says (`spec_appendix.md` B.4). Other links and CSV Markdown are unchanged
+- Fixed shape text containing `%%` acting as a Mermaid comment or directive (`%%{init: …}%%`), which made text disappear or the whole diagram fail to render. Also fixed the syntax error for text starting with a backtick
+- Fixed lines whose stored connection points to no shape (for example, after the connected shape was deleted) not being output. The target is now resolved from the position of the line
+- Fixed shape IDs containing characters other than letters and digits being used as Mermaid node IDs as they are
+- Fixed image files being overwritten for sheet names that differ only in composed and decomposed characters
 - A shape whose text is a Mermaid reserved word such as `end` or `style` broke the whole diagram. Labels with `()` or `|` in Mermaid generated from tables did the same, and symbols were preceded by `\`
 - The text of shapes linked to a cell was replaced with the text of nearby cells in Mermaid, and line breaks inside a paragraph were lost
 - When a shape without text is labelled with the text of nearby cells, a Mermaid comment now says so
