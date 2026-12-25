@@ -5,6 +5,7 @@
 """
 
 import datetime
+import html
 import re
 import unicodedata
 from decimal import Decimal
@@ -349,6 +350,16 @@ def hyperlink_info(cell):
 
 def is_valid_url(target: str) -> bool:
     return bool(re.match(r"^(https?://|mailto:|file://|/|\.{1,2}/)", target or ""))
+
+def is_unsafe_link(link: str) -> bool:
+    """開くとスクリプトなどが動くリンク先か (仕様書参照: spec_appendix.md §B.4)。
+
+    `java&#115;cript:` や `java\\script:` のように、Markdownやブラウザーが読み替える書き方も
+    見つける。`https://a)[x](javascript:…)` のように、リンクの記法を途中に含むものも対象とする。
+    """
+    text = re.sub(r"[\x00-\x20\x7f-\xa0\\]", "", html.unescape(link or ""))
+    return bool(re.search(r"(?:^|\]\(|\]:|<)<?(?:javascript|vbscript|data):", text, re.I))
+
 
 def has_border(cell):
     """Check if cell has any border lines.

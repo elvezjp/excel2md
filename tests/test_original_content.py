@@ -253,3 +253,51 @@ def test_merge_policy_warn(book, capsys):
     workbook.save(path)
     convert_to_markdown(str(path), merge_policy="warn")
     assert "has merged cells" in capsys.readouterr().err
+
+
+MODES = {"inline": "[仕様]({0})", "inline_plain": "仕様 ({0})", "footnote": "仕様[^1]", "both": "[仕様]({0})[^1]",
+         "text_only": "仕様"}
+
+
+@pytest.fixture
+def standard_link(book, tmp_path):
+    def run(attribute, link, mode):
+        path = book({"A1": "項目", "B1": "型", "A2": "仕様", "B2": "b"})
+        workbook = openpyxl.load_workbook(path)
+        workbook.active["A2"].hyperlink = openpyxl.worksheet.hyperlink.Hyperlink(ref="A2", **{attribute: link})
+        workbook.save(path)
+        return convert_to_markdown(str(path), csv_markdown_enabled=False, output_path=str(tmp_path / "o.md"),
+                                   hyperlink_mode=mode)["markdown"]
+    return run
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("link", [
+    "javascript:alert(1)", " JavaScript:alert(1)", "java\tscript:alert(1)", "javascript&#58;alert(1)",
+    r"javascript\:alert(1)", "vbscript:x", "data:text/html,x", "https://a)[x](javascript:alert(1)",
+])
+def test_unsafe_link_is_written_as_text_only(standard_link, capsys, link, mode):
+    out = standard_link("target", link, mode)
+    noted = mode in ("footnote", "both")
+    assert f"| {'仕様[^1]' if noted else '仕様'} | b |" in out
+    assert ("[^1]: 不正URL" in out) == noted and "alert" not in out and "vbscript" not in out and "data:" not in out
+    assert "Invalid URL detected at A2" in capsys.readouterr().err
+
+
+def test_unsafe_location_is_written_as_text_only(standard_link):
+    assert "| 仕様 | b |" in standard_link("location", "javascript:alert(1)", "inline")
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("link", [
+    "https://example.com/a?x=data:1#javascript:", "http://example.com/a(b)", "mailto:a@example.com", "file:///C:/設計/a.xlsx",
+    "./a.xlsx", "../data/a.xlsx", "data/a.xlsx", "別紙.xlsx", r"\\server\data\a.xlsx", "ftp://example.com/a", "tel:0312345678",
+])
+def test_other_links_are_unchanged(standard_link, link, mode):
+    out = standard_link("target", link, mode)
+    assert f"| {MODES[mode].format(link)} | b |" in out
+    assert (f"[^1]: {link}" in out) == (mode in ("footnote", "both"))
+
+
+def test_link_inside_the_book_is_unchanged(standard_link):
+    assert "| 仕様 (→data!A1) | b |" in standard_link("location", "data!A1", "inline_plain")

@@ -726,6 +726,7 @@ DrawingML抽出で画像が取得できない場合、openpyxlのws._imagesを�
 | 状況 | メッセージ例 |
 |------|-------------|
 | 無効なURL | Invalid URL detected at C5: invalid://url |
+| 不正なリンク先（文字だけを出力） | Invalid URL detected at C5: javascript:alert(1) (only the text is written) |
 | 印刷領域超過 | Print area max_row (100) exceeds sheet max_row (50), limiting to 50 |
 | 画像抽出失敗 | Failed to extract image from media/image1.png: ... |
 | グラフだけのシート | Sheet 'グラフ1' is a chart sheet and has no cells to convert; skipping |

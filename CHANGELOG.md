@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Lines without a connection setting are now resolved from the position of their ends and marked `推定` (inferred). Lines and texts that cannot be resolved to a single target are reported in Mermaid comments
 
 ### Fixed
+- Standard Markdown wrote `javascript:`, `vbscript:` and `data:` link targets as they were. Only the text is written now, with a warning, as the specification says (`spec_appendix.md` B.4). Other links and CSV Markdown are unchanged
 - A shape whose text is a Mermaid reserved word such as `end` or `style` broke the whole diagram. Labels with `()` or `|` in Mermaid generated from tables did the same, and symbols were preceded by `\`
 - The text of shapes linked to a cell was replaced with the text of nearby cells in Mermaid, and line breaks inside a paragraph were lost
 - When a shape without text is labelled with the text of nearby cells, a Mermaid comment now says so
