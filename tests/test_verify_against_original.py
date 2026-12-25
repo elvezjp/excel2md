@@ -243,7 +243,7 @@ def test_lost_image_link_is_found(tmp_path):
     assert compare_sheet(sheet, [["", "![Image at B1](a.png)"]], (1, 1, 1, 2), opts)["errors"] == []
 
 
-def test_whole_column_print_area_is_noted(tmp_path):
+def test_unreadable_print_area_is_noted(tmp_path):
     from excel2md.config import ConversionConfig
     from excel2md.original_cells import OriginalSheet
     from excel2md.verify_csv_markdown import compare_sheet
@@ -251,5 +251,6 @@ def test_whole_column_print_area_is_noted(tmp_path):
 
     def notes(area):
         return compare_sheet(OriginalSheet("表", print_area=area), [[""]], (1, 1, 1, 1), opts)["notes"]
-    assert "を読めない" in notes("表!$A:$D")[0]
+    assert "を読めない" in notes("OFFSET(表!$A$1,0,0,5,3)")[0]
+    assert notes("表!$A:$D,表!$1:$3") == []
     assert notes("'a,b!c'!$A$1:$B$2,'a,b!c'!$D$1") == []

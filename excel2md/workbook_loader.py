@@ -5,23 +5,73 @@
 """
 
 import re
+import warnings
+import xml.etree.ElementTree as ET
+import zipfile
 
 from .exceptions import WorkbookOpenError
 from .output import warn, info
 
+_MAX_ROW = 1048576
+_MAX_COL = 16384
 _PRINT_AREA_SEPARATOR = re.compile(r",(?=(?:[^']*'[^']*')*[^']*$)")
+# セル範囲 ($A$1:$C$9、$A$1)、列全体 ($A:$C)、行全体 ($1:$5)
+_PRINT_AREA_RANGE = re.compile(
+    r"\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|(?P<columns>\$?[A-Z]{1,3}:\$?[A-Z]{1,3})|(?P<rows>\$?\d+:\$?\d+)")
 
 
 def load_workbook_safe(path, read_only=False):
     try:
         from openpyxl import load_workbook
         # read_only=False で fill 等のスタイル参照を確実化
-        wb = load_workbook(filename=path, read_only=read_only, data_only=True)
-        return wb
+        with warnings.catch_warnings():
+            # 列全体などの印刷領域は _restore_print_areas() で読む
+            warnings.filterwarnings("ignore", message="Print area cannot be set")
+            wb = load_workbook(filename=path, read_only=read_only, data_only=True)
     except Exception as e:
         # Issue #36: ライブラリ利用者のプロセスを sys.exit で落とさず、例外で伝播する。
         # CLI 経路では cli.main() がこの例外を catch して exit code 2 に翻訳する。
         raise WorkbookOpenError(f"Failed to open workbook: {e}") from e
+    try:
+        _restore_print_areas(wb, path)
+    except Exception as e:
+        warn(f"Failed to read the print area settings: {e}")
+    return wb
+
+
+def print_area_ranges(print_area: str):
+    """印刷領域の設定をセル範囲のリストにする。数式など、範囲だけで書かれていない設定は None。"""
+    ranges = []
+    for part in _PRINT_AREA_SEPARATOR.split(print_area):
+        match = _PRINT_AREA_RANGE.fullmatch(part.rsplit("!", 1)[-1])
+        if match is None:
+            return None
+        text = match[0].replace("$", "")
+        first, _, last = text.partition(":")
+        if match["columns"]:
+            text = f"{first}1:{last}{_MAX_ROW}"
+        elif match["rows"]:
+            text = f"A{first}:XFD{last}"
+        ranges.append(text)
+    return ranges
+
+
+def _restore_print_areas(wb, path):
+    """openpyxl が読まない印刷領域を設定する (列全体と行全体、read_only のときはすべて)。"""
+    with zipfile.ZipFile(path) as archive:
+        root = ET.fromstring(archive.read("xl/workbook.xml"))
+    names = [sheet.get("name") for sheet in root.iterfind("{*}sheets/{*}sheet")]
+    for defined in root.iterfind("{*}definedNames/{*}definedName"):
+        if defined.get("name") != "_xlnm.Print_Area" or defined.get("localSheetId") is None or not defined.text:
+            continue
+        ws = wb[names[int(defined.get("localSheetId"))]]
+        if getattr(ws, "print_area", None):
+            continue
+        ranges = print_area_ranges(defined.text)
+        if ranges is None:
+            warn(f"Print area '{defined.text}' of sheet '{ws.title}' cannot be read")
+        else:
+            ws.print_area = ",".join(ranges)
 
 
 def a1_from_rc(r: int, c: int) -> str:
@@ -61,7 +111,7 @@ def get_print_areas(ws, mode: str, image_cells=()):
     sheet_max_col = max([ws.max_column] + [c for _, c in image_cells])
 
     try:
-        pa = ws.print_area
+        pa = getattr(ws, "print_area", None)  # read_only のシートには、設定がなければこの属性がない
         if pa:
             if isinstance(pa, str):
                 # シート名にもカンマを使えるため、引用符の外のカンマだけで分ける
@@ -85,10 +135,12 @@ def get_print_areas(ws, mode: str, image_cells=()):
                         warn(f"Invalid print area range (negative or zero): {r} in sheet '{ws.title}'")
                         continue
                     if max_row > sheet_max_row:
-                        warn(f"Print area max_row ({max_row}) exceeds sheet max_row ({sheet_max_row}), limiting to {sheet_max_row} in sheet '{ws.title}'")
+                        if max_row < _MAX_ROW:  # 列全体の指定では、シートの最後の行までとするのが正しい
+                            warn(f"Print area max_row ({max_row}) exceeds sheet max_row ({sheet_max_row}), limiting to {sheet_max_row} in sheet '{ws.title}'")
                         max_row = sheet_max_row
                     if max_col > sheet_max_col:
-                        warn(f"Print area max_col ({max_col}) exceeds sheet max_col ({sheet_max_col}), limiting to {sheet_max_col} in sheet '{ws.title}'")
+                        if max_col < _MAX_COL:
+                            warn(f"Print area max_col ({max_col}) exceeds sheet max_col ({sheet_max_col}), limiting to {sheet_max_col} in sheet '{ws.title}'")
                         max_col = sheet_max_col
                     if min_row > sheet_max_row or min_col > sheet_max_col:
                         warn(f"Print area min_row/min_col exceeds sheet maximum, skipping range {r} in sheet '{ws.title}'")

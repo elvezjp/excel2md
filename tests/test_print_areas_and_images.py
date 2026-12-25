@@ -2,6 +2,7 @@
 
 仕様書参照: spec.md §3.2.1、§8.3
 """
+import re
 import zipfile
 
 import openpyxl
@@ -124,3 +125,55 @@ def test_used_range_counts_images_as_content():
     ("a.png", "xl/drawings/a.png")])
 def test_resolve_target(target, expected):
     assert resolve_target("xl/drawings", target) == expected
+
+
+@pytest.fixture
+def convert_with_defined_area(tmp_path, capsys):
+    """印刷領域をExcelが保存する文字のまま設定する (openpyxl は列全体を書けない)。"""
+    def run(area, title="表", **options):
+        source, path = tmp_path / "source.xlsx", tmp_path / "book.xlsx"
+        workbook = openpyxl.Workbook()
+        workbook.active.title = "前のシート"
+        sheet = workbook.create_sheet(title)
+        for address in ("B2", "C5", "E3"):
+            sheet[address] = address
+        sheet.print_area = "A1"
+        workbook.save(source)
+        with zipfile.ZipFile(source) as src, zipfile.ZipFile(path, "w") as dst:
+            for name in src.namelist():
+                content = src.read(name)
+                if name == "xl/workbook.xml":
+                    assert content.count(b"!$A$1<") == 1
+                    content = re.sub(rb">[^<>]*!\$A\$1<", f">{area}<".encode(), content)
+                dst.writestr(name, content)
+        markdown = convert_to_markdown(str(path), csv_output_dir=str(tmp_path / "out"), **options)["markdown"]
+        assert "- **検証ステータス**: OK" in markdown
+        return markdown.split("```csv\n")[2].split("```")[0].splitlines(), markdown, capsys.readouterr().err
+    return run
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+@pytest.mark.parametrize("area, rows", [
+    ("表!$A:$C", [",,", ",B2,", ",,", ",,", ",,C5"]),
+    ("表!$C:$C", ["", "", "", "", "C5"]),
+    ("表!$2:$3", [",B2,,,", ",,,,E3"]),
+    ("表!$B$2:$C$3", ["B2,", ","]),
+    ("表!$B:$B,表!$C$1:$C$2", [",", "B2,", ",", ",", ",C5"]),
+])
+def test_whole_columns_and_rows(convert_with_defined_area, area, rows, read_only):
+    result, markdown, messages = convert_with_defined_area(area, read_only=read_only)
+    assert [row.replace('""', "") for row in result] == rows
+    assert "印刷領域の設定" not in markdown
+    assert "[WARN]" not in messages
+
+
+def test_whole_columns_of_a_quoted_sheet_name(convert_with_defined_area):
+    assert convert_with_defined_area("'a,b! c'!$B:$C", title="a,b! c")[0] == [",", "B2,", ",", ",", ",C5"]
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+def test_print_area_given_by_a_formula(convert_with_defined_area, read_only):
+    result, markdown, messages = convert_with_defined_area("OFFSET(表!$A$1,0,0,2,2)", read_only=read_only)
+    assert any("E3" in row for row in result)  # 使用範囲を出力する
+    assert "印刷領域の設定 `OFFSET(表!$A$1,0,0,2,2)` を読めない" in markdown
+    assert "Print area 'OFFSET(表!$A$1,0,0,2,2)' of sheet '表' cannot be read" in messages

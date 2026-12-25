@@ -25,7 +25,7 @@ from .cell_utils import format_as_excel, format_date, normalize_numeric_text, no
 from .config import ConversionConfig
 from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
 from .output import warn
-from .workbook_loader import a1_from_rc, bounding_area, get_print_areas, load_workbook_safe
+from .workbook_loader import a1_from_rc, bounding_area, get_print_areas, load_workbook_safe, print_area_ranges
 
 Area = Tuple[int, int, int, int]
 
@@ -240,7 +240,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
         notes.append(f"コメント{original.comment_count}個")
     if original.images and not opts["image_extraction"]:
         notes.append(f"画像のあるセル{len(original.images)}個: {_list(sorted(original.images))}")
-    if original.print_area and not _is_plain_range(original.print_area):
+    if original.print_area and print_area_ranges(original.print_area) is None:
         notes.append(f"印刷領域の設定 `{original.print_area}` を読めないため、範囲が原本と異なる場合がある")
 
     def size(numbers):
@@ -260,11 +260,6 @@ def _list(cells) -> str:
     cells = list(cells)
     rest = len(cells) - _MAX_LISTED
     return "、".join(a1_from_rc(*c) for c in cells[:_MAX_LISTED]) + (f" ほか{rest}個" if rest > 0 else "")
-
-
-def _is_plain_range(print_area: str) -> bool:
-    ranges = re.sub(r"('(?:[^']|'')*'|[^'!,()]+)!", "", print_area)
-    return re.fullmatch(r"\$?[A-Z]+\$?\d+(:\$?[A-Z]+\$?\d+)?(,\$?[A-Z]+\$?\d+(:\$?[A-Z]+\$?\d+)?)*", ranges) is not None
 
 
 def _compare(excel_path: str, csv_md_path: str, areas: Dict[str, Area], opts: Dict[str, Any]) -> Dict[str, Any]:
