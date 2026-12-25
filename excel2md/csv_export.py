@@ -10,6 +10,7 @@ from typing import Dict, Tuple, Optional
 
 from .cell_utils import cell_display_value, normalize_numeric_text, hyperlink_info
 from .formula_list import formula_block, formula_lines
+from .front_matter import front_matter
 from .output import warn, info
 from .strikethrough import LABEL as STRIKETHROUGH_LABEL
 from .table_detection import hidden_cell_checker
@@ -45,7 +46,7 @@ def format_timestamp():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir, source_path=None, expected_areas=None,
-                       chart_sheets=()):
+                       chart_sheets=(), not_converted=()):
     """Write CSV markdown file containing sheets' CSV data.
 
     Args:
@@ -61,6 +62,7 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
         expected_areas: {sheet_name: area} of the sheets that should be in the output
                         (default: the areas of csv_data_dict)
         chart_sheets: Names of the chart sheets, which are not converted
+        not_converted: Names of all the sheets that are not converted, for the YAML front matter
 
     Returns:
         Path to created CSV markdown file, or None if failed
@@ -87,10 +89,15 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
 
         include_description = opts.get("csv_include_description", True)
 
+        front = ""
+        if opts.get("csv_front_matter", False) and source_path is not None:
+            front = front_matter(source_path, {name: data["area"] for name, data in csv_data_dict.items()}, not_converted)
+
         with open(csv_md_path, 'w', encoding='utf-8') as f:
+            f.write(front)
             if is_single_sheet:
                 f.write(f"# {sheet_names[0]}\n\n")
-                if include_description:
+                if include_description and not front:  # 先頭のYAMLにある情報を繰り返さない
                     f.write(f"- 仕様バージョン: {VERSION}\n")
                     f.write(f"- 元ファイル: {wb.properties.title or Path(excel_file_basename).name}.xlsx\n\n")
             else:
@@ -102,10 +109,11 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
 
                 # File Information (level 3) - only for multi-sheet
                 if not is_single_sheet:
-                    f.write("### ファイル情報\n\n")
-                    f.write(f"- 元のExcelファイル名: {excel_file_basename}.xlsx\n")
-                    f.write(f"- シート数: {len(csv_data_dict)}\n")
-                    f.write(f"- 生成日時: {timestamp}\n\n")
+                    if not front:
+                        f.write("### ファイル情報\n\n")
+                        f.write(f"- 元のExcelファイル名: {excel_file_basename}.xlsx\n")
+                        f.write(f"- シート数: {len(csv_data_dict)}\n")
+                        f.write(f"- 生成日時: {timestamp}\n\n")
 
                     # About This File (level 3)
                     f.write("### このファイルについて\n\n")

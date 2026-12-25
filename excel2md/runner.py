@@ -343,6 +343,7 @@ def run(input_path: str, output_path: Optional[str], args):
     if opts.get("csv_markdown_enabled", True):
         # CSV Markdown出力モード
         if csv_markdown_data:
+            not_converted = [sname for sname in sheets if sname not in csv_markdown_data]
             try:
                 if split_by_sheet:
                     # シートごと分割出力
@@ -359,7 +360,7 @@ def run(input_path: str, output_path: Optional[str], args):
                             f"{output_basename}_{split_file_names[sname]}",
                             opts, csv_output_dir or str(output_dir),
                             source_path=input_path, expected_areas={sname: csv_areas[sname]},
-                            chart_sheets=chart_sheets
+                            chart_sheets=chart_sheets, not_converted=not_converted
                         )
                         if csv_file:
                             output_files.append(csv_file)
@@ -369,7 +370,7 @@ def run(input_path: str, output_path: Optional[str], args):
                     # 通常モード: 単一ファイルに全シート出力
                     csv_file = write_csv_markdown(wb, csv_markdown_data, csv_basename, opts, csv_output_dir,
                                                   source_path=input_path, expected_areas=csv_areas,
-                                                  chart_sheets=chart_sheets)
+                                                  chart_sheets=chart_sheets, not_converted=not_converted)
                     return csv_file or "CSV markdown output completed"
             except Exception as e:
                 warn(f"CSV markdown output failed: {e}")

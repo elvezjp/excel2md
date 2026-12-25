@@ -87,6 +87,7 @@ class ConversionConfig:
     csv_markdown_enabled: bool = True
     csv_include_metadata: bool = True
     csv_include_description: bool = True
+    csv_front_matter: bool = False                # 出所と照合の結果を、先頭にYAMLで書く (付録C.11)
 
     # ----- Image extraction -----
     image_extraction: bool = True
@@ -171,6 +172,7 @@ class ConversionConfig:
             "csv_markdown_enabled": self.csv_markdown_enabled,
             "csv_include_metadata": self.csv_include_metadata,
             "csv_include_description": self.csv_include_description,
+            "csv_front_matter": self.csv_front_matter,
             "image_extraction": self.image_extraction,
             "shape_svg": self.shape_svg,
         }

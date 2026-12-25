@@ -136,6 +136,7 @@ See [CONTRIBUTING.md](https://github.com/elvezjp/excel2md/blob/main/CONTRIBUTING
 | `--csv-output-dir` | Same as input | Output directory for CSV markdown and images |
 | `--csv-include-description` | true | Include summary section in CSV output |
 | `--csv-include-metadata` | true | Include validation metadata in CSV output |
+| `--csv-front-matter` | false | Write the source file and its hash, sheet ranges, version, time and verification result as YAML at the top of CSV output |
 | `--image-extraction` | true | Enable image extraction |
 | `-o`, `--output` | - | Output file path for standard Markdown |
 

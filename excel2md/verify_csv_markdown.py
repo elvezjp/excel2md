@@ -24,6 +24,7 @@ from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_ISO8601, from
 from .cell_utils import format_as_excel, format_date, normalize_numeric_text, normalize_text, shorten_text
 from .config import ConversionConfig
 from .formula_list import LABEL as FORMULA_LABEL, formula_lines
+from .front_matter import file_hash, recorded_hash, set_verified, sheets_section, split_front_matter
 from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
 from .output import warn
 from .strikethrough import LABEL as STRIKETHROUGH_LABEL, strikethrough_note, struck_parts
@@ -33,6 +34,7 @@ Area = Tuple[int, int, int, int]
 
 _SECTION = "\n\n---\n\n## 検証用メタデータ\n\n"
 _SETTINGS_LABEL = "- **既定と異なる設定**: "
+_SOURCE_CHANGED = "照合したExcelは、変換したときのファイルと異なる（ハッシュ値が、先頭のYAMLと違う）"
 _MAX_LISTED = 20
 
 # 出力される値に影響し、照合に必要な設定
@@ -59,10 +61,12 @@ def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
 
     Returns:
         {"sheets": {シート名: [[セルの文字, ...], ...]}, "single": 1シート形式か, "settings": {...},
-         "strikethrough": {シート名: 取り消し線の注記}, "formulas": {シート名: 数式の一覧の行}}
+         "strikethrough": {シート名: 取り消し線の注記}, "formulas": {シート名: 数式の一覧の行},
+         "front_matter": 先頭のYAML (なければ空)}
         1シート形式でCSVが見つからない場合、そのシートの行は None
     """
-    lines = Path(csv_md_path).read_text(encoding="utf-8").split("\n")
+    front_matter, body = split_front_matter(Path(csv_md_path).read_text(encoding="utf-8"))
+    lines = body.split("\n")
     title = lines[0][2:]
     single = not title.startswith("CSV出力: ")  # シート名に「:」は使えない
     heading = title if single else None
@@ -95,7 +99,7 @@ def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
             except ValueError:
                 warn("Failed to read the settings recorded in the CSV markdown file")
     return {"sheets": sheets, "single": single, "settings": settings, "strikethrough": strikethrough,
-            "formulas": formulas}
+            "formulas": formulas, "front_matter": front_matter}
 
 
 # ----------------------------------------------------------------------
@@ -342,6 +346,9 @@ def _compare(excel_path: str, csv_md_path: str, areas: Dict[str, Area], opts: Di
                   for name, area in areas.items()]
     errors = [f"シート「{s['name']}」 {error}" for s in sheets for error in s["errors"]]
     errors += [f"シート「{name}」 出力の対象ではないシートがCSVにある" for name in parsed if name not in areas]
+    front = output["front_matter"]
+    if front and sheets_section({n: a for n, a in areas.items() if parsed.get(n) is not None}) not in front:
+        errors.append("先頭のYAMLにあるシートの名前か範囲が違う")
     settings = {name: opts[name] for name in _SETTINGS if opts[name] != _default_opts()[name]}
     return {
         "excel": {"filename": Path(excel_path).name, "sheet_count": len(sheets), "sheets": [s["excel"] for s in sheets]},
@@ -349,6 +356,7 @@ def _compare(excel_path: str, csv_md_path: str, areas: Dict[str, Area], opts: Di
                        "sheets": [s["csv"] for s in sheets if parsed.get(s["name"]) is not None]},
         "sheets": sheets,
         "settings": settings,
+        "source_changed": bool(front) and recorded_hash(front) != file_hash(excel_path),
         "validation": {
             "status": "FAILED" if errors else "OK",
             "errors": errors,
@@ -372,6 +380,7 @@ def update_metadata_section(csv_md_path: str, result: Dict[str, Any], excel_file
     # 同じ名前のシートの見出しと区別するため、直後の項目まで確かめる
     if start >= 0 and content.startswith("- **生成日時**: ", start + len(_SECTION)):
         content = content[:start]
+    front, content = split_front_matter(content)
 
     lines = [
         f"- **生成日時**: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
@@ -382,6 +391,8 @@ def update_metadata_section(csv_md_path: str, result: Dict[str, Any], excel_file
     ]
     if result["settings"]:
         lines.append(f"{_SETTINGS_LABEL}`{json.dumps(result['settings'], ensure_ascii=False)}`")
+    if result["source_changed"]:
+        lines.append(f"- **原本の変更**: {_SOURCE_CHANGED}")
     total_cells = 0
     for sheet in result["sheets"]:
         excel, output = sheet["excel"], sheet["csv"]
@@ -410,7 +421,7 @@ def update_metadata_section(csv_md_path: str, result: Dict[str, Any], excel_file
         f"- **エラー数**: {len(result['validation']['errors'])}",
         f"- **検証ステータス**: {result['validation']['status']}",
     ]
-    Path(csv_md_path).write_text(content.rstrip() + _SECTION + "\n".join(lines) + "\n", encoding="utf-8")
+    Path(csv_md_path).write_text(set_verified(front, result) + content.rstrip() + _SECTION + "\n".join(lines) + "\n", encoding="utf-8")
 
 
 def append_verification_metadata(csv_md_path: str, excel_path: str, areas: Dict[str, Area],
@@ -461,6 +472,7 @@ def verify_csv_markdown(excel_path: str, csv_markdown_path: str, config: Optiona
 
     Returns:
         {"excel": {...}, "csv_output": {...}, "sheets": [...], "settings": {...},
+         "source_changed": 変換したときのExcelと違うファイルか (先頭のYAMLがある場合だけ分かる),
          "validation": {"status": "OK" または "FAILED", "errors": [...], "notes": [...]}}
     """
     parsed = parse_csv_markdown(csv_markdown_path)
@@ -511,6 +523,8 @@ def main():
         print(f"Validation status: {validation['status']}")
         for error in validation["errors"]:
             print(f"  {error}")
+        if result["source_changed"]:
+            print(f"  原本の変更: {_SOURCE_CHANGED}")
         for note in validation["notes"]:
             print(f"  出力していない情報: {note}")
         if args.verbose:

@@ -77,6 +77,7 @@ def build_argparser():
     p.add_argument("--no-csv-include-metadata", dest="csv_include_metadata", action="store_false")
     p.add_argument("--csv-include-description", action="store_true", default=True, help="Include description section in CSV markdown output (default: True)")
     p.add_argument("--no-csv-include-description", dest="csv_include_description", action="store_false")
+    p.add_argument("--csv-front-matter", action="store_true", default=False, help="Write the source file, its hash, sheet ranges, version, time and verification result as YAML at the top of CSV markdown output")
 
     # Image extraction options
     p.add_argument("--image-extraction", action="store_true", default=True, help="Enable image extraction from Excel (default: True)")

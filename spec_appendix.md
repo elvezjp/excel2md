@@ -582,6 +582,47 @@ D5: =SUM(D4:D4)
 
 ---
 
+## C.11 先頭のYAML
+
+`csv_front_matter=true` で、CSV Markdownの先頭に書く。
+
+```yaml
+---
+source:
+  file: "受注登録_設計書.xlsx"
+  sha256: "09132e18…（64文字）"
+generated:
+  by: "excel2md/2.3.0"
+  at: "2026-04-01T09:30:00+09:00"
+sheets:
+  - name: "画面項目"
+    range: "B2:I15"
+sheets_not_converted: ["受注件数の推移"]
+verified:
+  by: "excel2md-verify/2.3.0"
+  at: "2026-04-01T09:30:00+09:00"
+  status: "OK"
+  sheets_with_errors: []
+  sheets_with_omissions: ["画面項目"]
+---
+```
+
+| 項目 | 内容 |
+|---|---|
+| `source` | 変換したExcelのファイル名と、内容のSHA-256。いまの原本のSHA-256と違えば、変換した後に原本が変わっている |
+| `generated` | 変換したexcel2mdの版と日時（時差を含む） |
+| `sheets` | このファイルにあるシートと、元のセル範囲。CSVの1行目の1列目が、範囲の左上のセルに当たる |
+| `sheets_not_converted` | ブックにあるが、変換しなかったシート（グラフだけのシート、シート数の上限を超えたシートなど）。なければ書かない |
+| `verified` | 原本との照合の結果。照合していない場合（`csv_include_metadata=false`）は書かない |
+| `sheets_with_errors`、`sheets_with_omissions` | 原本と違うシート、出力していない情報があるシート。内容は、末尾の検証用メタデータに書く |
+
+- 文字列はすべて二重引用符で囲む
+- 重複を避けるため、YAMLを付けたときは、概要の「ファイル情報」（1シートのファイルでは、仕様バージョンと元ファイル）を書かない
+- `excel2md-verify` は、`sheets` が原本と同じかも照合する。渡されたExcelのSHA-256が `source` と違えば、ステータスは変えずに知らせる。`--update-metadata` では `verified` だけを書き直す
+- 通常Markdownには書かない
+
+---
+
 # 付録D：参考テストケース
 
 ## D.1 テーブル検出・分解

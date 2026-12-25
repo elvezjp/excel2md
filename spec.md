@@ -50,6 +50,7 @@ excel2md/
 ├── number_format.py      # Excelの表示形式に従った文字列化
 ├── strikethrough.py      # 取り消し線の読み取りと注記
 ├── formula_list.py       # 数式の読み取りと一覧
+├── front_matter.py       # 先頭のYAML（出所と照合の結果）
 ├── original_cells.py     # 原本に保存されている値の直接読み取り（検証用）
 └── verify_csv_markdown.py # CSV Markdownと原本の照合
 ```
@@ -90,6 +91,7 @@ cli.py
               │     ├─→ workbook_loader.py
               │     ├─→ strikethrough.py
               │     ├─→ formula_list.py
+              │     ├─→ front_matter.py
               │     └─→ original_cells.py
               │           ├─→ drawing_index.py
               │           ├─→ drawing_shapes.py
@@ -119,6 +121,7 @@ cli.py
 | number_format.py | 数値と日時の、Excelの表示形式に従った文字列化 |
 | strikethrough.py | 取り消し線のあるセルと文字の読み取り、番地による注記の生成 |
 | formula_list.py | 数式のあるセルの読み取り、番地を付けた一覧の生成（`value_mode=both`） |
+| front_matter.py | 先頭のYAMLの生成と更新（`csv_front_matter=true`） |
 | original_cells.py | ブック内のXMLから、セルの値、結合、リンク、画像と図形の有無を直接読み取り（変換とは別の経路） |
 | verify_csv_markdown.py | CSV Markdownと原本の照合、検証用メタデータ生成、`excel2md-verify` コマンド |
 | output.py | 警告・情報メッセージの標準エラー出力 |
@@ -206,6 +209,7 @@ cli.py
 | csv_output_dir | なし | CSV出力ディレクトリ |
 | csv_include_metadata | true | 検証用メタデータの付加 |
 | csv_include_description | true | 説明セクションの付加 |
+| csv_front_matter | false | 元のファイル、シートの範囲、変換した版と日時、照合の結果を、先頭にYAMLで書く（付録C.11） |
 
 **画像抽出**
 
@@ -233,8 +237,9 @@ cli.py
 csv_markdown_enabled=true（既定）時の出力形式。
 
 **構成**
+0. 先頭のYAML（`csv_front_matter=true` のときだけ）
 1. 概要セクション
-   - ファイル情報
+   - ファイル情報（先頭のYAMLがあれば書かない）
    - CSV生成方法の説明
    - CSV形式の仕様説明
    - 検証メタデータの説明
@@ -269,6 +274,11 @@ csv_markdown_enabled=true（既定）時の出力形式。
 - CSVの値は計算結果とし、数式はCSVコードブロックの後に、1行に1つずつ番地を付けて書く。CSVは `value_mode=display` と同じになる
 - セルの中に `4 (=A1*2)` のように並べると、原本にない値になり、CSVとして読む道具も値を取り出せない。数式だけのCSVを加えると、1シートに1つのCSVという形が崩れる。そのため、CSVの外に番地で書く
 - 規則は付録C.10を参照
+
+**先頭のYAML**（csv_front_matter=true）
+- 変換結果だけを受け取ったAIや道具が、いまの原本から変換されたものか、照合に成功したか、変換していないシートがあるかを、本文を解釈せずに確かめられるようにする
+- 書くのは、excel2mdが確かめた事実だけとする。文書の種類、要約、人が確認したという印は書かない
+- 規則は付録C.11を参照
 
 **検証用メタデータ**
 - 書き出したファイルを読み直し、CSVの全セルを原本のExcelに保存されている値と照合する。原本の値は、変換とは別の経路で読む
@@ -772,6 +782,7 @@ excel2md/
     ├── test_chart_sheets.py     # グラフだけのシート関連
     ├── test_strikethrough.py    # 取り消し線の注記関連
     ├── test_value_mode.py       # 数式の出力関連
+    ├── test_front_matter.py     # 先頭のYAML関連
     ├── test_hidden_policy.py    # 非表示の行と列関連
     ├── test_sheet_file_names.py # シートごとのファイル名関連
     ├── test_print_areas_and_images.py     # 印刷領域の統合、画像リンク関連

@@ -134,6 +134,7 @@ uv sync
 | `--csv-output-dir` | 入力ファイルと同じ | CSVマークダウンの出力先ディレクトリ |
 | `--csv-include-description` | true | CSV出力に概要セクションを含める |
 | `--csv-include-metadata` | true | CSV出力に検証メタデータを含める |
+| `--csv-front-matter` | false | 元のファイルとハッシュ値、シートの範囲、変換した版と日時、照合の結果を、CSV出力の先頭にYAMLで書く |
 | `--image-extraction` | true | 画像抽出を有効化 |
 | `-o`, `--output` | - | 標準Markdownの出力ファイルパス |
 
