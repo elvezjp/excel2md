@@ -452,7 +452,7 @@ arrow_ratio = (矢印を含む行数) / (データ行数)
 
 ## C.6 図形の確認用SVG
 
-`shape_svg=true` の場合に、図形または線があるシートごとに `<Excelファイル名>_shapes/<シート名>.svg` を出力する。出力先は、CSV Markdownでは `csv_output_dir`、標準MarkdownではMarkdownと同じフォルダー。ファイル名に使えない文字は `_` に置き換え、同じ名前になるシートには `_2` から番号を付ける。
+`shape_svg=true` の場合に、図形または線があるシートごとに `<Excelファイル名>_shapes/<シート名>.svg` を出力する。出力先は、CSV Markdownでは `csv_output_dir`、標準MarkdownではMarkdownと同じフォルダー。ファイル名に使えない文字は `_` に置き換え、ほかのシートと同じ名前になる場合は `_2` から番号を付ける。
 
 人が原本と見比べて確認するためのもので、`mermaid_enabled` とは独立して動く。Markdownの内容は変えず、リンクも加えない。Mermaidと違い、つながりの推定や文字の割り当てはせず、図形を元の位置のまま描く。
 

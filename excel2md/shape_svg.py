@@ -13,7 +13,7 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
 from openpyxl.styles.colors import COLOR_INDEX
@@ -460,6 +460,7 @@ class _Canvas:
         offset = {"ctr": -total / 2, "b": height / 2 - total - inset_bottom}.get(anchor, -height / 2 + inset_top)
         out = []
         cx, cy = center
+        cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
         for text, size, color, bold, align in lines:
             along = {"ctr": (inset_left - inset_right) / 2, "r": width / 2 - inset_right}.get(
                 align, -width / 2 + inset_left)
@@ -470,6 +471,13 @@ class _Canvas:
             else:
                 x, y = cx + along, cy + offset + size
                 mode = ""
+            # 図形からはみ出す文字も切れないように、描く範囲に含める
+            length = _text_width(text) * size
+            begin = along - {"middle": length / 2, "end": length}.get(position, 0)
+            corners = [(a, b) for a in (begin, begin + length) for b in (offset, offset + size * 1.3)]
+            if upright:
+                corners = [(-b, a) for a, b in corners]
+            self.include([(cx + a * cos - b * sin, cy + a * sin + b * cos) for a, b in corners])
             offset += size * 1.3
             weight = ' font-weight="bold"' if bold else ""
             if text.strip():
@@ -676,6 +684,24 @@ def build_shape_svg(drawing_xml: bytes, ws, areas, opts) -> Optional[str]:
         *cells, *shapes, *footer, "</svg>", ""])
 
 
+def _file_names(titles: List[str]) -> Dict[str, str]:
+    """シート名ごとのファイル名。使えない文字の置き換えで重なる場合は、番号で分ける。"""
+    # 置き換えの要らないシート名を先に確保し、番号を付けた名前がそれと重ならないようにする
+    names = {t: t for t in titles if sanitize_sheet_name(t) == t}
+    used = {t.lower() for t in names}
+    for title in titles:
+        if title in names:
+            continue
+        base = name = sanitize_sheet_name(title)
+        number = 2
+        while name.lower() in used:
+            name = f"{base}_{number}"
+            number += 1
+        names[title] = name
+        used.add(name.lower())
+    return names
+
+
 def write_shape_svg(ws, areas, opts, drawing_index: WorkbookDrawingIndex, output_dir: Path) -> Optional[Path]:
     """シートに図形があれば <シート名>.svg を書き出す。失敗しても変換は続ける。"""
     try:
@@ -684,11 +710,7 @@ def write_shape_svg(ws, areas, opts, drawing_index: WorkbookDrawingIndex, output
         if svg is None:
             return None
         output_dir.mkdir(parents=True, exist_ok=True)
-        # ファイル名に使えない文字の置き換えで同じ名前になるシートは、番号で分ける
-        name = sanitize_sheet_name(ws.title)
-        titles = ws.parent.sheetnames
-        same = sum(sanitize_sheet_name(t) == name for t in titles[:titles.index(ws.title)])
-        path = output_dir / (f"{name}_{same + 1}.svg" if same else f"{name}.svg")
+        path = output_dir / f"{_file_names(ws.parent.sheetnames)[ws.title]}.svg"
         path.write_text(svg, encoding="utf-8")
         info(f"Shape SVG saved: {path}")
         return path

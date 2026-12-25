@@ -9,6 +9,7 @@ import pytest
 from openpyxl.styles import Border, PatternFill, Side
 
 from excel2md import convert_to_markdown
+from excel2md.shape_svg import _file_names
 from tests.test_drawing_shapes import NS, SOLID_LINE, group, line, make_book, shape  # noqa: F401
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -170,3 +171,17 @@ def test_read_only_warns_and_keeps_the_markdown(convert, tmp_path, capsys):
     assert "見出し" in convert(shape(2, "A", 0, 0), read_only=True)["markdown"]
     assert not (tmp_path / "out" / "book_shapes").exists()
     assert "not available with --read-only" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("body, attrs, side", [
+    ('wrap="none"', "", 2), ('wrap="none"', 'rot="5400000"', 3), ('wrap="none" vert="eaVert"', "", 3)])
+def test_text_outside_the_shape_is_inside_the_viewport(svg, body, attrs, side):
+    long = "図形の枠よりもずっと長い、折り返さない説明の文字"
+    root = svg(shape(2, long, 0, 0, 40, 40, attrs=attrs).replace("<a:bodyPr/>", f"<a:bodyPr {body}/>"))
+    assert float(root.get("viewBox").split()[side]) > len(long) * 11 * 96 / 72
+
+
+def test_file_names_never_collide():
+    names = _file_names(["A|B", "A<B", "A_B_2", "a>b", "図"])
+    assert names["A_B_2"] == "A_B_2" and names["図"] == "図"
+    assert len({n.lower() for n in names.values()}) == 5
