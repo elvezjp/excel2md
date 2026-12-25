@@ -177,3 +177,22 @@ def test_print_area_given_by_a_formula(convert_with_defined_area, read_only):
     assert any("E3" in row for row in result)  # 使用範囲を出力する
     assert "印刷領域の設定 `OFFSET(表!$A$1,0,0,2,2)` を読めない" in markdown
     assert "Print area 'OFFSET(表!$A$1,0,0,2,2)' of sheet '表' cannot be read" in messages
+
+
+def test_file_names_differing_only_in_normalization_do_not_collide():
+    import unicodedata
+    from excel2md.image_extraction import unique_file_names
+    composed, decomposed = unicodedata.normalize("NFC", "é?"), unicodedata.normalize("NFD", "é?")
+    names = unique_file_names([composed, decomposed])
+    assert len({unicodedata.normalize("NFC", n).lower() for n in names.values()}) == 2
+
+
+def test_image_far_from_the_values_is_warned(capsys):
+    import openpyxl
+    from excel2md.workbook_loader import get_print_areas
+    sheet = openpyxl.Workbook().active
+    sheet["A1"], sheet["C3"] = "a", "b"
+    assert get_print_areas(sheet, "used_range", [(5000, 30)]) == [(1, 1, 5000, 30)]
+    assert "Images far from the values extend the output of sheet 'Sheet' from C3 to AD5000" in capsys.readouterr().err
+    assert get_print_areas(sheet, "used_range", [(10, 5)]) == [(1, 1, 10, 5)]
+    assert "Images far" not in capsys.readouterr().err

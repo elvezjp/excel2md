@@ -209,6 +209,12 @@ def display_text(value: Any, code: str, epoch=WINDOWS_EPOCH, japanese: bool = Tr
                 return None
             if any(t.kind in ("date", "elapsed") for t in section.tokens):
                 is_elapsed = any(t.kind == "elapsed" for t in section.tokens)
+                if value < 0:
+                    return None  # Excelは #### と表示する
+                if not is_elapsed and epoch == WINDOWS_EPOCH and value < 61 and (
+                        value >= 60 or any(re.match("aaa|ddd", t.text, re.I) for t in section.tokens)):
+                    # Excelは1900年2月29日があるものとして数える。その日と、それより前の曜日は表せない
+                    return None
                 result = _format_date(from_excel(value, epoch, timedelta=is_elapsed), section)
             else:
                 result = _format_number(number, section, minus)
@@ -313,7 +319,7 @@ def _format_number(value: Decimal, section: _Section, minus: bool) -> Optional[D
                 output[position] = with_comma(digit) + output[position]
     if remaining:  # ".00" のように整数部の桁がない形式
         output[point] = remaining + output[point]
-    sign = "-" if minus and rounded != 0 else ""
+    sign = "-" if minus else ""  # Excelは、四捨五入で0になった負の数にも符号を付ける (-0.00)
     return DisplayText(sign + "".join(output), rounded == number)
 
 

@@ -190,3 +190,41 @@ def test_numbers_outside_the_date_range_are_kept(tmp_path):
     path = make_book(tmp_path / "book.xlsx", [(-5, 31), (99999999, 31), (True, 31), ("文字", 31)])
     markdown = convert_to_markdown(path, csv_output_dir=str(tmp_path))["markdown"]
     assert csv_line(markdown) == "-5,99999999,True,文字" and "- **検証ステータス**: OK" in markdown
+
+
+# ----------------------------------------------------------------------
+# レビューで見つかった問題
+# ----------------------------------------------------------------------
+
+def _review_book(tmp_path, cells, formats):
+    import openpyxl
+    path = tmp_path / "review.xlsx"
+    workbook = openpyxl.Workbook()
+    for address, value in cells.items():
+        workbook.active[address] = value
+        if address in formats:
+            workbook.active[address].number_format = formats[address]
+    workbook.save(path)
+    return path
+
+
+def test_date_format_override_also_applies_to_dates_kept_as_numbers(tmp_path):
+    from excel2md import convert_to_markdown
+    path = _review_book(tmp_path, {"A1": 46113, "A2": 46113, "A3": 46113, "A4": 0.5},
+                        {"A1": "yyyy/m/d", "A2": "aaa", "A3": '[$-411]ggge"年"m"月"d"日"', "A4": "0%"})
+    markdown = convert_to_markdown(str(path), csv_output_dir=str(tmp_path / "out"), excel_number_format=True,
+                                   date_format_override="YYYY/MM/DD")["markdown"]
+    assert "```csv\n2026/04/01\n2026/04/01\n2026/04/01\n50%\n```" in markdown
+    assert "- **ステータス**: OK" in markdown
+
+
+@pytest.mark.parametrize("value, code, expected", [
+    (-0.001, "0.00", "-0.00"), (-0.4, "0", "-0"), (0, "0.00", "0.00"),
+    (60, "yyyy/m/d", None), (59, "yyyy/m/d", "1900/2/28"), (61, "yyyy/m/d", "1900/3/1"),
+    (5, "aaa", None), (5, "yyyy/m/d", "1900/1/5"), (61, "aaa", "木"),
+    (-1, "yyyy/m/d", None), (-0.5, "[h]:mm", None),
+])
+def test_values_excel_displays_differently_from_a_calendar(value, code, expected):
+    from excel2md.number_format import display_text
+    shown = display_text(value, code)
+    assert (shown.text if shown else None) == expected

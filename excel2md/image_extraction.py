@@ -4,6 +4,7 @@
 仕様書参照: §8 画像抽出規約
 """
 
+import unicodedata
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Union
 import xml.etree.ElementTree as _ET
@@ -285,15 +286,19 @@ def unique_file_names(titles: List[str], sanitize: Callable[[str], str] = saniti
     """シート名ごとのファイル名。使えない文字の置き換えで重なる場合は、番号で分ける。"""
     # 置き換えの要らないシート名を先に確保し、番号を付けた名前がそれと重ならないようにする
     names = {t: t for t in titles if sanitize(t) == t}
-    used = {t.lower() for t in names}
+    def key(name):
+        # 大文字と小文字、合成済みと分解済みの文字を区別しないファイルシステムがある
+        return unicodedata.normalize("NFC", name).lower()
+
+    used = {key(t) for t in names}
     for title in titles:
         if title in names:
             continue
         base = name = sanitize(title)
         number = 2
-        while name.lower() in used:
+        while key(name) in used:
             name = f"{base}_{number}"
             number += 1
         names[title] = name
-        used.add(name.lower())
+        used.add(key(name))
     return names

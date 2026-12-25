@@ -41,6 +41,9 @@ def load_workbook_safe(path, read_only=False, data_only=True):
             _restore_replaced_values(wb, path)
         except Exception as e:
             warn(f"Failed to restore the values replaced while loading: {e}")
+    else:
+        # 読み取り専用のセルは書き換えられないため、値を使うときに原本から読む (cell_utils.format_value)
+        wb._excel2md_source = path
     return wb
 
 
@@ -135,6 +138,10 @@ def bounding_area(areas):
     return (min(min_rows), min(min_cols), max(max_rows), max(max_cols))
 
 
+# 画像によって出力範囲がこれより広がったら、警告する
+_FAR_IMAGE_ROWS, _FAR_IMAGE_COLUMNS = 200, 50
+
+
 def get_print_areas(ws, mode: str, image_cells=()):
     """Get print areas from worksheet, with validation.
 
@@ -209,6 +216,12 @@ def get_print_areas(ws, mode: str, image_cells=()):
         fallback_area = (1, 1, sheet_max_row, sheet_max_col)
         info(f"No print area set for sheet '{ws.title}', using entire sheet range: {fallback_area}")
         return [fallback_area]
-    fallback_area = bounding_area([parse_dimension(ws)] + [(r, c, r, c) for r, c in image_cells])
+    values_area = parse_dimension(ws)
+    fallback_area = bounding_area([values_area] + [(r, c, r, c) for r, c in image_cells])
+    if (fallback_area[2] - values_area[2] > _FAR_IMAGE_ROWS or fallback_area[3] - values_area[3] > _FAR_IMAGE_COLUMNS):
+        # 離れた場所に残った画像が1つあるだけで、空の行と列が大量に出力される
+        warn(f"Images far from the values extend the output of sheet '{ws.title}' from "
+             f"{a1_from_rc(values_area[2], values_area[3])} to {a1_from_rc(fallback_area[2], fallback_area[3])}; "
+             "set a print area to limit the output")
     info(f"No print area set for sheet '{ws.title}', using used range: {fallback_area}")
     return [fallback_area]

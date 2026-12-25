@@ -301,3 +301,16 @@ def test_other_links_are_unchanged(standard_link, link, mode):
 
 def test_link_inside_the_book_is_unchanged(standard_link):
     assert "| 仕様 (→data!A1) | b |" in standard_link("location", "data!A1", "inline_plain")
+
+
+def test_number_too_large_for_a_date_is_kept_with_read_only(book, tmp_path):
+    path = book({"A1": "日付", "A2": 5})
+    workbook = openpyxl.load_workbook(path)
+    workbook.active["A2"].number_format = "yyyy/m/d"
+    workbook.save(path)
+    edited = tmp_path / "large.xlsx"
+    with zipfile.ZipFile(path) as src, zipfile.ZipFile(edited, "w") as dst:
+        for name in src.namelist():
+            dst.writestr(name, src.read(name).decode("utf-8").replace("<v>5</v>", "<v>20260401</v>"))
+    markdown = convert_to_markdown(str(edited), csv_output_dir=str(tmp_path / "out"), read_only=True)["markdown"]
+    assert "20260401" in markdown and "#VALUE!" not in markdown and "- **ステータス**: OK" in markdown

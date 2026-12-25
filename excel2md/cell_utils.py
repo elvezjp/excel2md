@@ -204,8 +204,12 @@ def format_as_excel(value: Any, number_format: str, opts: Dict[str, Any], epoch=
     """Text of the value as Excel displays it. None means the value is written as usual."""
     if isinstance(value, bool):
         return DisplayText(str(value).upper(), True)
-    if isinstance(value, datetime.datetime) and opts.get("date_format_override"):
-        return None  # The format given by the user takes precedence
+    if opts.get("date_format_override") and (
+            isinstance(value, (datetime.datetime, datetime.date))
+            or serial_to_date(value, number_format, epoch) is not None):
+        # The format given by the user takes precedence. This includes the dates openpyxl
+        # leaves as numbers (Japanese built-in formats, weekdays), which are written as dates
+        return None
     japanese = str(opts.get("locale", "ja-JP")).lower().startswith("ja")
     shown = display_text(value, number_format, epoch, japanese)
     if shown is None and isinstance(value, datetime.datetime) and value.time() != datetime.time():
@@ -254,6 +258,10 @@ def format_value(cell, opts) -> str:
         return ""
     if cell.data_type == "f":
         return formula_text(v)
+    if cell.data_type == "e" and v == "#VALUE!":
+        restored = _number_replaced_while_loading(cell)
+        if restored is not None:
+            return str(restored)
     if opts.get("excel_number_format", False) and cell.data_type != "e":
         shown = format_as_excel(v, number_format_of(cell), opts, cell.parent.parent.epoch)
         if shown is not None:
@@ -272,6 +280,32 @@ def format_value(cell, opts) -> str:
     # Numbers & others
     s = str(v)
     return s
+
+
+def _number_replaced_while_loading(cell):
+    """--read-only で、openpyxl が #VALUE! に置き換えた、日付の形式の大きな数値。なければ None。
+
+    読み取り専用のセルは書き換えられないため、workbook_loader._restore_replaced_values() の代わりに、
+    値を使うときに原本から読む。
+    """
+    workbook = cell.parent.parent
+    source = getattr(workbook, "_excel2md_source", None)
+    if source is None:
+        return None
+    from .original_cells import OriginalWorkbook
+    cache = workbook.__dict__.setdefault("_excel2md_original_values", {})
+    title = cell.parent.title
+    if title not in cache:
+        try:
+            with OriginalWorkbook(source) as original:
+                cache[title] = original.sheet(title).values
+        except Exception:
+            cache[title] = {}
+    value = cache[title].get((cell.row, cell.column))
+    if value is None or value.kind != "date" or value.is_iso:
+        return None
+    number = float(value.text)
+    return int(number) if number.is_integer() else number
 
 
 def cell_display_value(cell, opts) -> str:
