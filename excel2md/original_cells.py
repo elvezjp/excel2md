@@ -31,6 +31,7 @@ _HEADER_PART = re.compile(r"&[LCR]", re.I)
 _HEADER_CODE = re.compile(r'&"[^"]*"|&K(?:[0-9A-F]{6}|\d\d[+-]\d{3})|&P(?:[+-]\d+)?|&\d+|&[A-Z]', re.I)
 _HEADER_FIELDS = {"&P": "（ページ番号）", "&N": "（ページ数）", "&D": "（日付）", "&T": "（時刻）", "&F": "（ファイル名）",
                   "&A": "（シート名）", "&Z": "（フォルダー）", "&G": "（画像）"}
+_HEADER_ONLY_FIELDS = re.compile("|".join([*_HEADER_FIELDS.values(), "page", "of", "ページ", "頁"]), re.I)
 _R_ID = re.compile(r"\{[^}]*\}id$")
 
 
@@ -310,7 +311,7 @@ def _header_texts(element: ET.Element) -> List[str]:
         for part in _HEADER_PART.split((child.text or "").replace("&&", "\0")):  # && は文字の &
             text = _HEADER_CODE.sub(lambda m: _HEADER_FIELDS.get(m[0][:2].upper(), ""), part)
             text = " ".join(text.replace("\0", "&").split())
-            if re.search(r"\w", re.sub(r"（[^）]*）|page|of|ページ|頁", "", text, flags=re.I)) and text not in texts:
+            if re.search(r"\w", _HEADER_ONLY_FIELDS.sub("", text)) and text not in texts:
                 texts.append(text)
     return texts
 

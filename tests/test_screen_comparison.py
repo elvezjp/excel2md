@@ -58,6 +58,7 @@ def test_hidden_rows_and_columns_are_reported(convert):
     ('&L社外秘&C&"游ゴシック,太字"&14文書番号 D-001&R&D', "「社外秘」、「文書番号 D-001」"),
     ("&CR&&D 仕様&R第&P版", "「R&D 仕様」、「第（ページ番号）版」"),
     ("&C&KFF0000取扱注意 &P / &N", "「取扱注意 （ページ番号） / （ページ数）」"),
+    ("&C（社外秘）&R（ページ番号は&P）", "「（社外秘）」、「（ページ番号は（ページ番号））」"),
     ("&CPage &P of &N", None), ("&L&F&C&A&R&P/&N", None), ("&C- &P -", None),
 ])
 def test_header_text_is_reported(convert, tmp_path, header, texts):
