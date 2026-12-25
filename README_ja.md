@@ -193,6 +193,7 @@ uv sync
 | `--csv-front-matter` | false | 元のファイルとハッシュ値、シートの範囲、変換した版と日時、照合の結果を、CSV出力の先頭にYAMLで書く |
 | `--image-extraction` | true | 画像抽出を有効化（CSVマークダウンのみ） |
 | `--hidden-policy` | ignore | 非表示の行と列の扱い。既定では値を出力する。`exclude` では、行と列を残し、値を空にする |
+| `--max-total-cells` | 5000000 | ブック全体で変換するセル数の上限。空のセルも数える。超える分のシートは変換せず、名前を出力に記載する。`0` で無制限 |
 | `-o`, `--output` | - | 標準Markdownの出力ファイルパス（`--no-csv-markdown-enabled` を付けたときに使う）。CSVマークダウンでは、`--split-by-sheet` で分けたファイルの名前の先頭にだけ使われる |
 
 ### ハイパーリンク形式

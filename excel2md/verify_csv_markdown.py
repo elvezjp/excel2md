@@ -15,7 +15,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from openpyxl.styles.numbers import is_timedelta_format
 from openpyxl.utils import range_boundaries
@@ -46,6 +46,7 @@ _SETTINGS = (
     "mermaid_detect_mode", "csv_apply_merge_policy", "csv_normalize_values", "image_extraction",
     "excel_number_format", "locale", "hidden_policy", "value_mode",
     "read_only",  # 使用範囲の求め方が変わる
+    "max_total_cells",
 )
 
 # 省かれる情報の種類と、その説明
@@ -223,7 +224,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
         if outside:
             errors.append(f"出力範囲に入っていない値がある: {_list(outside)}")
 
-    hidden = _hidden_cells(original, area)
+    is_hidden = _hidden_checker(original)
     is_excluded = opts["hidden_policy"] == "exclude"
     hidden_values: List[Tuple[int, int]] = []
     image_links: List[str] = []
@@ -240,7 +241,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
                 value = inside.get(corner) if spread else None
                 if not link and spread and corner[0] >= top and corner[1] >= left:
                     link = original.links.get(corner)
-            if cell in hidden:
+            if is_hidden(cell):
                 if value is not None and value.text.strip() and corner in (None, cell):
                     hidden_values.append(cell)
                 if is_excluded:
@@ -293,7 +294,7 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
 
     expected_formulas = {} if opts["value_mode"] != "both" else {
         cell: v.formula for cell, v in inside.items()
-        if v.formula and not (is_excluded and cell in hidden) and original.merged.get(cell, cell) == cell}
+        if v.formula and not (is_excluded and is_hidden(cell)) and original.merged.get(cell, cell) == cell}
     if rows is not None:
         errors += _formula_errors(formula_lines(expected_formulas, area), list(formulas))
 
@@ -304,12 +305,12 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
     if original.is_hidden:
         notes.append("シートが非表示に設定されていること（値は出力している）")
     escaped = [cell for cell, v in sorted(inside.items())
-               if v.kind == "string" and _ESCAPED_CHARACTER.search(v.text) and not (is_excluded and cell in hidden)]
+               if v.kind == "string" and _ESCAPED_CHARACTER.search(v.text) and not (is_excluded and is_hidden(cell))]
     if escaped:
         notes.append(f"改行などを表す `_x000D_` の形の文字をそのまま出力しているセル{len(escaped)}個"
                      f"（Excelの画面には表示されない）: {_list(escaped)}")
     raised = [f"{a1_from_rc(*cell)}の" + "".join(f"「{shorten_text(text)}」（{kind}）" for text, kind in v.raised)
-              for cell, v in sorted(inside.items()) if v.raised and not (is_excluded and cell in hidden)]
+              for cell, v in sorted(inside.items()) if v.raised and not (is_excluded and is_hidden(cell))]
     if raised:
         rest = len(raised) - _MAX_LISTED
         notes.append(f"上付きと下付きの書式{len(raised)}個（値は普通の文字で出力している）: {'、'.join(raised[:_MAX_LISTED])}"
@@ -364,18 +365,18 @@ def _formula_errors(expected: List[str], actual: List[str]) -> List[str]:
     return errors or ["数式の一覧の件数、並び、または左上のセルの番地が違う"]
 
 
-def _hidden_cells(original: OriginalSheet, area: Area) -> Set[Tuple[int, int]]:
-    """空にして出力するセル。結合範囲の左上は、範囲がすべて隠れている場合だけ含む。"""
-    top, left, bottom, right = area
-    hidden = {(r, c) for r in range(top, bottom + 1) for c in range(left, right + 1)
-              if r in original.hidden_rows or c in original.hidden_columns}
+def _hidden_checker(original: OriginalSheet) -> Callable[[Tuple[int, int]], bool]:
+    """空にして出力するセルかを判定する関数。結合範囲の左上は、範囲がすべて隠れている場合だけ空にする。
+
+    範囲のセルをすべて並べると、出力しなかった巨大なシートの照合でメモリを使い切るため、1つずつ判定する。
+    """
     merged: Dict[Tuple[int, int], List[Tuple[int, int]]] = {}
-    for cell, corner in original.merged.items():
-        merged.setdefault(corner, []).append(cell)
-    for corner, cells in merged.items():
-        if not ({r for r, _ in cells} <= original.hidden_rows or {c for _, c in cells} <= original.hidden_columns):
-            hidden.discard(corner)
-    return hidden
+    if original.hidden_rows or original.hidden_columns:
+        for cell, corner in original.merged.items():
+            merged.setdefault(corner, []).append(cell)
+    visible = {corner for corner, cells in merged.items()
+               if not ({r for r, _ in cells} <= original.hidden_rows or {c for _, c in cells} <= original.hidden_columns)}
+    return lambda cell: cell not in visible and (cell[0] in original.hidden_rows or cell[1] in original.hidden_columns)
 
 
 def _list(cells) -> str:
@@ -495,7 +496,7 @@ def append_verification_metadata(csv_md_path: str, excel_path: str, areas: Dict[
 # ----------------------------------------------------------------------
 
 def _expected_areas(excel_path: str, opts: Dict[str, Any]) -> Dict[str, Area]:
-    workbook = load_workbook_safe(excel_path, read_only=opts["read_only"])
+    workbook = load_workbook_safe(excel_path, read_only=opts["read_only"], max_cells=opts["max_total_cells"])
     areas = {}
     with OriginalWorkbook(excel_path) as original:
         for number, name in enumerate(workbook.sheetnames, start=1):

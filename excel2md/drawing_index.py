@@ -16,8 +16,9 @@
 import posixpath
 import re
 import zipfile
-import xml.etree.ElementTree as ET
 from typing import Dict, Optional
+
+from defusedxml.ElementTree import fromstring
 
 from .output import warn
 
@@ -100,7 +101,7 @@ class WorkbookDrawingIndex:
         z = self._zip
 
         # 1. シート名 → rId (workbook.xml)
-        wb_root = ET.fromstring(z.read("xl/workbook.xml"))
+        wb_root = fromstring(z.read("xl/workbook.xml"))
         rid_by_sheet = {}
         for sheet in wb_root.findall(".//main:sheet", _NS_MAIN):
             name = sheet.get("name")
@@ -109,7 +110,7 @@ class WorkbookDrawingIndex:
                 rid_by_sheet[name] = r_id
 
         # 2. rId → シートファイル番号 (workbook.xml.rels; 例: worksheets/sheet3.xml → "3")
-        rels_root = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+        rels_root = fromstring(z.read("xl/_rels/workbook.xml.rels"))
         sheet_id_by_rid = {}
         for rel in rels_root.findall(".//r:Relationship", _NS_PKG_REL):
             match = re.search(r"sheet(\d+)\.xml", rel.get("Target") or "")
@@ -128,7 +129,7 @@ class WorkbookDrawingIndex:
             if sheet_rel_path not in self._names:
                 continue
             try:
-                sheet_rels_root = ET.fromstring(z.read(sheet_rel_path))
+                sheet_rels_root = fromstring(z.read(sheet_rel_path))
             except Exception as e:
                 warn(f"Failed to parse relationship file '{sheet_rel_path}': {e}")
                 continue
@@ -150,7 +151,7 @@ class WorkbookDrawingIndex:
             if drawing_rels_path not in self._names:
                 continue
             try:
-                drawing_rels_root = ET.fromstring(z.read(drawing_rels_path))
+                drawing_rels_root = fromstring(z.read(drawing_rels_path))
             except Exception as e:
                 warn(f"Failed to parse drawing rels '{drawing_rels_path}': {e}")
                 continue

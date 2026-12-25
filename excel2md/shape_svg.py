@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 from openpyxl.styles.colors import COLOR_INDEX
 
 from .cell_grid import CellGrid
@@ -187,8 +189,8 @@ class _Colors:
     def __init__(self, theme_xml):
         self._theme = dict(_DEFAULT_THEME)
         try:
-            scheme = ET.fromstring(theme_xml).find(".//a:clrScheme", NS) if theme_xml else None
-        except ET.ParseError:
+            scheme = fromstring(theme_xml).find(".//a:clrScheme", NS) if theme_xml else None
+        except (ET.ParseError, DefusedXmlException):
             scheme = None
         for entry in scheme if scheme is not None else ():
             for color in entry:
@@ -617,7 +619,7 @@ def build_shape_svg(drawing_xml: bytes, ws, areas, opts) -> Optional[str]:
     Args:
         areas: 印刷領域。1から始まる (最小行, 最小列, 最大行, 最大列)
     """
-    root = ET.fromstring(drawing_xml)
+    root = fromstring(drawing_xml)
     found = list(iter_shapes(root, ("sp", "cxnSp", "pic", "graphicFrame"), skip_hidden=True))
     if not any(f[0].tag.endswith(("}sp", "}cxnSp")) for f in found):
         return None

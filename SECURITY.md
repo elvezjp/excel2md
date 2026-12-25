@@ -95,7 +95,8 @@ excel2md includes the following security measures:
 - Does not save changes back to input workbooks
 - Uses `data_only=True` to read cached formula results instead of formula expressions
 - Provides `--read-only` for openpyxl read-only loading when preferred
-- Limits cell processing with the `max_cells_per_table` option
+- Refuses workbooks whose XML declares entities (using `defusedxml`), so that XML that becomes huge when expanded cannot exhaust memory
+- Limits the number of cells converted in a workbook to 5 million by default (`--max-total-cells`). Empty cells count, and sheets beyond the limit are not converted. A workbook is not opened if the cells covered by merged cells and hyperlinks add up to more than the limit
 - Sanitizes Markdown output to prevent injection attacks
 
 ### Output Security
@@ -113,6 +114,7 @@ When using generated Markdown files, be aware that:
 This project depends on:
 
 - `openpyxl >= 3.1.5`: Excel file processing
+- `defusedxml >= 0.7.1`: refuses XML that declares entities. openpyxl also uses it when it is installed
 - `PyYAML` (optional): loaded only when `excel2md-verify --config` is used. It is not installed by default
 
 We monitor security advisories for these dependencies and update as needed. Dependabot alerts are remediated via dependency update / PR; if only a dependency package version needs updating, the tool version is not bumped.
@@ -132,7 +134,7 @@ Recommendations when using excel2md:
 
 1. **Macro detection**: excel2md does not execute macros but does not warn about their presence
 2. **External links**: External links in Excel files are processed but not validated
-3. **File size**: Very large files may cause memory issues. Use `max_cells_per_table` to limit
+3. **File size**: Very large files may cause memory issues. Lower `--max-total-cells` to limit the number of cells converted. The size of the file, and its size after decompression, are not limited; process untrusted files in an environment with a memory limit
 4. **Formula handling**: Formulas are displayed as values. Complex formulas are not validated
 
 ## Security Updates

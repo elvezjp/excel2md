@@ -27,6 +27,7 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
+    "defusedxml>=0.7.1",
     "openpyxl>=3.1.5",
 ]
 

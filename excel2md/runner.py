@@ -11,8 +11,9 @@ from openpyxl.chartsheet import Chartsheet
 
 from . import __version__ as VERSION
 from .config import ConversionConfig
+from .exceptions import ExcelConversionError
 from .output import warn, info
-from .workbook_loader import bounding_area, load_workbook_safe, get_print_areas
+from .workbook_loader import bounding_area, cell_count, load_workbook_safe, get_print_areas
 from .drawing_index import WorkbookDrawingIndex
 from .mermaid_generator import _v14_extract_shapes_to_mermaid
 from .table_detection import build_merged_lookup, grid_to_tables, union_rects
@@ -40,7 +41,8 @@ def run(input_path: str, output_path: Optional[str], args):
     config = args if isinstance(args, ConversionConfig) else ConversionConfig.from_args(args)
 
     # ワークブック読み込み
-    wb = load_workbook_safe(input_path, read_only=config.read_only, data_only=config.value_mode != "formula")
+    wb = load_workbook_safe(input_path, read_only=config.read_only, data_only=config.value_mode != "formula",
+                            max_cells=config.max_total_cells)
     sheets = wb.sheetnames
 
     split_by_sheet = config.split_by_sheet
@@ -79,6 +81,8 @@ def run(input_path: str, output_path: Optional[str], args):
     csv_basename = Path(input_path).stem
     csv_markdown_data = {}
     chart_sheets: List[str] = []  # グラフだけのため変換しないシート
+    oversized_sheets: List[str] = []  # セルが多すぎるため変換しないシート
+    total_cells = 0  # 変換するセルの数の合計
     csv_areas = {}  # 出力するはずのシートと範囲（検証用）
 
     # CSV Markdown出力が有効な場合、通常Markdownは最終的に出力されず破棄されるため、
@@ -171,6 +175,19 @@ def run(input_path: str, output_path: Optional[str], args):
             if areas and not emit_normal_md:
                 # CSV Markdownでは、複数の印刷領域を外接矩形として1つのCSVにまとめる (仕様 §3.2.1)
                 areas = [bounding_area(areas)]
+
+            # 空のセルも1つずつ出力するため、離れたセルが1つあるだけで、小さなファイルでもメモリを使い切る
+            count = cell_count(areas)
+            if opts["max_total_cells"] and total_cells + count > opts["max_total_cells"]:
+                warn(f"Sheet '{sname}' has {count} cells including empty ones, which exceeds --max-total-cells "
+                     f"({opts['max_total_cells']} per workbook); skipping. Set a print area or raise the limit to convert it")
+                oversized_sheets.append(sname)
+                if emit_normal_md:
+                    current_md_lines.append("（セルが多すぎるため、変換していません。上限は --max-total-cells で変更できます）\n\n---\n")
+                else:
+                    csv_areas[sname] = areas[0]
+                continue
+            total_cells += count
 
             # shapes検出モード時のMermaid生成
             # 通常Markdown用とCSV Markdown用で同一の結果になるため、シートごとに
@@ -363,7 +380,8 @@ def run(input_path: str, output_path: Optional[str], args):
                             f"{output_basename}_{split_file_names[sname]}",
                             opts, csv_output_dir or str(output_dir),
                             source_path=input_path, expected_areas={sname: csv_areas[sname]},
-                            chart_sheets=chart_sheets, not_converted=not_converted
+                            chart_sheets=chart_sheets, not_converted=not_converted,
+                            oversized_sheets=oversized_sheets
                         )
                         if csv_file:
                             output_files.append(csv_file)
@@ -373,11 +391,16 @@ def run(input_path: str, output_path: Optional[str], args):
                     # 通常モード: 単一ファイルに全シート出力
                     csv_file = write_csv_markdown(wb, csv_markdown_data, csv_basename, opts, csv_output_dir,
                                                   source_path=input_path, expected_areas=csv_areas,
-                                                  chart_sheets=chart_sheets, not_converted=not_converted)
+                                                  chart_sheets=chart_sheets, not_converted=not_converted,
+                                                  oversized_sheets=oversized_sheets)
                     return csv_file or "CSV markdown output completed"
             except Exception as e:
                 warn(f"CSV markdown output failed: {e}")
                 return None
+        elif oversized_sheets:
+            # 書き出すファイルがないため、出力に書く代わりにエラーで知らせる
+            raise ExcelConversionError(
+                f"No sheet was converted: {', '.join(oversized_sheets)} exceeds --max-total-cells ({opts['max_total_cells']})")
         else:
             warn("No CSV data to output")
             return None
