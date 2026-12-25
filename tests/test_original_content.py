@@ -142,6 +142,12 @@ def test_image_cell_is_not_reported_as_a_mismatch(book, convert):
     path = book({"A1": "1,234"})
     add_picture(path, at(0, 0))
     assert convert(path, numeric_thousand_sep="remove")[0][0].startswith('"![1,234](')
+    path = book({"A1": 20260401})
+    workbook = openpyxl.load_workbook(path)
+    workbook.active["A1"].number_format = "yyyy/m/d"
+    workbook.save(path)
+    add_picture(path, at(0, 0))
+    assert "![20260401](" in convert(path)[0][0]
     path = book({"A1": "ロゴ", "C1": "x"})
     workbook = openpyxl.load_workbook(path)
     workbook.active.merge_cells("A1:B1")
@@ -227,6 +233,17 @@ def test_links_work_in_standard_markdown(book, tmp_path, mode, expected):
     result = convert_to_markdown(str(path), csv_markdown_enabled=False, output_path=str(tmp_path / "o.md"),
                                  hyperlink_mode=mode)
     assert f"| {expected} |" in result["markdown"]
+
+
+@pytest.mark.parametrize("mode,expected", [
+    ("inline", r"[仕様]('a\|b'!A1)"), ("inline_plain", r"仕様 (→'a\|b'!A1)"), ("both", r"[仕様]('a\|b'!A1)"),
+])
+def test_link_inside_the_book_does_not_split_the_row(book, tmp_path, mode, expected):
+    path = book({"A1": "項目", "B1": "型", "A2": "仕様", "B2": "b"}, [(SHEET, "<pageMargins", '<hyperlinks><hyperlink '
+                'ref="A2" location="\'a|b\'!A1"/></hyperlinks><pageMargins')])
+    result = convert_to_markdown(str(path), csv_markdown_enabled=False, output_path=str(tmp_path / "o.md"),
+                                 hyperlink_mode=mode)
+    assert f"| {expected} | b |" in result["markdown"]
 
 
 def test_merge_policy_warn(book, capsys):
