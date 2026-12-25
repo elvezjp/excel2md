@@ -6,7 +6,7 @@
 
 from typing import Dict, List, Set, Tuple
 
-from .cell_utils import md_escape, cell_display_value, cell_is_empty, hyperlink_info, is_valid_url, normalize_numeric_text, has_border
+from .cell_utils import md_escape, cell_display_value, cell_is_empty, hyperlink_info, is_unsafe_link, is_valid_url, normalize_numeric_text, has_border
 from .output import warn
 from .workbook_loader import a1_from_rc
 from .mermaid_generator import is_flow_table, build_mermaid
@@ -235,31 +235,42 @@ def extract_table(ws, table, opts, footnotes, footnote_index_start, merged_looku
 
             hl = hyperlink_info(cell)
             if hl:
-                disp = text if text else (hl.get("display") or "")
-                if hl.get("target"):
-                    link = hl["target"]
+                # リンクの記法まで打ち消さないよう、表示する文字だけをエスケープする
+                level = opts["markdown_escape_level"]
+                text = disp = md_escape(text if text else (hl.get("display") or ""), level)
+                if is_unsafe_link(hl.get("url") or hl.get("location")):
+                    warn(f"Invalid URL detected at {a1_from_rc(R,C)}: {hl.get('url') or hl['location']} (only the text is written)")
+                    if opts["hyperlink_mode"] in ("footnote", "both"):
+                        n = footnote_index_start + len(note_refs)
+                        note_refs.append((n, "不正URL"))
+                        text = f"{disp}[^{n}]"
+                elif hl.get("target"):
+                    link = hl["url"]
                     if not is_valid_url(link):
                         warn(f"Invalid URL detected at {a1_from_rc(R,C)}: {link}")
+                    shown = link.replace("|", r"\|")
                     if opts["hyperlink_mode"] in ("inline", "both"):
-                        text = f"[{disp}]({link})"
+                        text = f"[{disp}]({shown})"
                     elif opts["hyperlink_mode"] == "inline_plain":
-                        text = f"{disp} ({link})"
+                        text = f"{disp} ({shown})"
                     if opts["hyperlink_mode"] in ("footnote", "both"):
                         n = footnote_index_start + len(note_refs)
                         note_refs.append((n, link))
                         text = f"{text}[^{n}]"
                 elif hl.get("location"):
                     loc = hl["location"]
+                    shown = loc.replace("|", r"\|")
                     if opts["hyperlink_mode"] in ("inline", "both"):
-                        text = f"[{disp}]({loc})"
+                        text = f"[{disp}]({shown})"
                     elif opts["hyperlink_mode"] == "inline_plain":
-                        text = f"{disp} (→{loc})"
+                        text = f"{disp} (→{shown})"
                     elif opts["hyperlink_mode"] in ("footnote", "both"):
                         n = footnote_index_start + len(note_refs)
                         note_refs.append((n, loc))
                         text = f"{disp}[^{n}]"
 
-            text = md_escape(text, opts["markdown_escape_level"])
+            else:
+                text = md_escape(text, opts["markdown_escape_level"])
             row_vals.append(text)
         md_rows.append(row_vals)
     return md_rows, note_refs, False, table_title

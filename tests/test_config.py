@@ -31,6 +31,7 @@ from excel2md.cli import build_argparser
 def _build_opts_dict_inline(args):
     return {
         "no_print_area_mode": args.no_print_area_mode,
+        "read_only": args.read_only,
         "value_mode": args.value_mode,
         "merge_policy": args.merge_policy,
         "hyperlink_mode": args.hyperlink_mode,
@@ -61,6 +62,7 @@ def _build_opts_dict_inline(args):
         "mermaid_dedupe_edges": getattr(args, "mermaid_dedupe_edges", True),
         "mermaid_node_id_policy": getattr(args, "mermaid_node_id_policy", "auto"),
         "mermaid_group_column_behavior": getattr(args, "mermaid_group_column_behavior", "subgraph"),
+        "mermaid_shape_positions": getattr(args, "mermaid_shape_positions", False),
         "mermaid_columns": (lambda s: {
             "from": (s.split(",")[0].strip() if len(s.split(",")) > 0 else "From"),
             "to": (s.split(",")[1].strip() if len(s.split(",")) > 1 else "To"),
@@ -81,7 +83,10 @@ def _build_opts_dict_inline(args):
         "csv_markdown_enabled": getattr(args, "csv_markdown_enabled", True),
         "csv_include_metadata": getattr(args, "csv_include_metadata", True),
         "csv_include_description": getattr(args, "csv_include_description", True),
+        "csv_front_matter": getattr(args, "csv_front_matter", False),
         "image_extraction": getattr(args, "image_extraction", True),
+        "excel_number_format": getattr(args, "excel_number_format", False),
+        "shape_svg": getattr(args, "shape_svg", False),
     }
 
 

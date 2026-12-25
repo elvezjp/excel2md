@@ -4,8 +4,17 @@
 仕様書参照: §5 セル・テーブル処理規則
 """
 
+import datetime
+import html
 import re
 import unicodedata
+from decimal import Decimal
+from typing import Any, Dict, Optional
+
+from openpyxl.utils.datetime import WINDOWS_EPOCH
+from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
+
+from .number_format import JAPANESE_BUILTIN_FORMATS, DisplayText, display_text, serial_to_date
 
 MD_RESERVED_SAFE = r"\\|\||\*|_|~|#|>|\[|\]|\(|\)|\{|\}|\+|\-|\.|!|`"
 MD_ESCAPE_RE = re.compile(MD_RESERVED_SAFE)
@@ -45,14 +54,11 @@ CONTROL_REMOVE_RANGES = [
 ]
 
 
+_CONTROL_REMOVE_RE = re.compile("[" + "".join(f"{chr(lo)}-{chr(hi)}" for lo, hi in CONTROL_REMOVE_RANGES) + "]")
+
+
 def remove_control_chars(text: str) -> str:
-    out = []
-    for ch in text:
-        code = ord(ch)
-        if any(lo <= code <= hi for lo, hi in CONTROL_REMOVE_RANGES):
-            continue
-        out.append(ch)
-    return "".join(out)
+    return _CONTROL_REMOVE_RE.sub("", text)
 
 
 def is_whitespace_only(s: str) -> bool:
@@ -175,25 +181,99 @@ def excel_is_date(cell) -> bool:
         return False
 
 
+def format_date(value, opts) -> str:
+    """Format a date or datetime with the configured date format."""
+    pyfmt = opts.get("date_format_override") or opts.get("date_default_format", "YYYY-MM-DD")
+    # Simple tokens: map to strftime
+    fmt_map = {
+        "YYYY": "%Y", "MM": "%m", "DD": "%d",
+        "HH": "%H", "mm": "%M", "ss": "%S",
+    }
+    for k, f in fmt_map.items():
+        pyfmt = pyfmt.replace(k, f)
+    return value.strftime(pyfmt)
+
+
+def normalize_text(text: str, opts) -> str:
+    """Normalize Unicode, control characters and surrounding whitespace."""
+    text = remove_control_chars(unicodedata.normalize("NFC", text))
+    return text.strip() if opts.get("strip_whitespace", True) else text
+
+
+def format_as_excel(value: Any, number_format: str, opts: Dict[str, Any], epoch=WINDOWS_EPOCH) -> Optional[DisplayText]:
+    """Text of the value as Excel displays it. None means the value is written as usual."""
+    if isinstance(value, bool):
+        return DisplayText(str(value).upper(), True)
+    if opts.get("date_format_override") and (
+            isinstance(value, (datetime.datetime, datetime.date))
+            or serial_to_date(value, number_format, epoch) is not None):
+        # The format given by the user takes precedence. This includes the dates openpyxl
+        # leaves as numbers (Japanese built-in formats, weekdays), which are written as dates
+        return None
+    japanese = str(opts.get("locale", "ja-JP")).lower().startswith("ja")
+    shown = display_text(value, number_format, epoch, japanese)
+    if shown is None and isinstance(value, datetime.datetime) and value.time() != datetime.time():
+        # Unsupported format: never drop the time of day
+        date = format_date(datetime.datetime.combine(value, datetime.time()), opts)
+        if format_date(value, opts) == date:
+            return DisplayText(f"{date} {value:%H:%M:%S}", True)
+    if shown is None and isinstance(value, float) and "e-" in str(value):
+        # Excel writes small numbers without an exponent when they fit in 11 characters
+        text = format(Decimal(str(value)), "f")
+        if len(text.lstrip("-")) <= 11:
+            return DisplayText(text, True)
+    return shown
+
+
+def number_format_of(cell) -> str:
+    """Number format code, including the Japanese built-in dates that openpyxl reports as General."""
+    code = cell.number_format
+    if code == "General":
+        style = cell.style_array if hasattr(cell, "style_array") else cell._style  # read_only のセルは前者
+        code = JAPANESE_BUILTIN_FORMATS.get(style.numFmtId, code)
+    return code
+
+
+def data_table_formula(attributes: Dict[str, Any]) -> str:
+    """データテーブル (What-If分析) の数式。Excelが表示する形にする。"""
+    first, second = attributes.get("r1") or "", attributes.get("r2") or ""
+    if attributes.get("dt2D") in ("1", "true"):
+        return f"=TABLE({first},{second})"
+    return f"=TABLE({first},)" if attributes.get("dtr") in ("1", "true") else f"=TABLE(,{first})"
+
+
+def formula_text(value: Any) -> str:
+    """数式のセルの値を文字にする。"""
+    if isinstance(value, ArrayFormula):
+        return value.text or ""
+    if isinstance(value, DataTableFormula):
+        return data_table_formula(vars(value))
+    return str(value)
+
+
 def format_value(cell, opts) -> str:
     """Display value with basic formatting."""
     v = cell.value
     if v is None:
         return ""
+    if cell.data_type == "f":
+        return formula_text(v)
+    if cell.data_type == "e" and v == "#VALUE!":
+        restored = _number_replaced_while_loading(cell)
+        if restored is not None:
+            return str(restored)
+    if opts.get("excel_number_format", False) and cell.data_type != "e":
+        shown = format_as_excel(v, number_format_of(cell), opts, cell.parent.parent.epoch)
+        if shown is not None:
+            return shown.text
     # Dates
+    if opts.get("detect_dates", True) and cell.data_type == "n":
+        date = serial_to_date(v, number_format_of(cell), cell.parent.parent.epoch)
+        if date is not None:
+            return format_date(date, opts) if isinstance(date, datetime.datetime) else str(date)
     if opts.get("detect_dates", True) and excel_is_date(cell):
-        import datetime as _dt
-        if isinstance(v, (_dt.datetime, _dt.date)):
-            fmt = opts.get("date_format_override") or opts.get("date_default_format", "YYYY-MM-DD")
-            # Simple tokens: map to strftime
-            fmt_map = {
-                "YYYY": "%Y", "MM": "%m", "DD": "%d",
-                "HH": "%H", "mm": "%M", "ss": "%S",
-            }
-            pyfmt = fmt
-            for k, f in fmt_map.items():
-                pyfmt = pyfmt.replace(k, f)
-            return v.strftime(pyfmt)
+        if isinstance(v, (datetime.datetime, datetime.date)):
+            return format_date(v, opts)
     # Strings
     if isinstance(v, str):
         return v
@@ -202,14 +282,43 @@ def format_value(cell, opts) -> str:
     return s
 
 
+def _number_replaced_while_loading(cell):
+    """--read-only で、openpyxl が #VALUE! に置き換えた、日付の形式の大きな数値。なければ None。
+
+    読み取り専用のセルは書き換えられないため、workbook_loader._restore_replaced_values() の代わりに、
+    値を使うときに原本から読む。
+    """
+    workbook = cell.parent.parent
+    source = getattr(workbook, "_excel2md_source", None)
+    if source is None:
+        return None
+    from .original_cells import OriginalWorkbook
+    cache = workbook.__dict__.setdefault("_excel2md_original_values", {})
+    title = cell.parent.title
+    if title not in cache:
+        try:
+            with OriginalWorkbook(source) as original:
+                cache[title] = original.sheet(title).values
+        except Exception:
+            cache[title] = {}
+    value = cache[title].get((cell.row, cell.column))
+    if value is None or value.kind != "date" or value.is_iso:
+        return None
+    number = float(value.text)
+    return int(number) if number.is_integer() else number
+
+
 def cell_display_value(cell, opts) -> str:
     text = format_value(cell, opts)
     if isinstance(text, str):
-        text = unicodedata.normalize("NFC", text)
-        text = remove_control_chars(text)
-        if opts["strip_whitespace"]:
-            text = text.strip()
+        text = normalize_text(text, opts)
     return "" if text is None else str(text)
+
+
+def shorten_text(text: str, limit: int = 40) -> str:
+    """1行にまとめ、長い文字を省いて引用用にする。"""
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit] + "…"
 
 
 def cell_is_empty(cell, opts) -> bool:
@@ -268,11 +377,23 @@ def hyperlink_info(cell):
     target = getattr(hl, "target", None)
     location = getattr(hl, "location", None)
     display = getattr(hl, "display", None)
-    return {"target": target, "location": location, "display": display}
+    # Excelは https://example.com/p#sec2 を # の前後に分けて保存する
+    url = f"{target}#{location}" if target and location else target
+    return {"target": target, "location": location, "display": display, "url": url}
 
 
 def is_valid_url(target: str) -> bool:
     return bool(re.match(r"^(https?://|mailto:|file://|/|\.{1,2}/)", target or ""))
+
+def is_unsafe_link(link: str) -> bool:
+    """開くとスクリプトなどが動くリンク先か (仕様書参照: spec_appendix.md §B.4)。
+
+    `java&#115;cript:` や `java\\script:` のように、Markdownやブラウザーが読み替える書き方も
+    見つける。`https://a)[x](javascript:…)` のように、リンクの記法を途中に含むものも対象とする。
+    """
+    text = re.sub(r"[\x00-\x20\x7f-\xa0\\]", "", html.unescape(link or ""))
+    return bool(re.search(r"(?:^|\]\(|\]:|<)<?(?:javascript|vbscript|data):", text, re.I))
+
 
 def has_border(cell):
     """Check if cell has any border lines.

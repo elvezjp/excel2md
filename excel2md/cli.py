@@ -17,7 +17,8 @@ def build_argparser():
     p.add_argument("-o", "--output", help="Path to output .md file")
     # Spec defaults
     p.add_argument("--no-print-area-mode", choices=["used_range","entire_sheet_range","skip_sheet"], default="used_range")
-    p.add_argument("--value-mode", choices=["display","formula","both"], default="display")
+    p.add_argument("--value-mode", choices=["display","formula","both"], default="display",
+                   help="What to write for formula cells: display = results, formula = formulas, both = results in the CSV and a list of formulas after it")
     p.add_argument("--merge-policy", choices=["expand","repeat","warn","top_left_only"], default="top_left_only")
     p.add_argument("--hyperlink-mode", choices=["inline","inline_plain","footnote","both","text_only"], default="footnote")
     p.add_argument("--header-detection", choices=["none","first_row","heuristic"], default="first_row")
@@ -31,6 +32,8 @@ def build_argparser():
     p.add_argument("--no-mermaid-dedupe-edges", dest="mermaid_dedupe_edges", action="store_false")
     p.add_argument("--mermaid-node-id-policy", choices=["auto","shape_id","explicit"], default="auto")
     p.add_argument("--mermaid-group-column-behavior", choices=["subgraph","ignore"], default="subgraph")
+    p.add_argument("--mermaid-shape-positions", action="store_true", default=False,
+                   help="Describe shape positions (cell ranges, callout targets, colors) after the Mermaid block")
     p.add_argument("--mermaid-columns", default="From,To,Label,Group,Note")
     p.add_argument("--mermaid-heuristic-min-rows", type=int, default=3)
     p.add_argument("--mermaid-heuristic-arrow-ratio", type=float, default=0.3)
@@ -39,7 +42,8 @@ def build_argparser():
     p.add_argument("--dispatch-skip-code-and-mermaid-on-fallback", action="store_true", default=True)
     p.add_argument("--no-dispatch-skip-code-and-mermaid-on-fallback", dest="dispatch_skip_code_and_mermaid_on_fallback", action="store_false")
 
-    p.add_argument("--hidden-policy", choices=["ignore","include","exclude"], default="ignore")
+    p.add_argument("--hidden-policy", choices=["ignore","include","exclude"], default="ignore",
+                   help="Hidden rows and columns: ignore / include = write their values, exclude = leave their cells empty")
     p.add_argument("--strip-whitespace", action="store_true", default=True)
     p.add_argument("--no-strip-whitespace", dest="strip_whitespace", action="store_false")
     p.add_argument("--escape-pipes", action="store_true", default=True)
@@ -60,6 +64,8 @@ def build_argparser():
     p.add_argument("--markdown-escape-level", choices=["safe","minimal","aggressive"], default="safe")
     p.add_argument("--read-only", action="store_true", help="Use openpyxl read_only=True (styles may be limited)")
     p.add_argument("--prefer-excel-display", action="store_true", default=True, help="Prefer Excel displayed value over formatted output when possible")
+    p.add_argument("--excel-number-format", action="store_true", default=False,
+                   help="Write numbers, dates and times as Excel displays them (number format, time of day)")
 
     # CSV Markdown output options
     p.add_argument("--csv-output-dir", default=None, help="CSV markdown output directory (default: same as input file)")
@@ -73,10 +79,14 @@ def build_argparser():
     p.add_argument("--no-csv-include-metadata", dest="csv_include_metadata", action="store_false")
     p.add_argument("--csv-include-description", action="store_true", default=True, help="Include description section in CSV markdown output (default: True)")
     p.add_argument("--no-csv-include-description", dest="csv_include_description", action="store_false")
+    p.add_argument("--csv-front-matter", action="store_true", default=False, help="Write the source file, its hash, sheet ranges, version, time and verification result as YAML at the top of CSV markdown output")
 
     # Image extraction options
     p.add_argument("--image-extraction", action="store_true", default=True, help="Enable image extraction from Excel (default: True)")
     p.add_argument("--no-image-extraction", dest="image_extraction", action="store_false")
+
+    # Shape SVG options
+    p.add_argument("--shape-svg", action="store_true", default=False, help="Write an SVG per sheet drawing the shapes and nearby cells, for people to check against the original Excel file")
 
     # Sheet output options
     p.add_argument("--split-by-sheet", action="store_true", default=False, help="Split output by sheet (generate separate file for each sheet)")

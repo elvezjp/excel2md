@@ -61,6 +61,7 @@ class ConversionConfig:
     locale: str = "ja-JP"
     markdown_escape_level: str = "safe"             # safe / minimal / aggressive
     prefer_excel_display: bool = True
+    excel_number_format: bool = False             # Excelの表示形式どおりに出力する (付録C.8)
 
     # ----- Mermaid -----
     mermaid_enabled: bool = False
@@ -71,6 +72,7 @@ class ConversionConfig:
     mermaid_dedupe_edges: bool = True
     mermaid_node_id_policy: str = "auto"
     mermaid_group_column_behavior: str = "subgraph"
+    mermaid_shape_positions: bool = False
     mermaid_columns: str = "From,To,Label,Group,Note"  # CSV string; expanded to dict in to_opts_dict()
     mermaid_heuristic_min_rows: int = 3
     mermaid_heuristic_arrow_ratio: float = 0.3
@@ -85,9 +87,13 @@ class ConversionConfig:
     csv_markdown_enabled: bool = True
     csv_include_metadata: bool = True
     csv_include_description: bool = True
+    csv_front_matter: bool = False                # 出所と照合の結果を、先頭にYAMLで書く (付録C.11)
 
     # ----- Image extraction -----
     image_extraction: bool = True
+
+    # ----- Shape SVG -----
+    shape_svg: bool = False
 
     # =============================================================
     # Factories / converters
@@ -119,6 +125,7 @@ class ConversionConfig:
         """
         return {
             "no_print_area_mode": self.no_print_area_mode,
+            "read_only": self.read_only,
             "value_mode": self.value_mode,
             "merge_policy": self.merge_policy,
             "hyperlink_mode": self.hyperlink_mode,
@@ -149,6 +156,7 @@ class ConversionConfig:
             "mermaid_dedupe_edges": self.mermaid_dedupe_edges,
             "mermaid_node_id_policy": self.mermaid_node_id_policy,
             "mermaid_group_column_behavior": self.mermaid_group_column_behavior,
+            "mermaid_shape_positions": self.mermaid_shape_positions,
             "mermaid_columns": self._parse_mermaid_columns(),
             "mermaid_heuristic_min_rows": self.mermaid_heuristic_min_rows,
             "mermaid_heuristic_arrow_ratio": self.mermaid_heuristic_arrow_ratio,
@@ -157,13 +165,16 @@ class ConversionConfig:
             "dispatch_skip_code_and_mermaid_on_fallback": self.dispatch_skip_code_and_mermaid_on_fallback,
             "detect_dates": True,  # runner.run() でハードコードされている
             "prefer_excel_display": self.prefer_excel_display,
+            "excel_number_format": self.excel_number_format,
             "csv_output_dir": self.csv_output_dir,
             "csv_apply_merge_policy": self.csv_apply_merge_policy,
             "csv_normalize_values": self.csv_normalize_values,
             "csv_markdown_enabled": self.csv_markdown_enabled,
             "csv_include_metadata": self.csv_include_metadata,
             "csv_include_description": self.csv_include_description,
+            "csv_front_matter": self.csv_front_matter,
             "image_extraction": self.image_extraction,
+            "shape_svg": self.shape_svg,
         }
 
     def _parse_mermaid_columns(self) -> Dict[str, Optional[str]]:

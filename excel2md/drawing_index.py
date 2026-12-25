@@ -13,6 +13,7 @@
 使い終わったら `close()` する (context manager としても使える)。
 """
 
+import posixpath
 import re
 import zipfile
 import xml.etree.ElementTree as ET
@@ -27,6 +28,11 @@ _NS_MAIN = {
 _NS_PKG_REL = {"r": "http://schemas.openxmlformats.org/package/2006/relationships"}
 _R_ID_ATTR = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 _DRAWING_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"
+
+
+def resolve_target(base_dir: str, target: str) -> str:
+    """リレーションの参照先を ZIP 内のパスにする。"/" で始まる絶対パスで書くツールもある。"""
+    return posixpath.normpath(posixpath.join("/" + base_dir, target)).lstrip("/")
 
 
 class WorkbookDrawingIndex:
@@ -131,10 +137,7 @@ class WorkbookDrawingIndex:
             for rel in sheet_rels_root.findall(".//r:Relationship", _NS_PKG_REL):
                 if rel.get("Type") == _DRAWING_REL_TYPE:
                     target = rel.get("Target") or ""
-                    if target.startswith("../"):
-                        drawing_path = target.replace("../", "xl/")
-                    else:
-                        drawing_path = f"xl/worksheets/{target}"
+                    drawing_path = resolve_target("xl/worksheets", target)
                     break
             if not drawing_path or drawing_path not in self._names:
                 continue
@@ -154,8 +157,4 @@ class WorkbookDrawingIndex:
             for rel in drawing_rels_root.findall(".//r:Relationship", _NS_PKG_REL):
                 if "image" in (rel.get("Type") or "").lower():
                     target = rel.get("Target") or ""
-                    if target.startswith("../"):
-                        image_path = "xl/" + target.replace("../", "")
-                    else:
-                        image_path = target
-                    info["image_rels"][rel.get("Id")] = image_path
+                    info["image_rels"][rel.get("Id")] = resolve_target(drawing_dir, target)

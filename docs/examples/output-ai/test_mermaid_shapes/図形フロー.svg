@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-18 -18.9 402.3 362.9" width="402.3" height="362.9" font-family="Meiryo, 'Hiragino Sans', 'Noto Sans CJK JP', sans-serif" xml:space="preserve">
+<title>図形フロー</title>
+<rect x="-18" y="-18.9" width="402.3" height="362.9" fill="#FFFFFF"/>
+<text x="2" y="15.7" font-size="14.7" fill="#000000" text-anchor="start">図形：</text>
+<text x="2" y="34.4" font-size="14.7" fill="#000000" text-anchor="start">- 矩形（処理）: 「開始」「処理A」「処理B」「終了」</text>
+<text x="2" y="53.1" font-size="14.7" fill="#000000" text-anchor="start">- ひし形（判断）: 「判断」</text>
+<text x="2" y="71.7" font-size="14.7" fill="#000000" text-anchor="start">- コネクタ（矢印）で接続</text>
+<g><title>フローチャート: 処理 1</title><path d="M37.3 96L161.3 96L161.3 121.3L37.3 121.3Z" fill="#4F81BD" stroke="#0C131C" stroke-width="1"/><g><text x="99.3" y="113.8" font-size="14.7" fill="#FFFFFF" text-anchor="middle">開始</text></g></g>
+<g><title>フローチャート: 処理 2</title><path d="M37.3 146.7L161.3 146.7L161.3 172L37.3 172Z" fill="#4F81BD" stroke="#0C131C" stroke-width="1"/><g><text x="99.3" y="164.5" font-size="14.7" fill="#FFFFFF" text-anchor="middle">処理A</text></g></g>
+<g><title>フローチャート: 処理 3</title><path d="M160 240L284 240L284 265.3L160 265.3Z" fill="#4F81BD" stroke="#0C131C" stroke-width="1"/><g><text x="222" y="257.8" font-size="14.7" fill="#FFFFFF" text-anchor="middle">処理B</text></g></g>
+<g><title>フローチャート: 処理 4</title><path d="M37.3 298.7L161.3 298.7L161.3 324L37.3 324Z" fill="#4F81BD" stroke="#0C131C" stroke-width="1"/><g><text x="99.3" y="316.5" font-size="14.7" fill="#FFFFFF" text-anchor="middle">終了</text></g></g>
+<g><title>フローチャート: 判断 5</title><path d="M99.3 184L152 212L99.3 240L46.7 212Z" fill="#4F81BD" stroke="#0C131C" stroke-width="1"/><g><text x="56.3" y="203.5" font-size="14.7" fill="#FFFFFF" text-anchor="start">判断</text></g></g>
+<g><title>直線矢印コネクタ 7</title><path d="M99.3 121.3L99.3 146.7" fill="none" stroke="#4F81BD" stroke-width="1"/><path d="M99.3 146.7L102.9 137.7L95.7 137.7Z" fill="#4F81BD"/></g>
+<g><title>直線矢印コネクタ 8</title><path d="M99.3 172L99.3 184" fill="none" stroke="#4F81BD" stroke-width="1"/><path d="M99.3 184L102.9 175L95.7 175Z" fill="#4F81BD"/></g>
+<g><title>直線矢印コネクタ 11</title><path d="M152 212L222 212L222 240" fill="none" stroke="#4F81BD" stroke-width="1"/><path d="M222 240L225.6 231L218.4 231Z" fill="#4F81BD"/></g>
+<g><title>直線矢印コネクタ 14</title><path d="M99.3 240L99.3 298.7" fill="none" stroke="#4F81BD" stroke-width="1"/><path d="M99.3 298.7L102.9 289.7L95.7 289.7Z" fill="#4F81BD"/></g>
+<g><title>直線矢印コネクタ 17</title><path d="M222 265.3L222 282L99.3 282L99.3 298.7" fill="none" stroke="#4F81BD" stroke-width="1"/><path d="M99.3 298.7L102.9 289.7L95.7 289.7Z" fill="#4F81BD"/></g>
+</svg>

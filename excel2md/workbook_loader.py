@@ -4,25 +4,122 @@
 仕様書参照: §3.1 入力、§4.1 全体処理フロー
 """
 
+import re
+import warnings
+import xml.etree.ElementTree as ET
+import zipfile
+
 from .exceptions import WorkbookOpenError
 from .output import warn, info
 
+_MAX_ROW = 1048576
+_MAX_COL = 16384
+_PRINT_AREA_SEPARATOR = re.compile(r",(?=(?:[^']*'[^']*')*[^']*$)")
+# セル範囲 ($A$1:$C$9、$A$1)、列全体 ($A:$C)、行全体 ($1:$5)
+_PRINT_AREA_RANGE = re.compile(
+    r"\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|(?P<columns>\$?[A-Z]{1,3}:\$?[A-Z]{1,3})|(?P<rows>\$?\d+:\$?\d+)")
 
-def load_workbook_safe(path, read_only=False):
+
+def load_workbook_safe(path, read_only=False, data_only=True):
     try:
         from openpyxl import load_workbook
         # read_only=False で fill 等のスタイル参照を確実化
-        wb = load_workbook(filename=path, read_only=read_only, data_only=True)
-        return wb
+        with warnings.catch_warnings():
+            # 列全体などの印刷領域は _restore_print_areas() で読む
+            warnings.filterwarnings("ignore", message="Print area cannot be set")
+            wb = load_workbook(filename=path, read_only=read_only, data_only=data_only)
     except Exception as e:
         # Issue #36: ライブラリ利用者のプロセスを sys.exit で落とさず、例外で伝播する。
         # CLI 経路では cli.main() がこの例外を catch して exit code 2 に翻訳する。
         raise WorkbookOpenError(f"Failed to open workbook: {e}") from e
+    try:
+        _restore_print_areas(wb, path)
+    except Exception as e:
+        warn(f"Failed to read the print area settings: {e}")
+    if not read_only:
+        try:
+            _restore_replaced_values(wb, path)
+        except Exception as e:
+            warn(f"Failed to restore the values replaced while loading: {e}")
+    else:
+        # 読み取り専用のセルは書き換えられないため、値を使うときに原本から読む (cell_utils.format_value)
+        wb._excel2md_source = path
+    return wb
+
+
+def _restore_replaced_values(wb, path):
+    """openpyxl が別の値に置き換えたセルを、原本の値に戻す。
+
+    日付の形式で、日付にできない大きな数値は #VALUE! に、リンクのある空のセルはリンク先の文字になる。
+    """
+    from openpyxl.styles import is_date_format
+
+    from .original_cells import OriginalWorkbook
+
+    replaced = {}
+    for ws in wb.worksheets:
+        for cell in ws._cells.values():  # iter_rows() は、無かったセルまで作ってしまう
+            link = cell.hyperlink
+            if (cell.data_type == "e" and cell.value == "#VALUE!" and is_date_format(cell.number_format)) or (
+                    link and cell.value and cell.value in (link.target, link.location)):
+                replaced.setdefault(ws.title, []).append(cell)
+    if not replaced:
+        return
+    with OriginalWorkbook(path) as original:
+        for name, cells in replaced.items():
+            values = original.sheet(name).values
+            for cell in cells:
+                value = values.get((cell.row, cell.column))
+                if value is None:
+                    cell.value = None
+                elif cell.data_type == "e" and value.kind == "date" and not value.is_iso:
+                    number = float(value.text)
+                    cell.value = int(number) if number.is_integer() else number
+
+
+def print_area_ranges(print_area: str):
+    """印刷領域の設定をセル範囲のリストにする。数式など、範囲だけで書かれていない設定は None。"""
+    ranges = []
+    for part in _PRINT_AREA_SEPARATOR.split(print_area):
+        match = _PRINT_AREA_RANGE.fullmatch(part.rsplit("!", 1)[-1])
+        if match is None:
+            return None
+        text = match[0].replace("$", "")
+        first, _, last = text.partition(":")
+        if match["columns"]:
+            text = f"{first}1:{last}{_MAX_ROW}"
+        elif match["rows"]:
+            text = f"A{first}:XFD{last}"
+        ranges.append(text)
+    return ranges
+
+
+def _restore_print_areas(wb, path):
+    """openpyxl が読まない印刷領域を設定する (列全体と行全体、read_only のときはすべて)。"""
+    with zipfile.ZipFile(path) as archive:
+        root = ET.fromstring(archive.read("xl/workbook.xml"))
+    names = [sheet.get("name") for sheet in root.iterfind("{*}sheets/{*}sheet")]
+    for defined in root.iterfind("{*}definedNames/{*}definedName"):
+        if defined.get("name") != "_xlnm.Print_Area" or defined.get("localSheetId") is None or not defined.text:
+            continue
+        ws = wb[names[int(defined.get("localSheetId"))]]
+        if getattr(ws, "print_area", None):
+            continue
+        ranges = print_area_ranges(defined.text)
+        if ranges is None:
+            warn(f"Print area '{defined.text}' of sheet '{ws.title}' cannot be read")
+        else:
+            ws.print_area = ",".join(ranges)
 
 
 def a1_from_rc(r: int, c: int) -> str:
     from openpyxl.utils import get_column_letter
     return f"{get_column_letter(c)}{r}"
+
+
+def csv_origin_note(area) -> str:
+    """CSVがA1から始まらない場合に、番地とCSVの位置を対応させるための説明。"""
+    return "" if tuple(area[:2]) == (1, 1) else f"（CSVの左上は{a1_from_rc(*area[:2])}）"
 
 
 def parse_dimension(ws):
@@ -35,17 +132,40 @@ def parse_dimension(ws):
         return (1, 1, ws.max_row, ws.max_column)
 
 
-def get_print_areas(ws, mode: str):
-    """Get print areas from worksheet, with validation."""
+def bounding_area(areas):
+    """複数の印刷領域の外接矩形。"""
+    min_rows, min_cols, max_rows, max_cols = zip(*areas)
+    return (min(min_rows), min(min_cols), max(max_rows), max(max_cols))
+
+
+# 画像によって出力範囲がこれより広がったら、警告する
+_FAR_IMAGE_ROWS, _FAR_IMAGE_COLUMNS = 200, 50
+
+
+def get_print_areas(ws, mode: str, image_cells=()):
+    """Get print areas from worksheet, with validation.
+
+    Args:
+        ws: Worksheet object
+        mode: Behavior when no print area is set (no_print_area_mode)
+        image_cells: 1-based (row, col) of cells holding images. They count as
+                     part of the sheet, like cells with values.
+    """
     areas = []
-    sheet_max_row = ws.max_row
-    sheet_max_col = ws.max_column
+    image_cells = list(image_cells)
+    if ws.max_row is None or ws.max_column is None:
+        # read_only で、シートの大きさが書かれていないブック
+        ws.calculate_dimension(force=True)
+    # 画像はセルの値が無い場所にも置かれるため、シートの大きさに含める
+    sheet_max_row = max([ws.max_row] + [r for r, _ in image_cells])
+    sheet_max_col = max([ws.max_column] + [c for _, c in image_cells])
 
     try:
-        pa = ws.print_area
+        pa = getattr(ws, "print_area", None)  # read_only のシートには、設定がなければこの属性がない
         if pa:
             if isinstance(pa, str):
-                rngs = [pa]
+                # シート名にもカンマを使えるため、引用符の外のカンマだけで分ける
+                rngs = _PRINT_AREA_SEPARATOR.split(pa)
             else:
                 try:
                     rngs = list(pa)
@@ -56,7 +176,7 @@ def get_print_areas(ws, mode: str):
                     from openpyxl.utils import range_boundaries
                     range_str = str(r)
                     if '!' in range_str:
-                        range_str = range_str.split('!', 1)[1]
+                        range_str = range_str.rsplit('!', 1)[1]
                     (min_col, min_row, max_col, max_row) = range_boundaries(range_str)
                     if min_row > max_row or min_col > max_col:
                         warn(f"Invalid print area range (min > max): {r} in sheet '{ws.title}'")
@@ -65,10 +185,12 @@ def get_print_areas(ws, mode: str):
                         warn(f"Invalid print area range (negative or zero): {r} in sheet '{ws.title}'")
                         continue
                     if max_row > sheet_max_row:
-                        warn(f"Print area max_row ({max_row}) exceeds sheet max_row ({sheet_max_row}), limiting to {sheet_max_row} in sheet '{ws.title}'")
+                        if max_row < _MAX_ROW:  # 列全体の指定では、シートの最後の行までとするのが正しい
+                            warn(f"Print area max_row ({max_row}) exceeds sheet max_row ({sheet_max_row}), limiting to {sheet_max_row} in sheet '{ws.title}'")
                         max_row = sheet_max_row
                     if max_col > sheet_max_col:
-                        warn(f"Print area max_col ({max_col}) exceeds sheet max_col ({sheet_max_col}), limiting to {sheet_max_col} in sheet '{ws.title}'")
+                        if max_col < _MAX_COL:
+                            warn(f"Print area max_col ({max_col}) exceeds sheet max_col ({sheet_max_col}), limiting to {sheet_max_col} in sheet '{ws.title}'")
                         max_col = sheet_max_col
                     if min_row > sheet_max_row or min_col > sheet_max_col:
                         warn(f"Print area min_row/min_col exceeds sheet maximum, skipping range {r} in sheet '{ws.title}'")
@@ -94,7 +216,12 @@ def get_print_areas(ws, mode: str):
         fallback_area = (1, 1, sheet_max_row, sheet_max_col)
         info(f"No print area set for sheet '{ws.title}', using entire sheet range: {fallback_area}")
         return [fallback_area]
-    mr, mc, MR, MC = parse_dimension(ws)
-    fallback_area = (mr, mc, MR, MC)
+    values_area = parse_dimension(ws)
+    fallback_area = bounding_area([values_area] + [(r, c, r, c) for r, c in image_cells])
+    if (fallback_area[2] - values_area[2] > _FAR_IMAGE_ROWS or fallback_area[3] - values_area[3] > _FAR_IMAGE_COLUMNS):
+        # 離れた場所に残った画像が1つあるだけで、空の行と列が大量に出力される
+        warn(f"Images far from the values extend the output of sheet '{ws.title}' from "
+             f"{a1_from_rc(values_area[2], values_area[3])} to {a1_from_rc(fallback_area[2], fallback_area[3])}; "
+             "set a print area to limit the output")
     info(f"No print area set for sheet '{ws.title}', using used range: {fallback_area}")
     return [fallback_area]

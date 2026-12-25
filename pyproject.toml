@@ -44,6 +44,7 @@ excel2md-verify = "excel2md.verify_csv_markdown:main"
 test = [
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",
+    "pyyaml>=6.0",
 ]
 
 [tool.hatch.build.targets.wheel]

@@ -284,7 +284,7 @@ class TestIssue26CsvOnlySkipsNormalMarkdown:
 
             calls = {"count": 0}
 
-            def fake_shapes_mermaid(input_path, ws, opts, drawing_index=None):
+            def fake_shapes_mermaid(input_path, ws, opts, drawing_index=None, print_areas=None):
                 calls["count"] += 1
                 return "```mermaid\nflowchart TD\n  A --> B\n```"
 
