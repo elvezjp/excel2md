@@ -189,6 +189,7 @@ Differences are reported as `FAILED` with the cell address and both values.
 
 | Option | Default | Description |
 |--------|---------|-------------|
+| `--value-mode` | `display` | Output of cells with formulas (`display`: calculated results / `formula`: the formulas / `both`: the CSV holds the results, and a list of formulas such as `D4: =B4*C4` follows it) |
 | `--excel-number-format` | false | Write numbers, dates and times as Excel displays them (for example `50%`, `007`, `2026/4/1 9:30`). Without it: `0.5`, `7`, `2026-04-01` |
 
 ### Advanced Options

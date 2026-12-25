@@ -16,13 +16,14 @@ import math
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from openpyxl.styles.numbers import is_timedelta_format
 from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_ISO8601, from_excel
 
 from .cell_utils import format_as_excel, format_date, normalize_numeric_text, normalize_text, shorten_text
 from .config import ConversionConfig
+from .formula_list import LABEL as FORMULA_LABEL, formula_lines
 from .original_cells import OriginalSheet, OriginalValue, OriginalWorkbook
 from .output import warn
 from .strikethrough import LABEL as STRIKETHROUGH_LABEL, strikethrough_note, struck_parts
@@ -58,7 +59,7 @@ def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
 
     Returns:
         {"sheets": {シート名: [[セルの文字, ...], ...]}, "single": 1シート形式か, "settings": {...},
-         "strikethrough": {シート名: 取り消し線の注記}}
+         "strikethrough": {シート名: 取り消し線の注記}, "formulas": {シート名: 数式の一覧の行}}
         1シート形式でCSVが見つからない場合、そのシートの行は None
     """
     lines = Path(csv_md_path).read_text(encoding="utf-8").split("\n")
@@ -68,12 +69,15 @@ def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
     sheets: Dict[str, Optional[List[List[str]]]] = {title: None} if single else {}
     settings: Dict[str, Any] = {}
     strikethrough: Dict[str, str] = {}
+    formulas: Dict[str, List[str]] = {}
     fence, block = None, []
     for line in lines[1:]:
         if fence is not None:
             if line == "```":
                 if fence == "```csv" and heading is not None:
                     sheets[heading] = list(csv_module.reader(block))
+                elif fence == "```text" and len(formulas.get(heading, ())) == 1:
+                    formulas[heading] += block
                 fence = None
             else:
                 block.append(line)
@@ -83,12 +87,15 @@ def parse_csv_markdown(csv_md_path: str) -> Dict[str, Any]:
             heading = line[3:]
         elif line.startswith(STRIKETHROUGH_LABEL) and sheets.get(heading) is not None:  # 概要の説明文は除く
             strikethrough[heading] = line[len(STRIKETHROUGH_LABEL):]
+        elif line.startswith(FORMULA_LABEL) and sheets.get(heading) is not None:
+            formulas[heading] = [line[len(FORMULA_LABEL):]]
         elif line.startswith(_SETTINGS_LABEL):
             try:
                 settings = json.loads(line[len(_SETTINGS_LABEL):].strip("`"))
             except ValueError:
                 warn("Failed to read the settings recorded in the CSV markdown file")
-    return {"sheets": sheets, "single": single, "settings": settings, "strikethrough": strikethrough}
+    return {"sheets": sheets, "single": single, "settings": settings, "strikethrough": strikethrough,
+            "formulas": formulas}
 
 
 # ----------------------------------------------------------------------
@@ -164,13 +171,15 @@ def _image_texts(actual: str) -> Optional[str]:
 
 
 def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area: Area,
-                  opts: Dict[str, Any], date1904: bool = False, strikethrough: str = "") -> Dict[str, Any]:
+                  opts: Dict[str, Any], date1904: bool = False, strikethrough: str = "",
+                  formulas: Sequence[str] = ()) -> Dict[str, Any]:
     """1つのシートのCSVを、原本のセルの値と照合する。
 
     Args:
         rows: CSVの行。出力にシートが無ければ None
         area: 出力するはずのセル範囲。1から始まる (最小行, 最小列, 最大行, 最大列)
         strikethrough: CSVの後に書かれた、取り消し線の注記
+        formulas: CSVの後に書かれた、数式の一覧の行
     """
     top, left, bottom, right = area
     excel_size = (bottom - top + 1, right - left + 1)
@@ -258,6 +267,12 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
         errors.append(f"取り消し線の注記が違う: 原本「{shorten_text(expected_note, 200)}」、"
                       f"CSV「{shorten_text(strikethrough, 200)}」")
 
+    expected_formulas = {} if opts["value_mode"] != "both" else {
+        cell: v.formula for cell, v in inside.items()
+        if v.formula and cell not in hidden and original.merged.get(cell, cell) == cell}
+    if rows is not None:
+        errors += _formula_errors(formula_lines(expected_formulas, area), list(formulas))
+
     notes += [text.format(len(cells), _list(cells)) for text, cells in omissions.items()]
     if hidden_values:
         notes.append(f"非表示の行と列にある値{len(hidden_values)}個: {_list(hidden_values)}")
@@ -283,6 +298,18 @@ def compare_sheet(original: OriginalSheet, rows: Optional[List[List[str]]], area
         "errors": errors,
         "notes": notes,
     }
+
+
+def _formula_errors(expected: List[str], actual: List[str]) -> List[str]:
+    if expected == actual:
+        return []
+    listed = [dict(line.partition(": ")[::2] for line in lines[1:]) for lines in (expected, actual)]
+    errors = []
+    for address in {**listed[0], **listed[1]}:
+        if listed[0].get(address) != listed[1].get(address):
+            original, output = (f"「{shorten_text(lines[address])}」" if address in lines else "なし" for lines in listed)
+            errors.append(f"{address}の数式が違う: 原本{original}、出力{output}")
+    return errors or ["数式の一覧の件数、並び、または左上の番地が違う"]
 
 
 def _hidden_cells(original: OriginalSheet, area: Area) -> Set[Tuple[int, int]]:
@@ -311,7 +338,7 @@ def _compare(excel_path: str, csv_md_path: str, areas: Dict[str, Area], opts: Di
     parsed = output["sheets"]
     with OriginalWorkbook(excel_path) as workbook:
         sheets = [compare_sheet(workbook.sheet(name), parsed.get(name), area, opts, workbook.date1904,
-                                output["strikethrough"].get(name, ""))
+                                output["strikethrough"].get(name, ""), output["formulas"].get(name, ()))
                   for name, area in areas.items()]
     errors = [f"シート「{s['name']}」 {error}" for s in sheets for error in s["errors"]]
     errors += [f"シート「{name}」 出力の対象ではないシートがCSVにある" for name in parsed if name not in areas]

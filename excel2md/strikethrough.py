@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .cell_utils import cell_display_value, normalize_text
 from .table_detection import hidden_cell_checker
-from .workbook_loader import a1_from_rc
+from .workbook_loader import a1_from_rc, csv_origin_note
 
 Cell = Tuple[int, int]
 Pieces = List[Tuple[str, bool]]  # セルの文字を書式の変わり目で分けたもの。(文字, 取り消し線があるか)
@@ -76,8 +76,7 @@ def strikethrough_note(cells: Dict[Cell, List[str]], area: Tuple[int, int, int, 
         first, last = a1_from_rc(top, left), a1_from_rc(bottom, right)
         entries.append((top, left, first if first == last else f"{first}:{last}"))
     entries += [(*cell, f"{a1_from_rc(*cell)}の{''.join(parts)}") for cell, parts in cells.items() if parts]
-    origin = "" if area[:2] == (1, 1) else f"（CSVの左上は{a1_from_rc(*area[:2])}）"
-    return "、".join(text for _, _, text in sorted(entries)) + origin
+    return "、".join(text for _, _, text in sorted(entries)) + csv_origin_note(area)
 
 
 class StrikethroughReader:

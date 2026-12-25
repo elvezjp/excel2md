@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, Tuple, Optional
 
 from .cell_utils import cell_display_value, normalize_numeric_text, hyperlink_info
+from .formula_list import formula_block, formula_lines
 from .output import warn, info
 from .strikethrough import LABEL as STRIKETHROUGH_LABEL
 from .table_detection import hidden_cell_checker
@@ -128,6 +129,8 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
                 if opts.get("hidden_policy") == "exclude":
                     f.write("- **非表示の行と列**: 行と列を残し、セルの値を空にして出力\n")
                 f.write(f"- **数式の扱い**: `{opts.get('value_mode', 'display')}` 設定に従って表示値・数式・両方のいずれかを出力\n")
+                if opts.get("value_mode") == "both":
+                    f.write("- **数式の一覧**: CSVの値は計算結果とし、数式はCSVの後に、セルの番地を付けて記載\n")
                 if opts.get("excel_number_format", False):
                     f.write("- **表示形式**: 数値と日時は、Excelの表示形式どおりに出力（四捨五入や省略で表示されていない桁や時刻は含まない）\n")
                 if any(isinstance(data, dict) and data.get("strikethrough") for data in csv_data_dict.values()):
@@ -208,6 +211,9 @@ def write_csv_markdown(wb, csv_data_dict, excel_file_basename, opts, output_dir,
 
                 if isinstance(sheet_data, dict) and sheet_data.get("strikethrough"):
                     f.write(f"{STRIKETHROUGH_LABEL}{sheet_data['strikethrough']}\n\n")
+
+                if isinstance(sheet_data, dict) and sheet_data.get("formulas"):
+                    f.write(formula_block(formula_lines(sheet_data["formulas"], sheet_data["area"])))
 
             if chart_sheets:
                 f.write(f"- **変換していないシート**: {'、'.join(chart_sheets)}（グラフだけのシート）\n\n")

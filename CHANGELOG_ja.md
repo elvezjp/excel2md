@@ -46,10 +46,11 @@
 
 ### 追加
 - **取り消し線の注記**: 取り消し線のあるセルの番地を、CSVの後に書く（例: `- **取り消し線**: B5:D5、C8の「旧項目」`）。CSVの値は変わらない。取り消し線のないシートの出力も変わらない。`excel2md-verify` は注記も照合するため、以前に変換した取り消し線のあるファイルは `FAILED` になる
+- **`--value-mode both`**: 計算結果に加えて、数式の一覧をCSVの後に書く（例: `D4: =B4*C4`）。CSVは既定と同じ。これまでは `both` を指定しても、数式は出力されなかった
 - **`--excel-number-format`**: 数値と日時を、Excelの表示形式どおりに出力するオプション（パーセント、ゼロ埋め、桁区切り、時刻、和暦、曜日など）。既定の出力は変わらない
 - `--mermaid-shape-positions` — 図形ごとのセル範囲、枠の中の図形、吹き出しの先、色などを、Mermaidの後に出力するオプション（既定はオフ）。×印や赤枠がどの項目にあるかなど、Mermaidでは表せない位置関係を補う ([#53](https://github.com/elvezjp/excel2md/issues/53))
 - `--shape-svg` — 図形とその周りのセルを描いたSVGを、シートごとに別ファイルで出力するオプション（既定はオフ）。変換結果を人が原本と見比べるためのもので、Markdownの内容は変わらない ([#53](https://github.com/elvezjp/excel2md/issues/53))
-- 内部のモジュール: `drawing_shapes`（図形と線の読み取り）、`cell_grid`（座標とセルの対応）、`shape_positions`（位置の説明）、`shape_svg`（確認用SVG）、`original_cells`（検証のための原本の読み取り）、`number_format`（表示形式）、`strikethrough`（取り消し線の注記）
+- 内部のモジュール: `drawing_shapes`（図形と線の読み取り）、`cell_grid`（座標とセルの対応）、`shape_positions`（位置の説明）、`shape_svg`（確認用SVG）、`original_cells`（検証のための原本の読み取り）、`number_format`（表示形式）、`strikethrough`（取り消し線の注記）、`formula_list`（数式の一覧）
 
 ## [2.3.0] - 2026-07-02
 

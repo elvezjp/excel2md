@@ -49,6 +49,7 @@ excel2md/
 ├── csv_export.py         # CSV Markdown出力
 ├── number_format.py      # Excelの表示形式に従った文字列化
 ├── strikethrough.py      # 取り消し線の読み取りと注記
+├── formula_list.py       # 数式の読み取りと一覧
 ├── original_cells.py     # 原本に保存されている値の直接読み取り（検証用）
 └── verify_csv_markdown.py # CSV Markdownと原本の照合
 ```
@@ -88,6 +89,7 @@ cli.py
               │     ├─→ cell_utils.py
               │     ├─→ workbook_loader.py
               │     ├─→ strikethrough.py
+              │     ├─→ formula_list.py
               │     └─→ original_cells.py
               │           ├─→ drawing_index.py
               │           ├─→ drawing_shapes.py
@@ -116,6 +118,7 @@ cli.py
 | csv_export.py | CSV形式Markdown出力 |
 | number_format.py | 数値と日時の、Excelの表示形式に従った文字列化 |
 | strikethrough.py | 取り消し線のあるセルと文字の読み取り、番地による注記の生成 |
+| formula_list.py | 数式のあるセルの読み取り、番地を付けた一覧の生成（`value_mode=both`） |
 | original_cells.py | ブック内のXMLから、セルの値、結合、リンク、画像と図形の有無を直接読み取り（変換とは別の経路） |
 | verify_csv_markdown.py | CSV Markdownと原本の照合、検証用メタデータ生成、`excel2md-verify` コマンド |
 | output.py | 警告・情報メッセージの標準エラー出力 |
@@ -154,7 +157,7 @@ cli.py
 
 | オプション | 既定値 | 説明 |
 |-----------|--------|------|
-| value_mode | display | 値取得モード（display / formula / both）。formulaは、数式のあるセルに、計算結果ではなく数式（`=A1*2` など）を出力する |
+| value_mode | display | 値取得モード（display / formula / both）。formulaは、数式のあるセルに、計算結果ではなく数式（`=A1*2` など）を出力する。bothは、計算結果を出力し、数式の一覧をCSVの後に書く |
 | merge_policy | top_left_only | 結合セル処理（top_left_only / repeat / expand / warn） |
 | strip_whitespace | true | 前後空白の除去 |
 | date_format_override | なし | 日付フォーマット強制指定 |
@@ -240,6 +243,7 @@ csv_markdown_enabled=true（既定）時の出力形式。
    - CSVコードブロック
    - 画像リンク（該当する場合）
    - 取り消し線の注記（取り消し線のあるシートだけ）
+   - 数式の一覧（`value_mode=both` で、数式のあるシートだけ）
    - 変換していないシートの名前（グラフだけのシートがある場合。最後のシートの後に書く。シートごとの分割出力では、各ファイルに書く）
 3. 検証用メタデータ（オプション）
 
@@ -260,6 +264,11 @@ csv_markdown_enabled=true（既定）時の出力形式。
 - CSVの値は原本のまま変えず、取り消し線のあるセルの番地をCSVコードブロックの後に書く。文字の一部だけの場合は、その文字も書く。取り消し線のないシートには書かない
   - 例: `- **取り消し線**: B5:D5、C8の「旧項目」`
 - 規則は付録C.9を参照
+
+**値と数式の両方**（value_mode=both）
+- CSVの値は計算結果とし、数式はCSVコードブロックの後に、1行に1つずつ番地を付けて書く。CSVは `value_mode=display` と同じになる
+- セルの中に `4 (=A1*2)` のように並べると、原本にない値になり、CSVとして読む道具も値を取り出せない。数式だけのCSVを加えると、1シートに1つのCSVという形が崩れる。そのため、CSVの外に番地で書く
+- 規則は付録C.10を参照
 
 **検証用メタデータ**
 - 書き出したファイルを読み直し、CSVの全セルを原本のExcelに保存されている値と照合する。原本の値は、変換とは別の経路で読む
@@ -416,7 +425,7 @@ CSV Markdown出力が有効な場合（デフォルト）、通常Markdownは最
 
 セル値は以下の手順で取得・正規化される。
 
-1. **値取得**: value_mode設定に基づき、表示値/数式/両方を取得
+1. **値取得**: value_mode設定に基づき、表示値または数式を取得。both では表示値を取得し、数式は別に一覧にする（付録C.10）
 2. **日付判定**: 日付型の場合、指定フォーマットで文字列化。数値のセルも、日本語環境のExcelが番号だけで指定する日付の形式や、曜日、和暦の年だけの形式なら日付とする（付録C.8）。excel_number_format=true の場合は、数値と日時をExcelの表示形式で文字列化（付録C.8）
 3. **Unicode正規化**: NFC形式に正規化
 4. **制御文字除去**: 不可視制御文字の除去

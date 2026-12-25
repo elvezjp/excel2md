@@ -21,6 +21,7 @@ from .table_formatting import make_markdown_table
 from .image_extraction import extract_images_from_sheet, unique_file_names
 from .shape_svg import write_shape_svg
 from .strikethrough import StrikethroughReader
+from .formula_list import FormulaReader, formula_block, formula_lines
 from .csv_export import coords_to_excel_range, write_csv_markdown, extract_print_area_for_csv
 
 def _split_file_name(sheet_name: str) -> str:
@@ -91,6 +92,13 @@ def run(input_path: str, output_path: Optional[str], args):
             strikethrough = StrikethroughReader(wb, input_path)
         except Exception as e:
             warn(f"Failed to read strikethrough formatting: {e}")
+
+    formula_reader = None
+    if opts["value_mode"] == "both":
+        try:
+            formula_reader = FormulaReader(input_path)
+        except Exception as e:
+            warn(f"Failed to read formulas: {e}")
 
     # DrawingML 索引 (Issue #26)
     # 画像抽出と shapes モードの Mermaid 図形抽出で共用し、xlsx ZIP のオープンと
@@ -251,6 +259,14 @@ def run(input_path: str, output_path: Optional[str], args):
                             if truncated:
                                 current_md_lines.append("_※ このテーブルは max_cells_per_table 制限により途中で打ち切られました。_\n")
 
+                if formula_reader is not None:
+                    try:
+                        formulas = formula_reader.read(ws, areas, opts, build_merged_lookup(ws))
+                        if formulas:
+                            current_md_lines.append(formula_block(formula_lines(formulas)))
+                    except Exception as e:
+                        warn(f"Failed to read formulas of sheet '{sname}': {e}")
+
                     current_md_lines.append("\n---\n")
 
             # CSV Markdown出力処理
@@ -279,6 +295,12 @@ def run(input_path: str, output_path: Optional[str], args):
                     except Exception as e:
                         warn(f"Failed to read strikethrough formatting of sheet '{sname}': {e}")
 
+                if formula_reader is not None and sname in csv_markdown_data:
+                    try:
+                        csv_markdown_data[sname]["formulas"] = formula_reader.read(ws, [csv_area], opts, merged_lookup)
+                    except Exception as e:
+                        warn(f"Failed to read formulas of sheet '{sname}': {e}")
+
                 # CSV Markdown用Mermaid抽出（通常Markdown用に抽出済みならその結果を再利用）
                 if opts.get("mermaid_enabled", False) and sname in csv_markdown_data:
                     detect_mode = opts.get("mermaid_detect_mode", "shapes")
@@ -306,6 +328,8 @@ def run(input_path: str, output_path: Optional[str], args):
     finally:
         if drawing_index is not None:
             drawing_index.close()
+        if formula_reader is not None:
+            formula_reader.close()
 
     # 通常モード: ドキュメント末尾に脚注を追加
     if emit_normal_md and not split_by_sheet:
