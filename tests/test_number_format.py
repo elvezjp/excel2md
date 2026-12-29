@@ -35,6 +35,8 @@ def test_numbers_and_strings(value, code, expected):
     (MOMENT, '[$-411]ggge"年"m"月"d"日"', "令和8年4月1日"), (MOMENT, "[$-411]ge.m.d;@", "R8.4.1"),
     (MOMENT, "m/d(aaa)", "4/1(水)"), (MOMENT, "aaaa", "水曜日"), (MOMENT, "h:mm AM/PM", "9:05 AM"),
     (MOMENT, "mm:ss", "05:07"), (MOMENT, "d-mmm-yy", "1-Apr-26"),
+    (MOMENT, "hh yyyy-mm-dd", "09 2026-04-01"),
+    (MOMENT, "yyyy-mm-dd ss", "2026-04-01 07"),
     (datetime.datetime(2019, 4, 30), "[$-411]gge", "平31"),
     (datetime.datetime(2019, 5, 1), '[$-ja-JP-x-gannen]ggge"年"', "令和元年"),
     (datetime.datetime(2026, 4, 1, 9, 5, 7, 960000), "h:mm:ss.0", "9:05:08.0"),
