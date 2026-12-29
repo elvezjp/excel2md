@@ -362,12 +362,12 @@ def _format_date(value: Any, section: _Section) -> Optional[DisplayText]:
     parts = [t.text if t.kind in ("date", "elapsed") else "" for t in tokens]
     if not any(parts):
         return None
-    clock = [(i, p) for i, p in enumerate(parts) if p and p[0] in "hms"]
+    date_parts = [(i, p) for i, p in enumerate(parts) if p]
     minutes = set()
-    for index, (position, part) in enumerate(clock):
+    for index, (position, part) in enumerate(date_parts):
         if part[0] == "m" and (len(part) <= 2 or tokens[position].kind == "elapsed"):
-            previous = clock[index - 1][1][0] if index else ""
-            following = clock[index + 1][1][0] if index + 1 < len(clock) else ""
+            previous = date_parts[index - 1][1][0] if index else ""
+            following = date_parts[index + 1][1][0] if index + 1 < len(date_parts) else ""
             if previous == "h" or following == "s" or tokens[position].kind == "elapsed":
                 minutes.add(position)
     # 秒の小数 (ss.000)
